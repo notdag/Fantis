@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DEMO_DECISIONS, DEMO_LEAGUES, DEMO_MATCHUPS, DEMO_WAIVERS, type DemoDay } from "./demoData";
 import { outlook, OUTLOOK_LABEL, winProb } from "@/lib/winProb";
 import "./landing.css";
+import AgentCursors from "./AgentCursors";
 
 type View = "week" | "triage" | "odds" | "waivers";
 const PROMPTS: { text: string; view: View }[] = [
@@ -106,6 +107,7 @@ export default function Landing() {
     <div className="ld">
       {/* ── hero */}
       <section className="ld-hero">
+        <Aura />
         <div className="ld-copy">
           <h1>
             Run every league
@@ -170,9 +172,9 @@ export default function Landing() {
 
       <WeekStory />
       <MathSection />
-      <BuiltSection />
 
       <section className="ld-final" data-reveal>
+        <Aura variant="close" />
         <h2>Every league. One command center.</h2>
         <p>Open the manager to run your week, or browse the rankings — updated by hand, tier by tier, with expert ranks alongside.</p>
         <div className="ld-ctas center">
@@ -186,7 +188,22 @@ export default function Landing() {
 
 /* ───────────────────────────── the live demo window ───────────────────────────── */
 
+// Ambient light behind the hero and the closing section: a slow aurora rising from below (amber → violet, Fantis's
+// own colours) and faint vertical light columns with a shimmer passing across. Decorative, GPU-cheap (transform /
+// opacity / background-position only), paused off-screen by the browser and stilled under reduced motion.
+function Aura({ variant = "hero" }: { variant?: "hero" | "close" }) {
+  return (
+    <div className={`ld-aura ${variant}`} aria-hidden>
+      <i className="a1" />
+      <i className="a2" />
+      <i className="a3" />
+      <span className="cols" />
+    </div>
+  );
+}
+
 function DemoWindow({ view, setView }: { view: View; setView: (v: View) => void }) {
+  const bodyRef = useRef<HTMLDivElement>(null);
   return (
     <div className="ld-win" aria-label="Command Center demo with sample leagues">
       <div className="ld-win-bar">
@@ -206,11 +223,14 @@ function DemoWindow({ view, setView }: { view: View; setView: (v: View) => void 
           </button>
         ))}
       </div>
-      <div className="ld-win-body" key={view}>
-        {view === "week" && <WeekView />}
-        {view === "triage" && <TriageView />}
-        {view === "odds" && <OddsView />}
-        {view === "waivers" && <WaiverView />}
+      <div className="ld-win-stage" ref={bodyRef}>
+        <div className="ld-win-body" key={view}>
+          {view === "week" && <WeekView />}
+          {view === "triage" && <TriageView />}
+          {view === "odds" && <OddsView />}
+          {view === "waivers" && <WaiverView />}
+        </div>
+        <AgentCursors containerRef={bodyRef} viewKey={view} />
       </div>
     </div>
   );
@@ -230,7 +250,7 @@ function WeekView() {
               {d === "THU" && <em>Next to lock</em>}
             </header>
             {list.map((x, i) => (
-              <div key={x.id} className="dv-card" style={{ ["--d" as string]: `${ci * 70 + i * 60}ms` }}>
+              <div key={x.id} data-target className="dv-card" style={{ ["--d" as string]: `${ci * 70 + i * 60}ms` }}>
                 <i style={{ background: POS_COLOR[x.pos] }} />
                 <span>
                   <b>{x.player}</b>
@@ -256,7 +276,7 @@ function TriageView() {
       <aside>
         <div className="prog"><i style={{ width: `${(done / queue.length) * 100}%` }} /></div>
         {(["Injured starter", "Bye-week starter", "Empty slot"] as const).map((k) => (
-          <div key={k} className="grp">
+          <div key={k} data-target className="grp">
             <span>{k}</span>
             <b>{queue.filter((q) => q.kind === k).length}</b>
           </div>
@@ -268,7 +288,7 @@ function TriageView() {
         <h4>{cur.player} {cur.kind === "Empty slot" ? "slot is empty" : cur.kind === "Injured starter" ? "is listed out" : "is on bye"}</h4>
         <p>{cur.fix}</p>
         <div className="acts">
-          <button className="pri" onClick={() => (setDone((d) => Math.min(queue.length, d + 1)), setI((n) => n + 1))}>Fix the lineup</button>
+          <button data-target className="pri" onClick={() => (setDone((d) => Math.min(queue.length, d + 1)), setI((n) => n + 1))}>Fix the lineup</button>
           <button onClick={() => setI((n) => n + 1)}>Next <kbd>J</kbd></button>
         </div>
       </div>
@@ -289,7 +309,7 @@ function OddsView() {
       {rows.map((r, i) => {
         const o = outlook(r.p);
         return (
-          <div key={r.league} className="row" style={{ ["--d" as string]: `${i * 55}ms` }}>
+          <div key={r.league} data-target className="row" style={{ ["--d" as string]: `${i * 55}ms` }}>
             <span className="nm">{r.league}<small>vs {r.opp}</small></span>
             <span className="pts">{r.mine.toFixed(1)} <i>vs</i> {r.theirs.toFixed(1)}</span>
             <span className="bar"><i className={o} style={{ ["--w" as string]: `${Math.round(r.p * 100)}%` }} /></span>
@@ -306,7 +326,7 @@ function WaiverView() {
   return (
     <div className="dv-wv">
       {DEMO_WAIVERS.map((w, i) => (
-        <div key={w.league} className="row" style={{ ["--d" as string]: `${i * 60}ms` }}>
+        <div key={w.league} data-target className="row" style={{ ["--d" as string]: `${i * 60}ms` }}>
           <span className="nm">{w.league}<small>FAAB {w.faab}% left</small></span>
           <span className="pl"><i style={{ color: POS_COLOR[w.pos] }}>{w.pos}</i> {w.best}<small>{w.ppg.toFixed(1)} PPG</small></span>
           <span className="dr">{w.drop === "open spot" ? <em>open spot — no drop</em> : <>drop {w.drop}<small>{w.dropPpg.toFixed(1)} PPG</small></>}</span>
@@ -422,38 +442,6 @@ function MathSection() {
           <b>{Math.round(p * 100)}%</b>
           <span>{OUTLOOK_LABEL[o]}</span>
         </div>
-      </div>
-    </section>
-  );
-}
-
-/* ───────────────────────────── how it's built (portfolio) ───────────────────────────── */
-
-function BuiltSection() {
-  const rows: [string, string][] = [
-    ["Next.js App Router + TypeScript", "One app: server components read Postgres, client components talk to Sleeper's public API directly."],
-    ["Postgres via Prisma", "Synced leagues, rosters, weekly results, an activity log of every send, and the owner's curated rankings."],
-    ["A planner that can't send", "The command parser and planner only draft changes; one small executor sends them, after a fresh roster read, once, and verifies by reading back."],
-    ["Deterministic language parser", "Phrases like \"add X, drop Y if needed\" or \"set weeks 5–17\" are parsed by rules and a player-name index — no LLM, no guessing a name."],
-    ["Safety rails for bulk work", "Duplicate guard across reloads, timeouts reported as \"outcome unknown\" (never retried), and a summary before anything goes out."],
-    ["Real data, labelled", "Sleeper, FantasyCalc, live odds and props — each credited where it's shown, every estimate marked as one."],
-  ];
-  return (
-    <section className="ld-built">
-      <h2 data-reveal>How it&rsquo;s built</h2>
-      <p className="ld-built-lede" data-reveal>Designed around one manager running 200+ Sleeper leagues — then opened up for anyone with a Sleeper account.</p>
-      <dl>
-        {rows.map(([t, d], i) => (
-          <div key={t} data-reveal style={{ ["--d" as string]: `${i * 60}ms` }}>
-            <dt>{t}</dt>
-            <dd>{d}</dd>
-          </div>
-        ))}
-      </dl>
-      <div className="ld-stack" data-reveal>
-        {["Next.js", "React 19", "TypeScript", "Prisma", "Postgres", "Vercel", "Sleeper API", "FantasyCalc", "ESPN scoreboard"].map((s) => (
-          <span key={s}>{s}</span>
-        ))}
       </div>
     </section>
   );
