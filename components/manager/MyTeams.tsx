@@ -38,6 +38,10 @@ export interface MyTeamRow {
 }
 
 type RecordFilter = "all" | "winning" | "even" | "losing";
+function recLabel(t: MyTeamRow): string | null {
+  if (t.wins == null || t.wins + (t.losses ?? 0) + (t.ties ?? 0) === 0) return null;
+  return `${t.wins}-${t.losses ?? 0}${(t.ties ?? 0) > 0 ? `-${t.ties}` : ""}`;
+}
 function recordOf(t: MyTeamRow): RecordFilter | null {
   if (t.wins == null || t.wins + (t.losses ?? 0) + (t.ties ?? 0) === 0) return null;
   return t.wins > (t.losses ?? 0) ? "winning" : t.wins < (t.losses ?? 0) ? "losing" : "even";
@@ -77,6 +81,7 @@ export default function MyTeams({ teams }: { teams: MyTeamRow[] }) {
   const [selOnly, setSelOnly] = useState(false);
   const [recordFilter, setRecordFilter] = useState<RecordFilter>((sp.get("record") as RecordFilter) || "all");
   const [showWeeks, setShowWeeks] = useState(false);
+  const [exact, setExact] = useState<string | null>(sp.get("rec"));
   const [limit, setLimit] = useState(PAGE);
   useEffect(() => {
     const p = new URLSearchParams();
@@ -87,9 +92,10 @@ export default function MyTeams({ teams }: { teams: MyTeamRow[] }) {
     if (pinnedOnly) p.set("pinned", "1");
     if (statusFilter !== "all") p.set("show", statusFilter);
     if (recordFilter !== "all") p.set("record", recordFilter);
+    if (exact) p.set("rec", exact);
     const qs = p.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [query, sortBy, sortDir, groupFilter, pinnedOnly, statusFilter, recordFilter, router, pathname]);
+  }, [query, sortBy, sortDir, groupFilter, pinnedOnly, statusFilter, recordFilter, exact, router, pathname]);
 
   // Selection (lib/leagueSelection.ts): independent of the filter, kept across pages and reloads.
   const storedSel = useLeagueSelection();
@@ -141,6 +147,7 @@ export default function MyTeams({ teams }: { teams: MyTeamRow[] }) {
         (!pinnedOnly || favorites.has(t.leagueId)) &&
         (!selOnly || selection.has(t.leagueId)) &&
         (recordFilter === "all" || recordOf(t) === recordFilter) &&
+        (!exact || recLabel(t) === exact) &&
         (statusFilter === "all" ||
           (statusFilter === "active" && t.status === "in_season" && !t.bestBall) ||
           (statusFilter === "attention" && t.alertCount > 0) ||
@@ -148,7 +155,19 @@ export default function MyTeams({ teams }: { teams: MyTeamRow[] }) {
           (statusFilter === "stale" && t.status === "in_season" && syncAge(t.lastSyncedAt, now).stale) ||
           (statusFilter === "other" && t.status !== "in_season"))
     );
-  }, [teams, query, groupFilter, pinnedOnly, favorites, statusFilter, selOnly, selection, now, recordFilter]);
+  }, [teams, query, groupFilter, pinnedOnly, favorites, statusFilter, selOnly, selection, now, recordFilter, exact]);
+  // One chip per exact record you actually have (4-0, 3-1 … 0-4), best first.
+  const exactChips = useMemo(() => {
+    const m = new Map<string, { n: number; pct: number; wins: number }>();
+    for (const t of teams) {
+      const k = recLabel(t);
+      if (!k) continue;
+      const cur = m.get(k);
+      if (cur) cur.n++;
+      else m.set(k, { n: 1, pct: winPct(t), wins: t.wins ?? 0 });
+    }
+    return [...m.entries()].sort((a, b) => b[1].pct - a[1].pct || b[1].wins - a[1].wins);
+  }, [teams]);
 
   // Weekly record (merged in from the old Weekly record page): per-league counts (every league with a record) and a
   // by-week trend over whatever the filters currently show.
@@ -349,15 +368,34 @@ export default function MyTeams({ teams }: { teams: MyTeamRow[] }) {
           ).map(([k, label]) => (
             <button
               key={k}
-              className={`chip-filter ${recordFilter === k ? "on" : ""}`}
+              className={`chip-filter ${recordFilter === k && !exact ? "on" : ""}`}
               onClick={() => {
                 setRecordFilter(k);
+                setExact(null);
                 setLimit(PAGE);
               }}
             >
               {label}
             </button>
           ))}
+          {exactChips.length > 1 && (
+            <span className="recchips" role="group" aria-label="Filter by exact record">
+              {exactChips.map(([k, v]) => (
+                <button
+                  key={k}
+                  className={`chip-filter ${exact === k ? "on" : ""}`}
+                  onClick={() => {
+                    setExact((cur) => (cur === k ? null : k));
+                    setRecordFilter("all");
+                    setLimit(PAGE);
+                  }}
+                  title={`Leagues where you are ${k}`}
+                >
+                  {k} <span className="recchip-n">{v.n}</span>
+                </button>
+              ))}
+            </span>
+          )}
           {byWeek.length > 0 && (
             <button className={`chip-filter ${showWeeks ? "on" : ""}`} onClick={() => setShowWeeks((v) => !v)} aria-expanded={showWeeks}>
               By week {showWeeks ? "▴" : "▾"}

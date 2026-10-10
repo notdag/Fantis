@@ -1437,3 +1437,10 @@ body:has(.cmdpal) .cclauncher { display: none !important; }
 .lmweeks-h, .lmweeks-r { display: grid; grid-template-columns: 90px repeat(3, 1fr) 70px; gap: 8px; padding: 7px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .lmweeks-h { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
 .lmweeks-r span:last-child, .lmweeks-h span:last-child { text-align: right; }
+
+/* Exact-record chips (4-0, 3-1 … 0-4) on Weekly record and Leagues & record */
+.recchips { display: inline-flex; flex-wrap: wrap; gap: 6px; padding-left: 10px; margin-left: 4px; border-left: 1px solid var(--line); }
+.recchip-n { margin-left: 4px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip-filter.on .recchip-n { color: inherit; opacity: .8; }
+.recchips.solo { border-left: 0; padding-left: 0; margin-left: 0; align-items: center; }
+.recchips-l { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin-right: 2px; }
