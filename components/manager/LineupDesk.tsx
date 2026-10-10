@@ -17,6 +17,7 @@ import SameSwap from "./SameSwap";
 import { PlayerAvatar } from "./Avatar";
 import { cantPlayStarters } from "@/lib/gameDay";
 import { useLiveRosters } from "@/lib/useLiveRosters";
+import { formatCountdown, formatPacific } from "@/lib/waiverSchedule";
 
 export interface DeskLeague extends LineupLeagueInfo {
   group: string | null;
@@ -50,19 +51,29 @@ export default function LineupDesk({
   season,
   initialId,
   initialWalk = null,
+  initialPlayer = null,
 }: {
   leagues: DeskLeague[];
   week: number;
   season: string;
   initialId: string | null;
   initialWalk?: "alerts" | "all" | null;
+  initialPlayer?: string | null; // ?player=<id>: show only the leagues where you have this player
 }) {
   const { pmap, refresh, refreshing, updatedAt } = usePlayerMap();
   const [q, setQ] = useState("");
   const [onlyIssues, setOnlyIssues] = useState(false);
-  const [activeId, setActiveId] = useState<string | null>(
-    initialId && leagues.some((l) => l.id === initialId) ? initialId : leagues[0]?.id ?? null
-  );
+  // Player filter: only the leagues where this player is on your roster (starting, bench or IR).
+  const [player, setPlayer] = useState<string | null>(initialPlayer);
+  const [pQ, setPQ] = useState("");
+  const [activeId, setActiveId] = useState<string | null>(() => {
+    if (initialId && leagues.some((l) => l.id === initialId)) return initialId;
+    if (initialPlayer) {
+      const first = leagues.find((l) => l.players.includes(initialPlayer));
+      if (first) return first.id;
+    }
+    return leagues[0]?.id ?? null;
+  });
   const listRef = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => Date.now());
   const [kick, setKick] = useState<Record<string, string> | null>(null);
@@ -129,16 +140,56 @@ export default function LineupDesk({
     return cantPlayStarters(liveLeagues, pmap, week, kick, now, (id) => liveIssues[id] === 0);
   }, [liveLeagues, pmap, week, kick, now, liveIssues, liveState.loading]);
 
+  // Where the filtered player sits in each league (live lineups once loaded).
+  const roleIn = useMemo(() => {
+    const m = new Map<string, "start" | "bench" | "ir">();
+    if (!player) return m;
+    for (const l of liveLeagues) {
+      if (!l.players.includes(player)) continue;
+      const n = buildStartingSlots(l.rosterPositions).length;
+      m.set(l.id, l.reserve.includes(player) ? "ir" : l.starters.slice(0, n).includes(player) ? "start" : "bench");
+    }
+    return m;
+  }, [player, liveLeagues]);
+
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return leagues.filter((l) => (!t || l.name.toLowerCase().includes(t)) && (!onlyIssues || issues.has(l.id)));
-  }, [leagues, q, onlyIssues, issues]);
+    return leagues.filter(
+      (l) => (!t || l.name.toLowerCase().includes(t)) && (!onlyIssues || issues.has(l.id)) && (!player || roleIn.has(l.id))
+    );
+  }, [leagues, q, onlyIssues, issues, player, roleIn]);
 
+  // Players you roster anywhere, for the "Filter by player" search (most leagues first).
+  const exposure = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of liveLeagues) for (const id of l.players) m.set(id, (m.get(id) ?? 0) + 1);
+    return m;
+  }, [liveLeagues]);
+  const pOptions = useMemo(() => {
+    const t = pQ.trim().toLowerCase();
+    if (!pmap || t.length < 2) return [];
+    return [...exposure.entries()]
+      .filter(([id]) => pmap[id]?.n.toLowerCase().includes(t))
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8);
+  }, [pQ, pmap, exposure]);
+
+  const playerRef = useRef<string | null>(initialPlayer);
   const select = useCallback((id: string) => {
     setActiveId(id);
     // Update the address bar only (shareable / survives reload) — no server round-trip per league.
-    window.history.replaceState(null, "", `${window.location.pathname}?league=${id}`);
+    const p = playerRef.current;
+    window.history.replaceState(null, "", `${window.location.pathname}?${p ? `player=${encodeURIComponent(p)}&` : ""}league=${id}`);
   }, []);
+  const choosePlayer = (id: string | null) => {
+    playerRef.current = id;
+    setPlayer(id);
+    setPQ("");
+    if (id) {
+      const first = liveLeagues.find((l) => l.players.includes(id));
+      if (first) select(first.id);
+    } else if (activeId) select(activeId);
+  };
 
   const nav = shown.length ? shown : leagues;
   const idx = nav.findIndex((l) => l.id === activeId);
@@ -275,7 +326,52 @@ export default function LineupDesk({
               <option value="rank">My rankings</option>
             </select>
           </div>
-          <input className="input" placeholder={`Search ${leagues.length} leagues…`} value={q} onChange={(e) => setQ(e.target.value)} />
+          {player ? (
+            <div className="pf">
+              <PlayerAvatar playerId={player} pos={pmap?.[player]?.p} size={36} />
+              <div className="pf-txt">
+                <b>{pmap?.[player]?.n ?? player}</b>
+                <small>
+                  {pmap?.[player]?.p} · {pmap?.[player]?.t || "FA"}
+                  {pmap?.[player]?.inj ? <em> · {pmap[player].inj}</em> : null}
+                  {(() => {
+                    const k = pmap?.[player]?.t && kick ? kick[pmap[player].t] : undefined;
+                    return k ? ` · ${formatPacific(new Date(k))}${Date.parse(k) > now ? ` (in ${formatCountdown(Date.parse(k) - now)})` : " · started"}` : "";
+                  })()}
+                </small>
+                <span className="pf-counts">
+                  {(() => {
+                    const c = { start: 0, bench: 0, ir: 0 };
+                    roleIn.forEach((r) => c[r]++);
+                    return (
+                      <>
+                        <i className="st">Starting {c.start}</i>
+                        <i>Bench {c.bench}</i>
+                        {c.ir > 0 && <i>IR {c.ir}</i>}
+                      </>
+                    );
+                  })()}
+                </span>
+              </div>
+              <button type="button" className="pf-x" onClick={() => choosePlayer(null)} aria-label="Show all leagues" title="Show all leagues">×</button>
+            </div>
+          ) : (
+            <div className="pf-search">
+              <input className="input" placeholder="Filter by player…" value={pQ} onChange={(e) => setPQ(e.target.value)} aria-label="Filter leagues by player" />
+              {pOptions.length > 0 && (
+                <div className="pf-opts">
+                  {pOptions.map(([id, n]) => (
+                    <button key={id} type="button" onClick={() => choosePlayer(id)}>
+                      <PlayerAvatar playerId={id} pos={pmap?.[id]?.p} size={22} />
+                      <span>{pmap?.[id]?.n}</span>
+                      <small>{pmap?.[id]?.p}{pmap?.[id]?.inj ? ` · ${pmap[id].inj}` : ""} · {n} league{n === 1 ? "" : "s"}</small>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          <input className="input" placeholder={`Search ${player ? shown.length : leagues.length} leagues…`} value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="ldk-chips">
             <button className={`chip-filter ${!onlyIssues ? "on" : ""}`} onClick={() => setOnlyIssues(false)}>All ({leagues.length})</button>
             <button className={`chip-filter ${onlyIssues ? "on" : ""}`} onClick={() => setOnlyIssues(true)}>Needs a fix ({issues.size})</button>
@@ -286,7 +382,11 @@ export default function LineupDesk({
                 <span className={`ld-dot ${issues.has(l.id) ? "bad" : ""}`} title={issues.has(l.id) ? `${issues.get(l.id)} starter(s) out / bye / empty` : "Lineup looks set"} />
                 <span className="ld-n">
                   {l.name}
-                  <small>{l.wins != null ? `${l.wins}-${l.losses}${l.ties ? `-${l.ties}` : ""}` : ""}{issues.has(l.id) ? ` · ${issues.get(l.id)} to fix` : ""}</small>
+                  <small>
+                    {l.wins != null ? `${l.wins}-${l.losses}${l.ties ? `-${l.ties}` : ""}` : ""}
+                    {issues.has(l.id) ? ` · ${issues.get(l.id)} to fix` : ""}
+                    {player && roleIn.has(l.id) ? <em className={`pf-role ${roleIn.get(l.id)}`}>{roleIn.get(l.id) === "start" ? "starting" : roleIn.get(l.id) === "ir" ? "on IR" : "bench"}</em> : null}
+                  </small>
                 </span>
                 <a className="ld-out" href={sleeperTeamUrl(l.id)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Open in Sleeper">
                   <SleeperGlyph size={13} />
@@ -297,6 +397,16 @@ export default function LineupDesk({
           </div>
         </aside>
         <div className="ldk-main">
+          {player && (
+            <div className="pf-mobile">
+              <PlayerAvatar playerId={player} pos={pmap?.[player]?.p} size={26} />
+              <span>
+                <b>{pmap?.[player]?.n ?? player}</b> · {shown.length} league{shown.length === 1 ? "" : "s"}
+                {pmap?.[player]?.inj ? <em> · {pmap[player].inj}</em> : null}
+              </span>
+              <button type="button" className="pf-x" onClick={() => choosePlayer(null)} aria-label="Show all leagues">×</button>
+            </div>
+          )}
           <select className="input ldk-mobile" value={activeId ?? ""} onChange={(e) => select(e.target.value)}>
             {nav.map((l) => (
               <option key={l.id} value={l.id}>{issues.has(l.id) ? "● " : ""}{l.name}</option>
@@ -312,6 +422,7 @@ export default function LineupDesk({
               onNextFix={nextFix ? () => select(nextFix) : undefined}
               onIssues={reportIssues}
               walk={walkInfo}
+              focusPlayer={player}
               position={idx >= 0 ? `${idx + 1} of ${nav.length}` : undefined}
             />
           )}

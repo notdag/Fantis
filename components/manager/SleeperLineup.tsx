@@ -180,6 +180,7 @@ export default function SleeperLineup(props: {
   onNextFix?: () => void;
   onIssues?: (leagueId: string, count: number) => void;
   walk?: WalkInfo;
+  focusPlayer?: string | null; // highlight this player (Set lineups player filter)
   position?: string; // "3 of 210"
   showSwitcher?: boolean;
 }) {
@@ -230,6 +231,7 @@ function LineupBody({
   onNextFix,
   onIssues,
   walk,
+  focusPlayer,
   position,
   pmap,
   ranks,
@@ -246,6 +248,7 @@ function LineupBody({
   onNextFix?: () => void;
   onIssues?: (leagueId: string, count: number) => void;
   walk?: WalkInfo;
+  focusPlayer?: string | null; // highlight this player (Set lineups player filter)
   position?: string;
   pmap: PlayerMap | null;
   ranks: Map<string, CuratedRank> | null;
@@ -840,7 +843,7 @@ function LineupBody({
           return (
             <div
               key={s.key}
-              className={`sl-row ${isSel ? "is-sel" : ""} ${isTarget ? "is-target" : ""} ${lk ? "is-locked" : ""} ${bad ? "is-bad" : ""} ${flash.has(id) ? "is-flash" : ""}`}
+              className={`sl-row ${isSel ? "is-sel" : ""} ${isTarget ? "is-target" : ""} ${lk ? "is-locked" : ""} ${bad ? "is-bad" : ""} ${flash.has(id) ? "is-flash" : ""} ${focusPlayer && id === focusPlayer ? "is-focus" : ""}`}
               onClick={() => clickSlot(j)}
             >
               <SlotBadge code={s.code} state={isSel ? "selected" : isTarget ? "target" : lk ? "locked" : "idle"} onClick={() => clickSlot(j)} title={lk ? "Game started — locked" : `${s.label}: tap to move`} />
@@ -867,7 +870,7 @@ function LineupBody({
           const isTarget = targets.benchT.has(id);
           const lk = locked(id);
           return (
-            <div key={id} className={`sl-row ${isSel ? "is-sel" : ""} ${isTarget ? "is-target" : ""} ${lk ? "is-locked" : ""} ${flash.has(id) ? "is-flash" : ""}`} onClick={() => clickBench(id)}>
+            <div key={id} className={`sl-row ${isSel ? "is-sel" : ""} ${isTarget ? "is-target" : ""} ${lk ? "is-locked" : ""} ${flash.has(id) ? "is-flash" : ""} ${focusPlayer && id === focusPlayer ? "is-focus" : ""}`} onClick={() => clickBench(id)}>
               <SlotBadge code="BN" state={isSel ? "selected" : isTarget ? "target" : lk ? "locked" : "idle"} onClick={() => clickBench(id)} title={lk ? "Game started — locked" : "Tap to start this player"} />
               <span className="sl-cells" key={id}>{playerCells(id, isTarget ? deltaFor({ bench: id }) : null, canIR(id) ? irButton(id, "in") : null)}</span>
             </div>

@@ -10,8 +10,8 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function SetLineupPage({ searchParams }: { searchParams: Promise<{ league?: string; walk?: string }> }) {
-  const { league: initialId, walk } = await searchParams;
+export default async function SetLineupPage({ searchParams }: { searchParams: Promise<{ league?: string; walk?: string; player?: string }> }) {
+  const { league: initialId, walk, player } = await searchParams;
   if (!process.env.DATABASE_URL) {
     return (
       <section className="sec">
@@ -52,5 +52,7 @@ export default async function SetLineupPage({ searchParams }: { searchParams: Pr
   }
   const week = state ? currentProjectionWeek(state) : 1;
   const season = state?.season ?? new Date().getFullYear().toString();
-  return <LineupDesk leagues={leagues} week={week} season={season} initialId={initialId ?? null} initialWalk={walk === "alerts" || walk === "all" ? walk : null} />;
+  return <LineupDesk leagues={leagues} week={week} season={season} initialId={initialId ?? null} initialWalk={walk === "alerts" || walk === "all" ? walk : null}
+      initialPlayer={player && /^[A-Z0-9]{1,12}$/.test(player) ? player : null}
+    />;
 }

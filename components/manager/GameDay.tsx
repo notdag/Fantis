@@ -194,7 +194,7 @@ export default function GameDay({ leagues, week, season }: { leagues: GameDayInp
           {gtd && gtd.length > 0 && (
             <div className="gdy-gtd">
               {gtd.slice(0, 10).map((p) => (
-                <Link key={p.id} className="gdy-gtd-row" href={`/manager/lineup?league=${p.leagues[0]}`} title={p.leagues.map((id) => nameOf.get(id)).join("\n")}>
+                <Link key={p.id} className="gdy-gtd-row" href={`/manager/lineup?player=${encodeURIComponent(p.id)}&league=${p.leagues[0]}`} title={p.leagues.map((id) => nameOf.get(id)).join("\n")}>
                   <PlayerAvatar playerId={p.id} pos={pmap?.[p.id]?.p} size={24} />
                   <span className="nm">{pmap?.[p.id]?.n ?? p.id}</span>
                   <span className="pos">{pmap?.[p.id]?.p} · {pmap?.[p.id]?.t}</span>
