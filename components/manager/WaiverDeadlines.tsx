@@ -40,6 +40,8 @@ export default function WaiverDeadlines({
   }, []);
 
   const [openKey, setOpenKey] = useState<string | null>(null);
+  // Collapsed to one line by default so the waiver tools below start near the top of the page (owner, 2026-10).
+  const [expanded, setExpanded] = useState(false);
 
   const { groups, unknown } = useMemo(() => {
     const map = new Map<number, { at: Date; approximate: boolean; leagues: DeadlineLeague[] }>();
@@ -66,7 +68,37 @@ export default function WaiverDeadlines({
 
   return (
     <section className="sec wd" style={{ paddingBottom: 0 }}>
-      <div className="wd-head">
+      <div className={`wd-head ${expanded ? "" : "wd-head-compact"}`}>
+        {!expanded ? (
+          <div className="wd-line">
+            <h2>Next waiver run</h2>
+            {groups[0] ? (
+              (() => {
+                const g = groups[0];
+                const ms = g.at.getTime() - now;
+                const tone = ms < 3 * 3600_000 ? "urgent" : ms < 24 * 3600_000 ? "soon" : "later";
+                return (
+                  <span className={`wd-next ${tone}`}>
+                    {tone === "urgent" && <i className="wd-live" aria-hidden />}
+                    <b>in {formatCountdown(ms)}</b> · {formatPacific(g.at)} · {g.leagues.length} league{g.leagues.length === 1 ? "" : "s"}
+                    {(() => {
+                      // The run most of your leagues share, when it is not the soonest one (e.g. 197 leagues on Wednesday).
+                      const big = groups.reduce((m, x) => (x.leagues.length > m.leagues.length ? x : m), groups[0]);
+                      return big !== g ? (
+                        <span className="wd-big">
+                          {" "}· most leagues: <b>{formatPacific(big.at)}</b> ({big.leagues.length})
+                        </span>
+                      ) : null;
+                    })()}
+                    {groups.length > 1 ? ` · +${groups.length - 1} more time${groups.length - 1 === 1 ? "" : "s"}` : ""}
+                  </span>
+                );
+              })()
+            ) : (
+              <span className="wd-next later">no waiver schedule in the synced data</span>
+            )}
+          </div>
+        ) : (
         <div>
           <h2>Next waiver runs</h2>
           <p className="wd-sub">
@@ -74,7 +106,13 @@ export default function WaiverDeadlines({
             Pacific (inferred from when your leagues&rsquo; real claims were processed; Sleeper doesn&rsquo;t document it).
           </p>
         </div>
-        <span className="wd-count">{leagues.length} leagues</span>
+        )}
+        {expanded && <span className="wd-count">{leagues.length} leagues</span>}
+        {groups.length > 0 && (
+          <button type="button" className="wd-more" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+            {expanded ? "Hide ▴" : "Show all ▾"}
+          </button>
+        )}
         {!claimsScanned && (
           <button type="button" className="wd-scan" disabled={scanning || !canScan} onClick={onScan} title={canScan ? "Read your pending claims from Sleeper" : "Connect Sleeper access first"}>
             {scanning ? <i className="wd-spin" aria-hidden /> : (
@@ -87,6 +125,7 @@ export default function WaiverDeadlines({
         )}
       </div>
 
+      {expanded && (
       <div className="wd-list">
         {groups.slice(0, 4).map((g, gi) => {
           const key = String(g.at.getTime()) + (g.approximate ? "a" : "");
@@ -169,7 +208,8 @@ export default function WaiverDeadlines({
           );
         })}
       </div>
-      {groups.length > 4 && <p className="hint">+{groups.length - 4} later run time{groups.length - 4 === 1 ? "" : "s"} not shown.</p>}
+      )}
+      {expanded && groups.length > 4 && <p className="hint">+{groups.length - 4} later run time{groups.length - 4 === 1 ? "" : "s"} not shown.</p>}
       {unknown > 0 && (
         <p className="hint">
           {unknown} league{unknown === 1 ? "" : "s"} have no waiver schedule in the synced data — run a sync to refresh them.

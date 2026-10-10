@@ -15,9 +15,8 @@ import { runBulk, bulkResultTone, type BulkTask, type TaskStatus } from "@/lib/b
 import { suggestBid, type FaabStats } from "@/lib/faabHistory";
 import { irSlots } from "@/lib/bulkPlan";
 import { PlayerAvatar } from "./Avatar";
-import { IconArrowUp, IconArrowDown, IconSearch, IconStar, IconUsers } from "./MgrIcons";
-import { PageHead, SectionHead } from "./PageHead";
-import { StatCard, StatCardGrid } from "./StatCard";
+import { IconArrowUp, IconArrowDown, IconSearch } from "./MgrIcons";
+import { SectionHead } from "./PageHead";
 import { DataTable, TableRow, TableHeaderRow } from "./DataRow";
 import { StatusCell } from "./BulkConfirm";
 import ConnectWriteAccess from "./ConnectWriteAccess";
@@ -340,19 +339,6 @@ export default function WaiverAssistant({
 
   const seasonTotals = useSeasonTotals();
 
-  const waiverSummary = useMemo(() => {
-    const withPosition = leagues.filter((lg) => lg.waiverPosition != null);
-    let best: WaiverLeague | null = null;
-    for (const lg of withPosition) {
-      if (!best || (lg.waiverPosition as number) < (best.waiverPosition as number)) best = lg;
-    }
-    const avgPosition =
-      withPosition.length > 0
-        ? withPosition.reduce((sum, lg) => sum + (lg.waiverPosition ?? 0), 0) / withPosition.length
-        : null;
-    return { best, avgPosition, positionLeagues: withPosition.length };
-  }, [leagues]);
-
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
@@ -538,15 +524,29 @@ export default function WaiverAssistant({
   return (
     <>
       <section className="sec" style={{ paddingBottom: 0 }}>
-        <PageHead
-          description={
-            <>
-              Every in-season league you&rsquo;re actually managing (best ball excluded) — every pending
-              waiver claim, who&rsquo;s trending on Sleeper right now, adding several players at once, or
-              one target&rsquo;s real per-league drop math and FAAB bid, right where you&rsquo;re claiming him.
-            </>
-          }
-        />
+        {/* One compact row: league groups on the left, the Sleeper connection on the right — the tools start right below
+            (owner, 2026-10: "get to the waivers easier without scrolling"). */}
+        <div className="wa-top">
+          {!soloLeagueId && groups.length > 0 ? (
+            <div className="field" style={{ margin: 0, gap: 8 }}>
+              <button className={`chip-filter ${groupFilter === null ? "on" : ""}`} onClick={() => setGroupFilter(null)}>
+                All leagues
+              </button>
+              {groups.map((g) => (
+                <button
+                  key={g}
+                  className={`chip-filter ${groupFilter === g ? "on" : ""}`}
+                  onClick={() => setGroupFilter((cur) => (cur === g ? null : g))}
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span />
+          )}
+          <ConnectWriteAccess onTokenReady={setMultiAddToken} compact />
+        </div>
 
         {soloLeagueId && (
           <p className="hint" style={{ margin: "0 0 12px", color: "var(--amber)" }}>
@@ -558,45 +558,6 @@ export default function WaiverAssistant({
         )}
 
         {!soloLeagueId && scope.on && <ScopeBanner shown={new Set(leagues.map((l) => l.leagueId)).size} total={allLeagues.length} />}
-        {!soloLeagueId && groups.length > 0 && (
-          <div className="field" style={{ marginBottom: 12, gap: 8 }}>
-            <button className={`chip-filter ${groupFilter === null ? "on" : ""}`} onClick={() => setGroupFilter(null)}>
-              All leagues
-            </button>
-            {groups.map((g) => (
-              <button
-                key={g}
-                className={`chip-filter ${groupFilter === g ? "on" : ""}`}
-                onClick={() => setGroupFilter((cur) => (cur === g ? null : g))}
-              >
-                {g}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {!selectedId && waiverSummary.positionLeagues > 0 && (
-          <StatCardGrid variant="hero">
-            <StatCard
-              icon={IconStar}
-              color={waiverSummary.best?.waiverPosition === 1 ? "var(--mint)" : "var(--muted)"}
-              label="Best waiver position"
-              value={waiverSummary.best?.waiverPosition ?? "—"}
-              sub={waiverSummary.best ? `in ${waiverSummary.best.leagueName}` : undefined}
-            />
-            <StatCard
-              icon={IconUsers}
-              color="var(--muted)"
-              label="Avg waiver position"
-              value={waiverSummary.avgPosition != null ? waiverSummary.avgPosition.toFixed(1) : "—"}
-              sub={`${waiverSummary.positionLeagues} leagues on waivers`}
-            />
-          </StatCardGrid>
-        )}
-      </section>
-
-      <section className="sec">
-        <ConnectWriteAccess onTokenReady={setMultiAddToken} />
       </section>
 
       <WaiverDeadlines

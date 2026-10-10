@@ -1444,3 +1444,24 @@ body:has(.cmdpal) .cclauncher { display: none !important; }
 .chip-filter.on .recchip-n { color: inherit; opacity: .8; }
 .recchips.solo { border-left: 0; padding-left: 0; margin-left: 0; align-items: center; }
 .recchips-l { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin-right: 2px; }
+
+/* Waivers & adds: compact top row (league groups left, Sleeper connection right) */
+.wa-top { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; margin-bottom: 10px; }
+.wa-top > .card { flex: 1 1 100%; margin-bottom: 0 !important; } /* not connected: the full connect box takes the row */
+.wa-conn { display: inline-flex; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px; color: var(--muted); white-space: nowrap; margin-left: auto; }
+.wa-conn i { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mint) 18%, transparent); }
+.wa-conn button { border: 0; background: color-mix(in srgb, var(--line) 70%, transparent); color: var(--bone); font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 999px; cursor: pointer; }
+.wa-conn button:hover { background: color-mix(in srgb, var(--red) 22%, transparent); color: var(--red); }
+.wa-conn button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+
+/* Next waiver runs: collapsed one-line view (default) + Show all toggle */
+.wd-head.wd-head-compact{align-items:center;margin-bottom:6px}
+.wd-line{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}
+.wd-line h2{margin:0;font-size:15px}
+.wd-next{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;color:var(--muted)}
+.wd-next b{color:var(--bone);font-variant-numeric:tabular-nums}
+.wd-next.urgent b{color:var(--red)}
+.wd-next.soon b{color:var(--amber)}
+.wd-more{border:1px solid var(--line);background:transparent;color:var(--bone);font:inherit;font-size:12.5px;padding:6px 12px;border-radius:999px;cursor:pointer;white-space:nowrap}
+.wd-more:hover{border-color:var(--amber);color:var(--amber)}
+.wd-more:focus-visible{outline:2px solid var(--amber);outline-offset:2px}

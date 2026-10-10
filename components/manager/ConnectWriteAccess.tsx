@@ -29,8 +29,11 @@ function formatExpiry(expiresAt: number): string {
 
 export default function ConnectWriteAccess({
   onTokenReady,
+  compact = false,
 }: {
   onTokenReady: (token: string | null) => void;
+  // When connected, show a small status pill (for a page's top-right corner) instead of the full card.
+  compact?: boolean;
 }) {
   const [mounted, setMounted] = useState(false);
   const [tokenInput, setTokenInput] = useState("");
@@ -121,6 +124,14 @@ export default function ConnectWriteAccess({
 
   if (decoded) {
     const expired = isExpired(decoded);
+    if (compact && !expired)
+      return (
+        <span className="wa-conn" title={`Sleeper write access${decoded.displayName ? ` as ${decoded.displayName}` : ""}${decoded.expiresAt > 0 ? ` · ${formatExpiry(decoded.expiresAt)}` : ""}`}>
+          <i aria-hidden />
+          Sleeper connected{decoded.displayName ? ` · ${decoded.displayName}` : ""}
+          <button type="button" onClick={disconnect}>Disconnect</button>
+        </span>
+      );
     return (
       <div className="card sync" style={{ marginBottom: 16 }}>
         <div className="field" style={{ alignItems: "center", gap: 10 }}>
