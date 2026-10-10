@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isValidToken } from "@/lib/adminAuth";
 import { isValidAutomationToken } from "@/lib/automationAuth";
 import { db } from "@/lib/db";
+import { invalidateActions, knownEmpty, markEmpty } from "@/lib/automationThrottle";
 
 // GET: the userscript polls this for pending work (automation-token auth —
 // this call comes from the browser session running the script, not the
@@ -11,11 +12,14 @@ export async function GET(req: Request) {
   if (!isValidAutomationToken(req.headers.get("authorization"))) {
     return NextResponse.json({ error: "Not authorized." }, { status: 401 });
   }
+  // "Nothing pending" is reused for a minute (lib/automationThrottle.ts) — the poll used to read the database every 5s.
+  if (knownEmpty()) return NextResponse.json({ actions: [] });
   const actions = await db.action.findMany({
     where: { status: "pending" },
     select: { id: true, targetUrl: true },
     orderBy: { createdAt: "asc" },
   });
+  if (actions.length === 0) markEmpty();
   return NextResponse.json({ actions });
 }
 
@@ -46,6 +50,7 @@ export async function POST(req: Request) {
   const type = body?.type === "open_waiver" ? "open_waiver" : "open_league";
   const targetUrl = `https://sleeper.com/leagues/${leagueId}`;
 
+  invalidateActions();
   const action = await db.action.create({
     data: {
       leagueId,

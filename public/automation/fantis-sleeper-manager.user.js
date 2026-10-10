@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Fantis Sleeper Manager — Browser Automation
 // @namespace    fantis-sleeper-manager
-// @version      1.1.0
+// @version      1.2.0
 // @description  Phase 3: lets the Fantis Sleeper Manager dashboard open the
 //               right Sleeper page for you. No consequential actions —
 //               opening a tab is the only thing this does right now.
@@ -9,6 +9,8 @@
 // @match        http://localhost:3000/manager*
 // @connect      fantis.vercel.app
 // @connect      localhost
+// @updateURL    https://fantis.vercel.app/automation/fantis-sleeper-manager.user.js
+// @downloadURL  https://fantis.vercel.app/automation/fantis-sleeper-manager.user.js
 // @grant        GM_xmlhttpRequest
 // @grant        GM_openInTab
 // @grant        GM_setValue
@@ -33,7 +35,9 @@
     // extension's service worker does, so this polls only while /manager
     // is actually the active tab's page.
     const API_BASE = window.location.origin;
-    const PING_INTERVAL_MS = 5000;
+    // 30s, and only while the tab is visible (1.2.0): every poll reaches the server, and the server's database is
+    // billed per call. Was 5s.
+    const PING_INTERVAL_MS = 30000;
 
     // Exposed via Tampermonkey's toolbar menu so a bad/stale pasted token
     // (from earlier troubleshooting) can be cleared without digging through
@@ -131,6 +135,7 @@
     }
 
     function tick() {
+      if (document.visibilityState !== "visible") return;
       ping();
       processPendingActions();
     }

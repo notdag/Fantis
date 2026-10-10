@@ -169,10 +169,9 @@ export interface ManagedAction {
   error: string | null;
 }
 
-// A ping older than this reads as "not connected" — the userscript pings
-// every ~5s while /manager is open, so anything past a couple of missed
-// beats means the script isn't actually running right now.
-const AUTOMATION_STALE_MS = 15000;
+// A ping older than this reads as "not connected". The server only records a ping every few minutes
+// (lib/automationThrottle.ts — every recorded ping is a database call), so this allows two missed recordings.
+const AUTOMATION_STALE_MS = 10 * 60_000;
 
 export function automationConnected(lastPingAt: string | null | undefined): boolean {
   if (!lastPingAt) return false;

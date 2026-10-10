@@ -66,7 +66,8 @@ export default function LeagueIdentityBar({
         return;
       }
       const actionId = body.actionId as string;
-      const deadline = Date.now() + 15000;
+      // The userscript now polls every 30s (and the server reuses "nothing pending" for up to a minute), so allow 90s.
+      const deadline = Date.now() + 90000;
       const poll = async () => {
         if (Date.now() > deadline) {
           setAutomationState("timeout");
@@ -79,7 +80,7 @@ export default function LeagueIdentityBar({
         } else if (b?.action?.status === "failed") {
           setAutomationState("failed");
         } else {
-          setTimeout(poll, 2000);
+          setTimeout(poll, 3000);
         }
       };
       poll();

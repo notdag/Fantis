@@ -49,13 +49,49 @@ async function runPool<T>(items: T[], limit: number, fn: (item: T) => Promise<un
 // steady state today.
 const BACKFILL_WEEKS_PER_SYNC = 4;
 
+// Database usage (2026-10): the hosted Postgres plan bills per database call, and a full sync used to make ~4,400 of
+// them, mostly rewriting rows that hadn't changed. Everything a sync compares against is now read in a handful of bulk
+// queries up front, and a row is only written when its content actually changed. stableJson gives a key-order-independent
+// comparison (Postgres jsonb stores object keys in its own order).
+export function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
+  if (v && typeof v === "object" && !(v instanceof Date)) {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .filter((k) => o[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stableJson(o[k])}`)
+      .join(",")}}`;
+  }
+  if (v instanceof Date) return JSON.stringify(v.toISOString());
+  return JSON.stringify(v ?? null);
+}
+const sameJson = (a: unknown, b: unknown) => stableJson(a) === stableJson(b);
+function groupBy<T>(rows: T[], key: (r: T) => string): Map<string, T[]> {
+  const m = new Map<string, T[]>();
+  for (const r of rows) {
+    const k = key(r);
+    const list = m.get(k);
+    if (list) list.push(r);
+    else m.set(k, [r]);
+  }
+  return m;
+}
+type PrevWeekly = { week: number; rosterId: number; points: number; won: boolean | null };
+
 
 // Real per-roster result for one league/week, derived from the full
 // getMatchups() response (every roster, not just "mine"/opponent) — `won`
 // is null for a tie or an unresolved pairing (bye, odd roster count), never
 // guessed. Shared by both the current-week sync and the incremental
 // backfill below so the win/loss logic isn't duplicated.
-export async function persistWeeklyResults(leagueId: string, week: number, matchupRows: SleeperMatchupRow[]) {
+export async function persistWeeklyResults(
+  leagueId: string,
+  week: number,
+  matchupRows: SleeperMatchupRow[],
+  // What's stored for this league+week, when the caller already read it — identical results are not rewritten.
+  existing?: PrevWeekly[]
+) {
   const byMatchupId = new Map<number, SleeperMatchupRow[]>();
   for (const row of matchupRows) {
     if (row.matchup_id == null) continue;
@@ -81,6 +117,12 @@ export async function persistWeeklyResults(leagueId: string, week: number, match
     }
   }
   if (rows.length === 0) return;
+  if (existing) {
+    const key = (r: { rosterId: number; points: number; won: boolean | null }) => `${r.rosterId}:${r.points}:${r.won}`;
+    const a = rows.map(key).sort().join("|");
+    const b = existing.filter((e) => e.week === week).map(key).sort().join("|");
+    if (a === b) return;
+  }
 
   await db.$transaction([
     db.weeklyResult.deleteMany({ where: { leagueId, week } }),
@@ -157,9 +199,34 @@ export async function syncAccount(
   const pmapP: Promise<PlayerMap | null> = getPlayers().catch(() => null);
   const projP: Promise<ProjectionMap | null> = getProjections(season, week).catch(() => null);
 
-  // Upsert every summary immediately — rows exist in the DB even before the
-  // (slower, per-league) detail fetches below finish. In parallel chunks: one at a time was ~240 sequential round trips.
-  await runPool(leagues, 20, (lg) =>
+  // Everything this sync compares against, read once (8 bulk queries instead of several per league).
+  const ids = leagues.map((lg) => lg.league_id);
+  const [prevLeagues, prevLeagueRosters, prevRosters, prevWeekly, prevTxns, prevDrafts, prevMatchups, prevAlerts] = await Promise.all([
+    db.league.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, season: true, totalRosters: true, status: true, settings: true } }),
+    db.leagueRoster.findMany({ where: { leagueId: { in: ids } } }),
+    db.roster.findMany({ where: { leagueId: { in: ids } } }),
+    db.weeklyResult.findMany({ where: { leagueId: { in: ids } }, select: { leagueId: true, week: true, rosterId: true, points: true, won: true } }),
+    db.leagueTransaction.findMany({ where: { leagueId: { in: ids }, week }, select: { leagueId: true, sleeperTransactionId: true, status: true, type: true, waiverBid: true } }),
+    db.draft.findMany({ where: { leagueId: { in: ids } } }),
+    db.matchup.findMany({ where: { leagueId: { in: ids }, week } }),
+    db.alert.findMany({ where: { leagueId: { in: ids }, resolvedAt: null } }),
+  ]);
+  const prevLeagueById = new Map(prevLeagues.map((l) => [l.id, l]));
+  const prevLeagueRostersBy = groupBy(prevLeagueRosters, (r) => r.leagueId);
+  const prevRosterBy = new Map(prevRosters.map((r) => [r.leagueId, r]));
+  const prevWeeklyBy = groupBy(prevWeekly, (r) => r.leagueId);
+  const prevTxnsBy = groupBy(prevTxns, (r) => r.leagueId);
+  const prevDraftBy = new Map(prevDrafts.map((d) => [d.leagueId, d]));
+  const prevMatchupBy = new Map(prevMatchups.map((m) => [m.leagueId, m]));
+  const prevAlertsBy = groupBy(prevAlerts, (a) => a.leagueId);
+
+  // League summaries: only new leagues or ones whose name/season/size/status changed are written, so every league row
+  // exists before the per-league details below.
+  const changedSummaries = leagues.filter((lg) => {
+    const p = prevLeagueById.get(lg.league_id);
+    return !p || p.name !== lg.name || p.season !== lg.season || p.totalRosters !== lg.total_rosters || p.status !== lg.status;
+  });
+  await runPool(changedSummaries, 20, (lg) =>
     db.league.upsert({
       where: { id: lg.league_id },
       create: {
@@ -193,6 +260,8 @@ export async function syncAccount(
   const projMap: ProjectionMap | null = await projP;
 
   const errors: SyncError[] = [];
+  const okIds: string[] = [];
+  const rosterOkIds: string[] = [];
   let ok = 0;
   let rostersOk = 0;
   let matchupsOk = 0;
@@ -209,13 +278,10 @@ export async function syncAccount(
           getRosters(lg.league_id),
           getLeagueUsers(lg.league_id).catch(() => [] as Awaited<ReturnType<typeof getLeagueUsers>>),
         ]);
-        await db.league.update({
-          where: { id: lg.league_id },
-          data: {
-            settings: raw as Prisma.InputJsonValue,
-            lastSyncedAt: new Date(),
-          },
-        });
+        // lastSyncedAt is stamped for every successful league in one bulk update at the end.
+        if (!sameJson(prevLeagueById.get(lg.league_id)?.settings, raw)) {
+          await db.league.update({ where: { id: lg.league_id }, data: { settings: raw as Prisma.InputJsonValue } });
+        }
 
         const rosterPositions = (raw.roster_positions as string[] | undefined) ?? [];
         const draftId = raw.draft_id as string | undefined;
@@ -244,10 +310,7 @@ export async function syncAccount(
         // + createMany) since `rosters` is always the complete current
         // list, never a partial diff — same reasoning as RankedPlayer's
         // save.
-        await db.$transaction([
-          db.leagueRoster.deleteMany({ where: { leagueId: lg.league_id } }),
-          db.leagueRoster.createMany({
-            data: rosters.map((r) => {
+        const leagueRosterRows = rosters.map((r) => {
               const settings = r.settings ?? {};
               return {
                 leagueId: lg.league_id,
@@ -265,13 +328,43 @@ export async function syncAccount(
                     : null,
                 teamName: r.owner_id ? nameByOwnerId.get(r.owner_id) ?? null : null,
               };
-            }),
-          }),
-        ]);
+            });
+        const lrKey = (r: { rosterId: number; ownerId: string | null; players: string[]; starters: string[]; wins: number; losses: number; ties: number; fpts: number | null; fptsAgainst: number | null; teamName: string | null }) =>
+          stableJson([r.rosterId, r.ownerId, r.players, r.starters, r.wins, r.losses, r.ties, r.fpts, r.fptsAgainst, r.teamName]);
+        const prevLr = prevLeagueRostersBy.get(lg.league_id) ?? [];
+        const lrChanged =
+          prevLr.length !== leagueRosterRows.length || prevLr.map(lrKey).sort().join("|") !== leagueRosterRows.map(lrKey).sort().join("|");
+        if (lrChanged) {
+          await db.$transaction([
+            db.leagueRoster.deleteMany({ where: { leagueId: lg.league_id } }),
+            db.leagueRoster.createMany({ data: leagueRosterRows }),
+          ]);
+        }
 
         if (myRoster) {
           const settings = myRoster.settings ?? {};
-          await db.roster.upsert({
+          const nextRoster = {
+            rosterId: myRoster.roster_id,
+            starters: myRoster.starters ?? [],
+            players: myRoster.players ?? [],
+            reserve: myRoster.reserve ?? [],
+            waiverPosition: settings.waiver_position ?? null,
+            faabUsed: settings.waiver_budget_used ?? null,
+            wins: settings.wins ?? 0,
+            losses: settings.losses ?? 0,
+            ties: settings.ties ?? 0,
+            fpts: settings.fpts != null ? settings.fpts + (settings.fpts_decimal ?? 0) / 100 : null,
+            fptsAgainst: settings.fpts_against != null ? settings.fpts_against + (settings.fpts_against_decimal ?? 0) / 100 : null,
+            maxPtsFor: settings.ppts != null ? settings.ppts + (settings.ppts_decimal ?? 0) / 100 : null,
+          };
+          const prevR = prevRosterBy.get(lg.league_id);
+          const rosterSame =
+            !!prevR &&
+            sameJson(
+              { rosterId: prevR.rosterId, starters: prevR.starters, players: prevR.players, reserve: prevR.reserve, waiverPosition: prevR.waiverPosition, faabUsed: prevR.faabUsed, wins: prevR.wins, losses: prevR.losses, ties: prevR.ties, fpts: prevR.fpts, fptsAgainst: prevR.fptsAgainst, maxPtsFor: prevR.maxPtsFor },
+              nextRoster
+            );
+          if (!rosterSame) await db.roster.upsert({
             where: { leagueId: lg.league_id },
             create: {
               leagueId: lg.league_id,
@@ -312,6 +405,7 @@ export async function syncAccount(
             },
           });
           rostersOk += 1;
+          rosterOkIds.push(lg.league_id);
         }
 
         if (myRoster && lg.status === "in_season") {
@@ -325,7 +419,7 @@ export async function syncAccount(
             // table, no shared data) — run concurrently rather than
             // serially blocking on it, so this doesn't add its own round
             // trip to every league's critical path.
-            const weeklyResultsWrite = persistWeeklyResults(lg.league_id, week, matchupRows);
+            const weeklyResultsWrite = persistWeeklyResults(lg.league_id, week, matchupRows, prevWeeklyBy.get(lg.league_id) ?? []);
             const mine = matchupRows.find((r) => r.roster_id === myRoster.roster_id);
             if (mine && mine.matchup_id != null) {
               const opponentRow = matchupRows.find(
@@ -353,9 +447,37 @@ export async function syncAccount(
                 ? opponentStartersProjPoints.reduce((a, b) => a + b, 0)
                 : null;
 
+              const nextMatchup = {
+                myRosterId: mine.roster_id,
+                myMatchupId: mine.matchup_id,
+                myPoints: mine.points ?? 0,
+                myStarters: mine.starters ?? [],
+                myStartersPoints: mine.starters_points ?? [],
+                myProjPoints,
+                myStartersProjPoints,
+                opponentRosterId: opponentRow?.roster_id ?? null,
+                opponentTeamName,
+                opponentPoints: opponentRow?.points ?? null,
+                opponentStarters: opponentRow?.starters ?? [],
+                opponentStartersPoints: opponentRow?.starters_points ?? [],
+                opponentProjPoints,
+                opponentStartersProjPoints,
+              };
+              const pm = prevMatchupBy.get(lg.league_id);
+              const matchupSame =
+                !!pm &&
+                sameJson(
+                  {
+                    myRosterId: pm.myRosterId, myMatchupId: pm.myMatchupId, myPoints: pm.myPoints, myStarters: pm.myStarters, myStartersPoints: pm.myStartersPoints,
+                    myProjPoints: pm.myProjPoints, myStartersProjPoints: pm.myStartersProjPoints, opponentRosterId: pm.opponentRosterId, opponentTeamName: pm.opponentTeamName,
+                    opponentPoints: pm.opponentPoints, opponentStarters: pm.opponentStarters, opponentStartersPoints: pm.opponentStartersPoints,
+                    opponentProjPoints: pm.opponentProjPoints, opponentStartersProjPoints: pm.opponentStartersProjPoints,
+                  },
+                  nextMatchup
+                );
               await Promise.all([
                 weeklyResultsWrite,
-                db.matchup.upsert({
+                matchupSame ? Promise.resolve() : db.matchup.upsert({
                   where: { leagueId_week: { leagueId: lg.league_id, week } },
                   create: {
                     leagueId: lg.league_id,
@@ -409,10 +531,7 @@ export async function syncAccount(
           // cheap to check every league every sync; the real Sleeper fetch
           // only happens for genuinely missing (or stale, see below) weeks.
           if (week > 1) {
-            const existingWeeks = await db.weeklyResult.findMany({
-              where: { leagueId: lg.league_id },
-              select: { week: true, points: true },
-            });
+            const existingWeeks = prevWeeklyBy.get(lg.league_id) ?? [];
             const pointsByWeek = new Map<number, number[]>();
             for (const w of existingWeeks) {
               const arr = pointsByWeek.get(w.week);
@@ -442,7 +561,7 @@ export async function syncAccount(
               missing.slice(0, BACKFILL_WEEKS_PER_SYNC).map(async (w) => {
                 const rawPastWeek = await getMatchups(lg.league_id, w).catch(() => null);
                 if (rawPastWeek) {
-                  await persistWeeklyResults(lg.league_id, w, rawPastWeek as unknown as SleeperMatchupRow[]);
+                  await persistWeeklyResults(lg.league_id, w, rawPastWeek as unknown as SleeperMatchupRow[], existingWeeks);
                 }
               })
             );
@@ -492,10 +611,16 @@ export async function syncAccount(
               };
             });
 
-            await db.$transaction([
-              db.leagueTransaction.deleteMany({ where: { leagueId: lg.league_id, week } }),
-              ...(txnRows.length > 0 ? [db.leagueTransaction.createMany({ data: txnRows })] : []),
-            ]);
+            const txKey = (t: { sleeperTransactionId: string; status: string; type: string; waiverBid: number | null }) =>
+              `${t.sleeperTransactionId}:${t.status}:${t.type}:${t.waiverBid ?? ""}`;
+            const prevTx = prevTxnsBy.get(lg.league_id) ?? [];
+            const txChanged = prevTx.map(txKey).sort().join("|") !== txnRows.map(txKey).sort().join("|");
+            if (txChanged) {
+              await db.$transaction([
+                db.leagueTransaction.deleteMany({ where: { leagueId: lg.league_id, week } }),
+                ...(txnRows.length > 0 ? [db.leagueTransaction.createMany({ data: txnRows })] : []),
+              ]);
+            }
             transactionsOk += 1;
           }
           })(),
@@ -503,12 +628,21 @@ export async function syncAccount(
         }
 
         let draftStatus: string | null = null;
-        if (draftId) {
+        const prevDraft = prevDraftBy.get(lg.league_id);
+        if (draftId && prevDraft && prevDraft.id === draftId && prevDraft.status === "complete") {
+          // A finished draft never changes — no Sleeper call, no write.
+          draftStatus = prevDraft.status;
+          draftsOk += 1;
+        } else if (draftId) {
           const rawDraft = await getDraft(draftId).catch(() => null);
           if (rawDraft) {
             const draft = rawDraft as unknown as SleeperDraftRaw;
             draftStatus = draft.status;
-            await db.draft.upsert({
+            const startTime = draft.start_time ? new Date(draft.start_time) : null;
+            const draftSame =
+              !!prevDraft && prevDraft.id === draftId && prevDraft.status === draft.status && (prevDraft.type ?? null) === (draft.type ?? null) &&
+              (prevDraft.startTime?.getTime() ?? null) === (startTime?.getTime() ?? null);
+            if (!draftSame) await db.draft.upsert({
               where: { id: draftId },
               create: {
                 id: draftId,
@@ -548,9 +682,7 @@ export async function syncAccount(
         // once resolved creates a fresh row rather than reactivating the
         // old one — the old resolved instance stays intact as its own
         // history entry.
-        const existingAlerts = await db.alert.findMany({
-          where: { leagueId: lg.league_id, resolvedAt: null },
-        });
+        const existingAlerts = prevAlertsBy.get(lg.league_id) ?? [];
         const existingByKey = new Map(existingAlerts.map((a) => [a.dedupKey, a]));
         const computedKeys = new Set(computed.map((a) => a.dedupKey));
 
@@ -558,6 +690,7 @@ export async function syncAccount(
           ...computed.map((a) => {
           const match = existingByKey.get(a.dedupKey);
           if (match) {
+            if (match.message === a.message && match.severity === a.severity && match.week === week) return Promise.resolve();
             return db.alert.update({
               where: { id: match.id },
               data: { message: a.message, severity: a.severity, week },
@@ -581,6 +714,7 @@ export async function syncAccount(
             .map((old) => db.alert.update({ where: { id: old.id }, data: { resolvedAt: new Date() } })),
         ]);
       ok += 1;
+      okIds.push(lg.league_id);
     } catch (e) {
       errors.push({
         leagueId: lg.league_id,
@@ -590,10 +724,13 @@ export async function syncAccount(
     }
   });
 
-  await db.sleeperAccount.update({
-    where: { id: accountId },
-    data: { lastSyncedAt: new Date() },
-  });
+  // "Synced N ago" for every league / roster that synced fine — one bulk write each instead of one per league.
+  const syncedAt = new Date();
+  await Promise.all([
+    okIds.length > 0 ? db.league.updateMany({ where: { id: { in: okIds } }, data: { lastSyncedAt: syncedAt } }) : null,
+    rosterOkIds.length > 0 ? db.roster.updateMany({ where: { leagueId: { in: rosterOkIds } }, data: { lastSyncedAt: syncedAt } }) : null,
+    db.sleeperAccount.update({ where: { id: accountId }, data: { lastSyncedAt: syncedAt } }),
+  ]);
 
   return {
     leaguesSeen: leagues.length,
