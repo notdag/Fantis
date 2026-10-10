@@ -16,6 +16,7 @@ import SleeperLineup, { SleeperGlyph, loadWeekEnv, sleeperTeamUrl, type LineupLe
 import SameSwap from "./SameSwap";
 import { PlayerAvatar } from "./Avatar";
 import { cantPlayStarters } from "@/lib/gameDay";
+import { useLiveRosters } from "@/lib/useLiveRosters";
 
 export interface DeskLeague extends LineupLeagueInfo {
   group: string | null;
@@ -88,12 +89,24 @@ export default function LineupDesk({
 
   // Starters on the stored roster that look like a problem (out / bye / empty). A hint for the list only — the
   // lineup screen itself always reads the live roster and reports back what it sees.
+  // Live lineups for every league (the stored sync can be hours old — a starter you already benched in the Sleeper app
+  // would otherwise still be flagged). The game-day strip and the red dots use these once loaded.
+  const targets = useMemo(() => leagues.map((l) => ({ leagueId: l.id, rosterId: l.rosterId })), [leagues]);
+  const liveState = useLiveRosters(targets);
+  const liveLeagues = useMemo(
+    () =>
+      leagues.map((l) => {
+        const lv = liveState.live[l.id];
+        return lv ? { ...l, starters: lv.starters, players: lv.players, reserve: lv.reserve } : l;
+      }),
+    [leagues, liveState.live]
+  );
   const [liveIssues, setLiveIssues] = useState<Record<string, number>>({});
   const reportIssues = useCallback((id: string, c: number) => setLiveIssues((m) => (m[id] === c ? m : { ...m, [id]: c })), []);
   const issues = useMemo(() => {
     const m = new Map<string, number>();
     if (!pmap) return m;
-    for (const l of leagues) {
+    for (const l of liveLeagues) {
       const n = buildStartingSlots(l.rosterPositions).length;
       let c = 0;
       for (let i = 0; i < n; i++) {
@@ -107,14 +120,14 @@ export default function LineupDesk({
       if (v) m.set(l.id, v);
     }
     return m;
-  }, [leagues, pmap, week, liveIssues]);
+  }, [liveLeagues, pmap, week, liveIssues]);
 
   // Game-day check: which starters can't play, in how many leagues — only games that haven't kicked off (a started game
   // is locked, nothing to do there). Leagues already fixed on this screen drop off via the live report.
   const alert = useMemo(() => {
-    if (!pmap) return { players: [], leagueIds: new Set<string>() };
-    return cantPlayStarters(leagues, pmap, week, kick, now, (id) => liveIssues[id] === 0);
-  }, [leagues, pmap, week, kick, now, liveIssues]);
+    if (!pmap || liveState.loading) return { players: [], leagueIds: new Set<string>() };
+    return cantPlayStarters(liveLeagues, pmap, week, kick, now, (id) => liveIssues[id] === 0);
+  }, [liveLeagues, pmap, week, kick, now, liveIssues, liveState.loading]);
 
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -185,7 +198,7 @@ export default function LineupDesk({
   const autoWalked = useRef(false);
   useEffect(() => {
     if (!initialWalk || autoWalked.current || !pmap) return;
-    if (initialWalk === "alerts" && !kick) return;
+    if (initialWalk === "alerts" && (!kick || liveState.loading)) return;
     autoWalked.current = true;
     const ids = initialWalk === "alerts" ? leagues.filter((l) => alert.leagueIds.has(l.id)).map((l) => l.id) : leagues.map((l) => l.id);
     window.history.replaceState(null, "", window.location.pathname);
@@ -208,11 +221,13 @@ export default function LineupDesk({
 
   return (
     <section className="sec">
-      <div className={`gd ${alertPlayers.length ? "warn" : "ok"}`}>
+      <div className={`gd ${liveState.loading ? "busy" : alertPlayers.length ? "warn" : "ok"}`}>
         <div className="gd-head">
-          <span className="gd-ic" aria-hidden>{alertPlayers.length ? "!" : "✓"}</span>
+          <span className="gd-ic" aria-hidden>{liveState.loading ? "…" : alertPlayers.length ? "!" : "✓"}</span>
           <b>
-            {alertPlayers.length
+            {liveState.loading
+              ? `Checking your live lineups on Sleeper… ${liveState.done}/${liveState.total}`
+              : alertPlayers.length
               ? `${alertPlayers.length} starter${alertPlayers.length === 1 ? "" : "s"} can't play · ${alert.leagueIds.size} league${alert.leagueIds.size === 1 ? "" : "s"} to fix`
               : `Lineups clear — no Out, IR, Doubtful or bye starters across ${leagues.length} leagues`}
           </b>

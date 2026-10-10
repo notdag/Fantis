@@ -31,6 +31,7 @@ export default async function GameDayPage() {
     leagues.push({
       id: lg.id,
       name: lg.name,
+      rosterId: r.rosterId,
       rosterPositions: rosterPositionsFromSettings(lg.settings),
       starters: r.starters,
       players: r.players,

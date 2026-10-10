@@ -1376,3 +1376,8 @@ body:has(.cmdpal) .cclauncher { display: none !important; }
   color:var(--mint);font-weight:800;animation:gdy-pop .4s var(--gdy-ease)}
 @media (max-width:768px){.gdy-gtd-row{grid-template-columns:24px 1fr auto}.gdy-gtd-row .pos,.gdy-gtd-row .lg,.gdy-gtd-row .ko{display:none}}
 @media (prefers-reduced-motion:reduce){.gdy-hero,.gdy-step,.gdy-step.done .gdy-num,.gdy-all{animation:none}.gdy-ring .fg{transition:none}}
+.gdy-live{font-weight:700}
+.gdy-live.ok{color:var(--mint)}
+.gdy-live.warn{color:var(--amber)}
+.gdy-live.busy{color:var(--muted)}
+.gd.busy .gd-ic{background:#1c2432;color:var(--muted)}

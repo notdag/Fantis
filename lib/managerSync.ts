@@ -27,7 +27,19 @@ import type { PlayerMap, ProjectionMap, SleeperMatchupRow, SleeperDraftRaw } fro
 
 // No documented Sleeper rate limit exists anywhere to tune against — this
 // is a conservative, explicit, tunable constant, not a measured number.
-const DETAIL_BATCH_SIZE = 25;
+const DETAIL_CONCURRENCY = 20;
+
+// Run fn over items with at most `limit` in flight at once (a steady pool — no waiting for a whole batch to finish).
+async function runPool<T>(items: T[], limit: number, fn: (item: T) => Promise<unknown>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
 
 // Real per-team weekly-result history (Standings' Streak column) backfills
 // past weeks of the current season incrementally — capped per sync call so
@@ -37,11 +49,6 @@ const DETAIL_BATCH_SIZE = 25;
 // steady state today.
 const BACKFILL_WEEKS_PER_SYNC = 4;
 
-function chunk<T>(arr: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
-  return out;
-}
 
 // Real per-roster result for one league/week, derived from the full
 // getMatchups() response (every roster, not just "mine"/opponent) — `won`
@@ -145,10 +152,15 @@ export async function syncAccount(
     leagues = leagues.filter((lg) => only.has(lg.league_id));
   }
 
+  // Player dump + this week's projections are fetched once per sync (not per league) and are independent of the summary
+  // writes below, so they start now and are awaited after them.
+  const pmapP: Promise<PlayerMap | null> = getPlayers().catch(() => null);
+  const projP: Promise<ProjectionMap | null> = getProjections(season, week).catch(() => null);
+
   // Upsert every summary immediately — rows exist in the DB even before the
-  // (slower, per-league) detail fetches below finish.
-  for (const lg of leagues) {
-    await db.league.upsert({
+  // (slower, per-league) detail fetches below finish. In parallel chunks: one at a time was ~240 sequential round trips.
+  await runPool(leagues, 20, (lg) =>
+    db.league.upsert({
       where: { id: lg.league_id },
       create: {
         id: lg.league_id,
@@ -164,31 +176,21 @@ export async function syncAccount(
         totalRosters: lg.total_rosters,
         status: lg.status,
       },
-    });
-  }
+    })
+  );
 
   // Fetched once per sync call, not per league — getPlayers()'s localStorage
   // cache is silently skipped server-side, so a per-league call would mean
   // repeat multi-MB fetches. A failure here doesn't fail the run; it just
   // means the two alert checks that need real injury data are skipped.
-  let pmap: PlayerMap | null = null;
-  try {
-    pmap = await getPlayers();
-  } catch {
-    pmap = null;
-  }
+  const pmap: PlayerMap | null = await pmapP;
 
   // Same reasoning as pmap above — fetched once per sync call, not per
   // league, since Sleeper's weekly projections apply to every league
   // equally (they're per-player, not per-league). A failure here doesn't
   // fail the run; matchups just sync with real scores and no projections
   // for this pass.
-  let projMap: ProjectionMap | null = null;
-  try {
-    projMap = await getProjections(season, week);
-  } catch {
-    projMap = null;
-  }
+  const projMap: ProjectionMap | null = await projP;
 
   const errors: SyncError[] = [];
   let ok = 0;
@@ -197,13 +199,16 @@ export async function syncAccount(
   let draftsOk = 0;
   let transactionsOk = 0;
 
-  // Chunks of 10 concurrent, sequential rounds. Promise.allSettled (not
-  // Promise.all) deliberately — one bad league's fetch must not take down
-  // the other 99 in the same sync.
-  for (const batch of chunk(leagues, DETAIL_BATCH_SIZE)) {
-    const results = await Promise.allSettled(
-      batch.map(async (lg) => {
-        const raw = await getLeagueRaw(lg.league_id);
+  // A steady pool of DETAIL_CONCURRENCY leagues in flight (no batch barrier waiting on the slowest league of a round).
+  // Each league is isolated: one bad league's fetch must not take down the others.
+  await runPool(leagues, DETAIL_CONCURRENCY, async (lg) => {
+    try {
+        // Settings, rosters and team names are independent reads — fetched together.
+        const [raw, rosters, users] = await Promise.all([
+          getLeagueRaw(lg.league_id),
+          getRosters(lg.league_id),
+          getLeagueUsers(lg.league_id).catch(() => [] as Awaited<ReturnType<typeof getLeagueUsers>>),
+        ]);
         await db.league.update({
           where: { id: lg.league_id },
           data: {
@@ -218,7 +223,6 @@ export async function syncAccount(
         const tradeDeadlineWeek =
           typeof innerSettings?.trade_deadline === "number" ? innerSettings.trade_deadline : null;
 
-        const rosters = await getRosters(lg.league_id);
         const myRoster = rosters.find((r) => r.owner_id === accountId) ?? null;
 
         // Every league member's real display/team name, fetched once per
@@ -228,7 +232,6 @@ export async function syncAccount(
         // (in-season leagues with a resolvable opponent this week), which
         // silently left every other team's name unresolved and skipped
         // pre_draft/drafting/complete leagues entirely.
-        const users = await getLeagueUsers(lg.league_id).catch(() => []);
         const nameByOwnerId = new Map(
           users.map((u) => [u.user_id, u.metadata?.team_name || u.display_name || null])
         );
@@ -312,6 +315,9 @@ export async function syncAccount(
         }
 
         if (myRoster && lg.status === "in_season") {
+          // This week's matchup, the past-week backfill and this week's transactions are independent — run together.
+          await Promise.all([
+          (async () => {
           const rawMatchups = await getMatchups(lg.league_id, week).catch(() => null);
           if (rawMatchups) {
             const matchupRows = rawMatchups as unknown as SleeperMatchupRow[];
@@ -395,6 +401,8 @@ export async function syncAccount(
             }
           }
 
+          })(),
+          (async () => {
           // Incremental backfill of past weeks' real results (Streak needs
           // more than just this week) — weeks not already in WeeklyResult,
           // capped per sync call. A Postgres read, not a Sleeper call, so
@@ -440,6 +448,8 @@ export async function syncAccount(
             );
           }
 
+          })(),
+          (async () => {
           // Real trade/waiver/free-agent activity for this league's CURRENT
           // week only — one more real Sleeper call per in-season league
           // inside the same batch-of-10 concurrency this closure already
@@ -488,6 +498,8 @@ export async function syncAccount(
             ]);
             transactionsOk += 1;
           }
+          })(),
+          ]);
         }
 
         let draftStatus: string | null = null;
@@ -542,15 +554,16 @@ export async function syncAccount(
         const existingByKey = new Map(existingAlerts.map((a) => [a.dedupKey, a]));
         const computedKeys = new Set(computed.map((a) => a.dedupKey));
 
-        for (const a of computed) {
+        await Promise.all([
+          ...computed.map((a) => {
           const match = existingByKey.get(a.dedupKey);
           if (match) {
-            await db.alert.update({
+            return db.alert.update({
               where: { id: match.id },
               data: { message: a.message, severity: a.severity, week },
             });
           } else {
-            await db.alert.create({
+            return db.alert.create({
               data: {
                 leagueId: lg.league_id,
                 type: a.type,
@@ -562,27 +575,20 @@ export async function syncAccount(
               },
             });
           }
-        }
-        for (const old of existingAlerts) {
-          if (!computedKeys.has(old.dedupKey)) {
-            await db.alert.update({ where: { id: old.id }, data: { resolvedAt: new Date() } });
-          }
-        }
-      })
-    );
-    results.forEach((r, i) => {
-      const lg = batch[i];
-      if (r.status === "fulfilled") {
-        ok += 1;
-      } else {
-        errors.push({
-          leagueId: lg.league_id,
-          leagueName: lg.name,
-          message: r.reason instanceof Error ? r.reason.message : String(r.reason),
-        });
-      }
-    });
-  }
+          }),
+          ...existingAlerts
+            .filter((old) => !computedKeys.has(old.dedupKey))
+            .map((old) => db.alert.update({ where: { id: old.id }, data: { resolvedAt: new Date() } })),
+        ]);
+      ok += 1;
+    } catch (e) {
+      errors.push({
+        leagueId: lg.league_id,
+        leagueName: lg.name,
+        message: e instanceof Error ? e.message : String(e),
+      });
+    }
+  });
 
   await db.sleeperAccount.update({
     where: { id: accountId },

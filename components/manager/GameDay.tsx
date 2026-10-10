@@ -7,12 +7,14 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { usePlayerMap } from "@/lib/usePlayerMap";
+import { useLiveRosters } from "@/lib/useLiveRosters";
 import { cantPlayStarters, gameTimeDecisions, nextLock, openSpotLeagues, type GameDayLeague } from "@/lib/gameDay";
 import { formatCountdown, formatPacific, nextWaiverRun } from "@/lib/waiverSchedule";
 import { loadWeekEnv } from "./SleeperLineup";
 import { PlayerAvatar } from "./Avatar";
 
 export interface GameDayInput extends GameDayLeague {
+  rosterId: number;
   settings: unknown;
 }
 
@@ -73,10 +75,24 @@ export default function GameDay({ leagues, week, season }: { leagues: GameDayInp
     };
   }, [season, week]);
 
+  // Your lineups as they are on Sleeper RIGHT NOW (the last sync can be hours old — e.g. a player you already benched in
+  // the Sleeper app would still look like a starter). Checks wait for this; a league that can't be read live falls back
+  // to the last sync and is counted below.
+  const targets = useMemo(() => leagues.map((l) => ({ leagueId: l.id, rosterId: l.rosterId })), [leagues]);
+  const liveState = useLiveRosters(targets);
+  const liveLeagues = useMemo(
+    () =>
+      leagues.map((l) => {
+        const lv = liveState.live[l.id];
+        return lv ? { ...l, starters: lv.starters, players: lv.players, reserve: lv.reserve } : l;
+      }),
+    [leagues, liveState.live]
+  );
+  const checking = liveState.loading;
   const nameOf = useMemo(() => new Map(leagues.map((l) => [l.id, l.name])), [leagues]);
-  const cant = useMemo(() => (pmap ? cantPlayStarters(leagues, pmap, week, kick, now) : null), [leagues, pmap, week, kick, now]);
-  const gtd = useMemo(() => (pmap ? gameTimeDecisions(leagues, pmap, kick, now) : null), [leagues, pmap, kick, now]);
-  const spots = useMemo(() => openSpotLeagues(leagues), [leagues]);
+  const cant = useMemo(() => (pmap && !checking ? cantPlayStarters(liveLeagues, pmap, week, kick, now) : null), [liveLeagues, pmap, week, kick, now, checking]);
+  const gtd = useMemo(() => (pmap && !checking ? gameTimeDecisions(liveLeagues, pmap, kick, now) : null), [liveLeagues, pmap, kick, now, checking]);
+  const spots = useMemo(() => (checking ? null : openSpotLeagues(liveLeagues)), [liveLeagues, checking]);
   const lock = nextLock(kick, now);
   const waiver = useMemo(() => {
     let best: { at: Date; n: number } | null = null;
@@ -93,7 +109,7 @@ export default function GameDay({ leagues, week, season }: { leagues: GameDayInp
   const auto: Partial<Record<StepId, boolean>> = {
     out: !!cant && cant.players.length === 0,
     gtd: !!gtd && gtd.length === 0,
-    spots: spots.length === 0,
+    spots: !!spots && spots.length === 0,
   };
   const isDone = (id: StepId) => !!auto[id] || ticks.includes(id);
   const steps: StepId[] = ["out", "gtd", "lineups", "spots", "waivers"];
@@ -129,6 +145,16 @@ export default function GameDay({ leagues, week, season }: { leagues: GameDayInp
           </p>
         </div>
         <div className="gdy-inj">
+          <span className={`gdy-live ${checking ? "busy" : liveState.failed.length ? "warn" : "ok"}`}>
+            {checking
+              ? `Reading live lineups ${liveState.done}/${liveState.total}…`
+              : liveState.failed.length
+                ? `Live from Sleeper · ${liveState.failed.length} league${liveState.failed.length === 1 ? "" : "s"} from last sync`
+                : "Live from Sleeper"}
+          </span>
+          <button type="button" className="gdy-btn ghost" disabled={checking} onClick={liveState.reload}>
+            Re-check
+          </button>
           <span>Injury data {injAge == null ? "loading…" : injAge < 1 ? "just updated" : `${injAge} min old`}</span>
           <button type="button" className="gdy-btn ghost" disabled={refreshing} onClick={() => void refresh()}>
             {refreshing ? "Refreshing…" : "Refresh injuries"}
@@ -141,7 +167,7 @@ export default function GameDay({ leagues, week, season }: { leagues: GameDayInp
           {...stepProps("out")}
           n={1}
           title="Starters who can't play"
-          sub={!cant ? "Checking injuries…" : cant.players.length ? `${cant.players.length} player${cant.players.length === 1 ? "" : "s"} · ${cant.leagueIds.size} league${cant.leagueIds.size === 1 ? "" : "s"} — Out, IR, Doubtful or on bye, games not started` : "Nobody Out, IR, Doubtful or on bye in your lineups"}
+          sub={!cant ? (checking ? `Checking your live lineups on Sleeper… ${liveState.done}/${liveState.total}` : "Checking injuries…") : cant.players.length ? `${cant.players.length} player${cant.players.length === 1 ? "" : "s"} · ${cant.leagueIds.size} league${cant.leagueIds.size === 1 ? "" : "s"} — Out, IR, Doubtful or on bye, games not started` : "Nobody Out, IR, Doubtful or on bye in your lineups"}
           cta={cant && cant.players.length > 0 ? <Link className="gdy-btn" href="/manager/lineup?walk=alerts">Fix these {cant.leagueIds.size} ›</Link> : null}
         >
           {cant && cant.players.length > 0 && (
@@ -163,7 +189,7 @@ export default function GameDay({ leagues, week, season }: { leagues: GameDayInp
           {...stepProps("gtd")}
           n={2}
           title="Game-time decisions"
-          sub={!gtd ? "Checking…" : gtd.length ? `${gtd.length} Questionable starter${gtd.length === 1 ? "" : "s"} — check the news before each kickoff` : "No Questionable starters"}
+          sub={!gtd ? "Checking your live lineups…" : gtd.length ? `${gtd.length} Questionable starter${gtd.length === 1 ? "" : "s"} — check the news before each kickoff` : "No Questionable starters"}
         >
           {gtd && gtd.length > 0 && (
             <div className="gdy-gtd">
@@ -193,8 +219,8 @@ export default function GameDay({ leagues, week, season }: { leagues: GameDayInp
           {...stepProps("spots")}
           n={4}
           title="Fill empty roster spots"
-          sub={spots.length ? `${spots.reduce((t, s) => t + s.open, 0)} open spot${spots.length === 1 && spots[0].open === 1 ? "" : "s"} in ${spots.length} league${spots.length === 1 ? "" : "s"} (as of the last sync)` : "Every roster is full"}
-          cta={spots.length ? <Link className="gdy-btn" href="/manager/open-spots">Fill spots ›</Link> : null}
+          sub={!spots ? "Checking your live rosters…" : spots.length ? `${spots.reduce((t, s) => t + s.open, 0)} open spot${spots.length === 1 && spots[0].open === 1 ? "" : "s"} in ${spots.length} league${spots.length === 1 ? "" : "s"}` : "Every roster is full"}
+          cta={spots && spots.length ? <Link className="gdy-btn" href="/manager/open-spots">Fill spots ›</Link> : null}
         />
 
         <Step
@@ -208,7 +234,8 @@ export default function GameDay({ leagues, week, season }: { leagues: GameDayInp
 
       {doneCount === steps.length && <div className="gdy-all">✓ All set for week {week}. Good luck.</div>}
       <p className="hint">
-        Uses your last sync plus Sleeper&rsquo;s injury list and ESPN kickoff times; games already started are left out. Ticks are saved in this
+        Uses your lineups as they are on Sleeper right now (re-read when you come back to this tab after a few minutes), Sleeper&rsquo;s
+        injury list and ESPN kickoff times; games already started are left out. Ticks are saved in this
         browser for this week only.
       </p>
     </section>
