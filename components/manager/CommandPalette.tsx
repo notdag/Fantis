@@ -32,7 +32,7 @@ const ACTIONS: PaletteAction[] = [
   { id: "spots", label: "Empty roster spots", hint: "fill open spots", words: "empty open roster spots fill add", href: "/manager/open-spots" },
   { id: "waiver", label: "Waivers & adds", hint: "claims, FAAB", words: "waiver waivers adds claims faab trending", href: "/manager/waiver" },
   { id: "inbox", label: "Trades & claims", hint: "pending offers", words: "trades trade offers claims inbox", href: "/manager/inbox" },
-  { id: "teams", label: "All leagues", hint: "league manager", words: "all leagues teams league manager list", href: "/manager/teams" },
+  { id: "teams", label: "Leagues & record", hint: "every league", words: "all leagues teams league manager list weekly record wins losses", href: "/manager/teams" },
   { id: "activity", label: "Activity log", hint: "what was sent", words: "activity log history sent audit", href: "/manager/activity" },
 ];
 

@@ -449,8 +449,41 @@ function LineupBody({
     }
   }, [token, league.id, league.rosterId, league.name, week, n, applyFresh, markSaved]);
 
-  const commit = (next: string[] | null, changedIds: string[]) => {
+  // After a bench player comes in, keep the SAME starters but place them by kickoff order: earlier games in the
+  // RB/WR/TE slots, the latest games in FLEX (the owner's rule for every lineup change). A slot-to-slot move you make
+  // yourself is never re-slotted. Locked (started) players never move.
+  const reslot = (next: string[]): string[] => {
+    if (!pmap || !env) return next;
+    const ids = next.filter((id) => !isEmpty(id));
+    const res = optimizeLineup({
+      slotCodes: slots.map((s) => s.code),
+      starters: next,
+      candidates: ids,
+      posOf: (id) => pmap[id]?.p ?? null,
+      points: projOf,
+      unavailable: () => false,
+      locked,
+      gameDay: (id) => kickoffSlot(env.kick[teamOf(id)]) ?? undefined,
+      kickoffMs: (id) => {
+        const k = env.kick[teamOf(id)];
+        const t = k ? Date.parse(k) : NaN;
+        return Number.isFinite(t) ? t : undefined;
+      },
+    });
+    const out = pad(res.starters, n);
+    const a = [...ids].sort().join();
+    const b = out.filter((id) => !isEmpty(id)).sort().join();
+    return a === b ? out : next; // never changes WHO starts
+  };
+
+  const commit = (next: string[] | null, changedIds: string[], opts: { reslot?: boolean } = {}) => {
     setSel(null);
+    if (next && opts.reslot) {
+      const r = reslot(next);
+      const before = next;
+      if (!same(r, before)) changedIds = [...changedIds, ...r.filter((id, i) => id !== before[i])];
+      next = r;
+    }
     if (!next || same(next, lineup)) return;
     const d = totalOf(next) - totalOf(lineup);
     if (Math.abs(d) >= 0.05) setToast((t) => ({ d, k: (t?.k ?? 0) + 1 }));
@@ -494,7 +527,7 @@ function LineupBody({
         const id = lineup[j];
         commit(!isEmpty(id) ? applyPick(ctx, lineup, sel.i, id) : applyPick(ctx, lineup, j, occ), [occ, id]);
       } else {
-        commit(applyPick(ctx, lineup, j, sel.id), [sel.id, lineup[j]]);
+        commit(applyPick(ctx, lineup, j, sel.id), [sel.id, lineup[j]], { reslot: !lineup.includes(sel.id) });
       }
       return;
     }
@@ -505,7 +538,7 @@ function LineupBody({
   const clickBench = (id: string) => {
     if (sel?.t === "bench" && sel.id === id) return setSel(null);
     if (sel?.t === "slot" && targets.benchT.has(id)) {
-      commit(applyPick(ctx, lineup, sel.i, id), [id, lineup[sel.i]]);
+      commit(applyPick(ctx, lineup, sel.i, id), [id, lineup[sel.i]], { reslot: true });
       return;
     }
     if (locked(id)) return;
@@ -616,6 +649,7 @@ function LineupBody({
       locked,
       rankOrder: mode === "rank" && ranks ? (id) => ranks.get(id)?.order : undefined,
       gameDay: (id) => kickoffSlot(env.kick[teamOf(id)]) ?? undefined,
+      kickoffMs: (id) => (() => { const k = env.kick[teamOf(id)]; const t = k ? Date.parse(k) : NaN; return Number.isFinite(t) ? t : undefined; })(),
     });
     return pad(res.starters, n);
   };

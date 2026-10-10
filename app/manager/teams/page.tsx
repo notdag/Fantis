@@ -4,9 +4,10 @@ import { db } from "@/lib/db";
 import type { MyTeamRow } from "@/components/manager/MyTeams";
 import { isBestBall } from "@/lib/manager";
 import type { LeagueRosterRow } from "@/lib/leagueRank";
+import { loadWeeklyResults } from "@/lib/weeklyRecords";
 
 export const metadata: Metadata = {
-  title: "Fantis — My Leagues",
+  title: "Fantis — Leagues & record",
   robots: { index: false, follow: false },
 };
 
@@ -23,7 +24,7 @@ export default async function TeamsPage() {
     );
   }
 
-  const [leagueRows, rosterRows, matchupRows, alertRows, leagueRosterRows] = await Promise.all([
+  const [leagueRows, rosterRows, matchupRows, alertRows, leagueRosterRows, weeksByLeague] = await Promise.all([
     db.league.findMany({ select: { id: true, name: true, status: true, group: true, settings: true, lastSyncedAt: true }, orderBy: { name: "asc" } }),
     db.roster.findMany({
       select: {
@@ -50,6 +51,7 @@ export default async function TeamsPage() {
     }),
     db.alert.findMany({ where: { resolvedAt: null }, select: { leagueId: true, snoozedUntil: true } }),
     db.leagueRoster.findMany({ select: { leagueId: true, rosterId: true, ownerId: true, players: true } }),
+    loadWeeklyResults(),
   ]);
 
   const rosterByLeague = new Map(rosterRows.map((r) => [r.leagueId, r]));
@@ -97,6 +99,7 @@ export default async function TeamsPage() {
       leagueRosters: leagueRostersByLeague.get(lg.id) ?? [],
       lastSyncedAt: lg.lastSyncedAt?.toISOString() ?? null,
       bestBall: isBestBall(lg.settings),
+      weeks: weeksByLeague.get(lg.id) ?? [],
     };
   });
 

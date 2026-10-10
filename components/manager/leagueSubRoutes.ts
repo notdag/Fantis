@@ -38,6 +38,7 @@ const PORTFOLIO_SLUGS = new Set([
   "review",
   "activity",
   "leaguemates",
+  "more",
 ]);
 
 export interface LeagueRouteContext {

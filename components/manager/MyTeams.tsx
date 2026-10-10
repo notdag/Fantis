@@ -6,7 +6,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { addAll, filterState, prune, removeAll, selectionCounts, toggle as toggleSel, useLeagueSelection, writeSelection } from "@/lib/leagueSelection";
 import { statusChipStyle, statusLabel } from "@/lib/manager";
 import { useSeasonTotals } from "@/lib/useDropCandidates";
-import { computeLeagueRank, type LeagueRosterRow } from "@/lib/leagueRank";
+import { computeLeagueRank, computeStreak, type LeagueRosterRow } from "@/lib/leagueRank";
+import type { WeekResult } from "@/lib/weeklyRecords";
 import { useLeagueFavorites } from "@/lib/leagueFavorites";
 import { IconSearch, IconStar } from "./MgrIcons";
 import { PageHead } from "./PageHead";
@@ -33,6 +34,13 @@ export interface MyTeamRow {
   leagueRosters: LeagueRosterRow[];
   lastSyncedAt: string | null;
   bestBall: boolean;
+  weeks: WeekResult[]; // finished weeks only, ascending (merged in from the old Weekly record page)
+}
+
+type RecordFilter = "all" | "winning" | "even" | "losing";
+function recordOf(t: MyTeamRow): RecordFilter | null {
+  if (t.wins == null || t.wins + (t.losses ?? 0) + (t.ties ?? 0) === 0) return null;
+  return t.wins > (t.losses ?? 0) ? "winning" : t.wins < (t.losses ?? 0) ? "losing" : "even";
 }
 
 type StatusFilter = "all" | "active" | "attention" | "bestball" | "stale" | "other";
@@ -67,6 +75,8 @@ export default function MyTeams({ teams }: { teams: MyTeamRow[] }) {
   const [pinnedOnly, setPinnedOnly] = useState(sp.get("pinned") === "1");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>((sp.get("show") as StatusFilter) || "all");
   const [selOnly, setSelOnly] = useState(false);
+  const [recordFilter, setRecordFilter] = useState<RecordFilter>((sp.get("record") as RecordFilter) || "all");
+  const [showWeeks, setShowWeeks] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   useEffect(() => {
     const p = new URLSearchParams();
@@ -76,9 +86,10 @@ export default function MyTeams({ teams }: { teams: MyTeamRow[] }) {
     if (groupFilter) p.set("group", groupFilter);
     if (pinnedOnly) p.set("pinned", "1");
     if (statusFilter !== "all") p.set("show", statusFilter);
+    if (recordFilter !== "all") p.set("record", recordFilter);
     const qs = p.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [query, sortBy, sortDir, groupFilter, pinnedOnly, statusFilter, router, pathname]);
+  }, [query, sortBy, sortDir, groupFilter, pinnedOnly, statusFilter, recordFilter, router, pathname]);
 
   // Selection (lib/leagueSelection.ts): independent of the filter, kept across pages and reloads.
   const storedSel = useLeagueSelection();
@@ -129,6 +140,7 @@ export default function MyTeams({ teams }: { teams: MyTeamRow[] }) {
         (!groupFilter || t.group?.trim() === groupFilter) &&
         (!pinnedOnly || favorites.has(t.leagueId)) &&
         (!selOnly || selection.has(t.leagueId)) &&
+        (recordFilter === "all" || recordOf(t) === recordFilter) &&
         (statusFilter === "all" ||
           (statusFilter === "active" && t.status === "in_season" && !t.bestBall) ||
           (statusFilter === "attention" && t.alertCount > 0) ||
@@ -136,7 +148,35 @@ export default function MyTeams({ teams }: { teams: MyTeamRow[] }) {
           (statusFilter === "stale" && t.status === "in_season" && syncAge(t.lastSyncedAt, now).stale) ||
           (statusFilter === "other" && t.status !== "in_season"))
     );
-  }, [teams, query, groupFilter, pinnedOnly, favorites, statusFilter, selOnly, selection, now]);
+  }, [teams, query, groupFilter, pinnedOnly, favorites, statusFilter, selOnly, selection, now, recordFilter]);
+
+  // Weekly record (merged in from the old Weekly record page): per-league counts (every league with a record) and a
+  // by-week trend over whatever the filters currently show.
+  const maxWeek = useMemo(() => teams.reduce((m, t) => Math.max(m, ...t.weeks.map((w) => w.week), 0), 0), [teams]);
+  const recordCounts = useMemo(() => {
+    const c = { winning: 0, even: 0, losing: 0 };
+    for (const t of teams) {
+      const r = recordOf(t);
+      if (r && r !== "all") c[r]++;
+    }
+    return c;
+  }, [teams]);
+  const byWeek = useMemo(() => {
+    const rows: { week: number; won: number; lost: number; undecided: number }[] = [];
+    for (let w = maxWeek; w >= 1; w--) {
+      let won = 0, lost = 0, undecided = 0;
+      for (const t of filtered) {
+        if (t.bestBall) continue;
+        const e = t.weeks.find((x) => x.week === w);
+        if (!e) continue;
+        if (e.won === true) won++;
+        else if (e.won === false) lost++;
+        else undecided++;
+      }
+      if (won + lost + undecided > 0) rows.push({ week: w, won, lost, undecided });
+    }
+    return rows;
+  }, [filtered, maxWeek]);
   const filteredIds = useMemo(() => filtered.map((t) => t.leagueId), [filtered]);
   const headState = filterState(selection, filteredIds);
   const counts = selectionCounts(selection, filteredIds);
@@ -212,8 +252,8 @@ export default function MyTeams({ teams }: { teams: MyTeamRow[] }) {
         <PageHead
           description={
             <>
-              Every league&rsquo;s roster in one table — record, this week&rsquo;s matchup, and
-              how many real alerts are open — instead of clicking into each one.
+              Every league in one table — record, week-by-week results, rank, this week&rsquo;s
+              matchup and open alerts. Weekly results come from Sleeper&rsquo;s resolved matchups (finished weeks only).
             </>
           }
         />
@@ -221,6 +261,17 @@ export default function MyTeams({ teams }: { teams: MyTeamRow[] }) {
           <StatCard
             label="Combined record"
             value={`${totals.wins}-${totals.losses}${totals.ties > 0 ? `-${totals.ties}` : ""}`}
+          />
+          <StatCard
+            label="Winning / losing"
+            value={
+              <>
+                <span style={{ color: "var(--mint)" }}>{recordCounts.winning}</span>
+                <span style={{ color: "var(--dim)" }}> / </span>
+                <span style={{ color: recordCounts.losing > 0 ? "var(--red)" : undefined }}>{recordCounts.losing}</span>
+                <span style={{ fontSize: 13, fontWeight: 500, color: "var(--muted)", marginLeft: 6 }}>{recordCounts.even} at .500</span>
+              </>
+            }
           />
           <StatCard label="In season" value={totals.inSeason} />
           <StatCard
@@ -287,6 +338,51 @@ export default function MyTeams({ teams }: { teams: MyTeamRow[] }) {
             </button>
           )}
         </div>
+        <div className="field" style={{ marginBottom: 8, gap: 8, flexWrap: "wrap" }}>
+          {(
+            [
+              ["all", "Any record"],
+              ["winning", `Winning (${recordCounts.winning})`],
+              ["even", `.500 (${recordCounts.even})`],
+              ["losing", `Losing (${recordCounts.losing})`],
+            ] as [RecordFilter, string][]
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              className={`chip-filter ${recordFilter === k ? "on" : ""}`}
+              onClick={() => {
+                setRecordFilter(k);
+                setLimit(PAGE);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+          {byWeek.length > 0 && (
+            <button className={`chip-filter ${showWeeks ? "on" : ""}`} onClick={() => setShowWeeks((v) => !v)} aria-expanded={showWeeks}>
+              By week {showWeeks ? "▴" : "▾"}
+            </button>
+          )}
+        </div>
+        {showWeeks && byWeek.length > 0 && (
+          <div className="lmweeks">
+            <div className="lmweeks-h"><span>Week</span><span>Won</span><span>Lost</span><span>Tied / bye</span><span>Win %</span></div>
+            {byWeek.map((r) => {
+              const decided = r.won + r.lost;
+              const pct = decided > 0 ? Math.round((r.won / decided) * 100) : null;
+              return (
+                <div key={r.week} className="lmweeks-r">
+                  <span>Week {r.week}</span>
+                  <span style={{ color: "var(--mint)" }}>{r.won}</span>
+                  <span style={{ color: r.lost > 0 ? "var(--red)" : undefined }}>{r.lost}</span>
+                  <span>{r.undecided}</span>
+                  <span><b>{pct == null ? "—" : `${pct}%`}</b></span>
+                </div>
+              );
+            })}
+            <p className="hint" style={{ margin: "6px 0 0" }}>Leagues shown by the filters above, best ball excluded. Finished weeks only.</p>
+          </div>
+        )}
         {selection.size > 0 && (
           <div className="lmselbar">
             <span>
@@ -388,9 +484,25 @@ export default function MyTeams({ teams }: { teams: MyTeamRow[] }) {
                 <LeagueQuick leagueId={t.leagueId} lineup={t.status === "in_season" && !t.bestBall} />
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span className="tname" style={{ display: "block" }}>{t.leagueName}</span>
-                  <span className="portmeta" style={{ display: "block", fontWeight: 400, color: age.stale && t.status === "in_season" ? "var(--red)" : undefined }}>
-                    {age.text}
-                    {t.bestBall ? " · best ball" : ""}
+                  <span className="portmeta" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontWeight: 400, color: age.stale && t.status === "in_season" ? "var(--red)" : undefined }}>
+                    <span>
+                      {age.text}
+                      {t.bestBall ? " · best ball" : ""}
+                    </span>
+                    {t.weeks.length > 0 && (
+                      <span className="lmwk" aria-label="Week by week results">
+                        {Array.from({ length: maxWeek }, (_, i) => i + 1).map((w) => {
+                          const e = t.weeks.find((x) => x.week === w);
+                          if (!e) return <i key={w} className="none" />;
+                          const title = `Week ${w}${e.opponentTeamName ? ` vs ${e.opponentTeamName}` : ""}: ${e.points.toFixed(1)}${e.opponentPoints != null ? `–${e.opponentPoints.toFixed(1)}` : ""}`;
+                          return <i key={w} className={e.won === true ? "w" : e.won === false ? "l" : "t"} title={title} />;
+                        })}
+                        {(() => {
+                          const s = computeStreak(t.weeks);
+                          return s ? <b className={s.startsWith("W") ? "w" : "l"}>{s}</b> : null;
+                        })()}
+                      </span>
+                    )}
                   </span>
                 </span>
                 <span className="portmeta" style={{ minWidth: 60 }}>

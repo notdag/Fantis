@@ -16,13 +16,13 @@ function ok(cond: unknown, name: string, extra = "") {
   }
 }
 
-type Player = { id: string; pos: string; pts: number; day?: "THU" | "FRI" | "SAT" | "SUN" | "MON" };
+type Player = { id: string; pos: string; pts: number; day?: "THU" | "FRI" | "SAT" | "SUN" | "SUN_EARLY" | "SUN_LATE" | "MON"; kick?: number };
 
 function run(
   slotCodes: string[],
   starters: string[],
   players: Player[],
-  opts: { gameDay?: boolean; lockedIds?: Set<string>; neverStartIds?: Set<string> } = { gameDay: true }
+  opts: { gameDay?: boolean; lockedIds?: Set<string>; neverStartIds?: Set<string>; kick?: boolean } = { gameDay: true }
 ) {
   const byId = new Map(players.map((p) => [p.id, p]));
   const input: OptimizeInput = {
@@ -39,6 +39,7 @@ function run(
     locked: (id) => !!opts.lockedIds?.has(id),
     gameDay: opts.gameDay === false ? undefined : (id) => byId.get(id)?.day,
     neverStart: opts.neverStartIds ? (id) => !!opts.neverStartIds?.has(id) : undefined,
+    kickoffMs: opts.kick ? (id) => byId.get(id)?.kick : undefined,
   };
   return optimizeLineup(input);
 }
@@ -77,9 +78,28 @@ async function main() {
     ];
     const res = run(slots, ["rbTrue", "0"], players, { lockedIds: new Set(["rbTrue"]) });
     const flexSlot = slots.indexOf("FLEX");
-    ok(res.starters[flexSlot] !== "rbThuBest", "the Thursday RB is never placed in FLEX, even outscoring the only legal alternative by 12 points", res.starters[flexSlot]);
-    ok(res.starters[flexSlot] === "wrMonWeak", "the real Monday player fills FLEX instead, even at a lower projection", res.starters[flexSlot]);
-    ok(!res.starters.includes("rbThuBest"), "the Thursday RB sits on the bench rather than ever entering FLEX", JSON.stringify(res.starters));
+    ok(res.starters[flexSlot] === "rbThuBest", "a Thursday RB who out-projects the best later option by 12 (> 3 margin) DOES take FLEX", res.starters[flexSlot]);
+  }
+  {
+    // small edge (2 pts, under the 3-pt margin) → the later game keeps FLEX
+    const slots = ["RB", "FLEX"];
+    const players: Player[] = [
+      { id: "rbTrue", pos: "RB", pts: 30, day: "SUN" },
+      { id: "rbThuSmall", pos: "RB", pts: 10, day: "THU" },
+      { id: "wrMon", pos: "WR", pts: 8, day: "MON" },
+    ];
+    const res = run(slots, ["rbTrue", "0"], players, { lockedIds: new Set(["rbTrue"]) });
+    ok(res.starters[1] === "wrMon", "a 2-point edge isn't enough — the Monday player keeps FLEX", res.starters[1]);
+  }
+  {
+    // nobody later can play FLEX → the Thursday player takes it rather than leaving it empty
+    const slots = ["RB", "FLEX"];
+    const players: Player[] = [
+      { id: "rbTrue", pos: "RB", pts: 30, day: "SUN" },
+      { id: "rbThu", pos: "RB", pts: 9, day: "THU" },
+    ];
+    const res = run(slots, ["rbTrue", "0"], players, { lockedIds: new Set(["rbTrue"]) });
+    ok(res.starters[1] === "rbThu", "no later-game option → the Thursday RB fills FLEX (never left empty)", res.starters[1]);
   }
 
   // ---------- 3. Friday and Saturday RB/WR are blocked from FLEX the same
@@ -89,12 +109,12 @@ async function main() {
     const players: Player[] = [
       { id: "rb1", pos: "RB", pts: 20, day: "SUN" },
       { id: "wr1", pos: "WR", pts: 18, day: "SUN" },
-      { id: "wrEarly", pos: "WR", pts: 30, day }, // huge points edge, still blocked from FLEX
+      { id: "wrEarly", pos: "WR", pts: 7, day }, // 2 pts better than the Monday RB — under the margin
       { id: "rbMon", pos: "RB", pts: 5, day: "MON" },
     ];
     const res = run(slots, ["rb1", "wr1", "0"], players);
     const flexSlot = slots.indexOf("FLEX");
-    ok(res.starters[flexSlot] !== "wrEarly", `a ${day} WR is never placed in FLEX regardless of point edge`, res.starters[flexSlot]);
+    ok(res.starters[flexSlot] !== "wrEarly" && res.starters[slots.indexOf("WR")] === "wrEarly", `a ${day} WR goes to his true WR slot (the Sunday WR moves to FLEX), not FLEX`, res.starters.join());
   }
 
   // ---------- 4. Sunday and Monday RB/WR are completely unrestricted in
@@ -119,12 +139,12 @@ async function main() {
     const slots = ["TE", "REC_FLEX"]; // REC_FLEX = WR/TE
     const players: Player[] = [
       { id: "teBest", pos: "TE", pts: 20, day: "SUN" },
-      { id: "teThuBest", pos: "TE", pts: 15, day: "THU" },
+      { id: "teThuBest", pos: "TE", pts: 7, day: "THU" },
       { id: "wr1", pos: "WR", pts: 5, day: "SUN" },
     ];
     const res = run(slots, ["teBest", "0"], players, { lockedIds: new Set(["teBest"]) });
     const flexSlot = slots.indexOf("REC_FLEX");
-    ok(res.starters[flexSlot] === "wr1", "a Thursday TE is NOT allowed in a flex slot — the lower-projected Sunday WR takes it instead", res.starters[flexSlot]);
+    ok(res.starters[flexSlot] === "wr1", "a Thursday TE with a small edge doesn't take the flex slot — the Sunday WR does", res.starters[flexSlot]);
   }
   {
     const slots = ["QB", "SUPER_FLEX"];
@@ -224,9 +244,8 @@ async function main() {
     ];
     // rb1 is locked in the RB slot (his game started), so the Thursday RB's only way in is FLEX — and that is what the rule forbids
     const res = run(slots, ["rb1", "rbThuBig"], players, { lockedIds: new Set(["rb1"]) });
-    ok(res.starters[1] === "wrSun", "a Thursday RB already in FLEX is moved out even though the Sunday WR projects far lower", res.starters.join());
-    ok(res.changes.some((c) => c.slotCode === "FLEX" && c.out === "rbThuBig" && c.in === "wrSun"), "…and the change is reported as that swap", JSON.stringify(res.changes));
-    ok(res.gain < 0, "the (honest) projected cost is shown as negative gain, not hidden", String(res.gain));
+    ok(res.starters[1] === "rbThuBig", "a Thursday RB in FLEX who projects 19 more than the later option stays", res.starters.join());
+    ok(res.changes.length === 0, "…and nothing is proposed", JSON.stringify(res.changes));
   }
   {
     // nobody else eligible: the FLEX goes EMPTY rather than keeping the Thursday player (never silently breaks the rule)
@@ -236,7 +255,44 @@ async function main() {
       { id: "rbThuBig", pos: "RB", pts: 25, day: "THU" },
     ];
     const res = run(slots, ["rb1", "rbThuBig"], players, { lockedIds: new Set(["rb1"]) });
-    ok(res.starters[1] === "0", "no compliant player available → FLEX is left empty, not given to the Thursday game", res.starters.join());
+    ok(res.starters[1] === "rbThuBig", "no later option available → the Thursday player keeps FLEX (never emptied)", res.starters.join());
+  }
+  {
+    // a carried-over Thursday player in FLEX with only a small edge is moved out for the later game
+    const slots = ["RB", "FLEX"];
+    const players: Player[] = [
+      { id: "rb1", pos: "RB", pts: 10, day: "SUN_EARLY" },
+      { id: "rbThu", pos: "RB", pts: 8, day: "THU" },
+      { id: "wrLate", pos: "WR", pts: 7, day: "SUN_LATE" },
+    ];
+    const res = run(slots, ["rb1", "rbThu"], players, { lockedIds: new Set(["rb1"]) });
+    ok(res.starters[1] === "wrLate", "a 1-point edge Thursday player in FLEX is swapped for the late-Sunday player", res.starters.join());
+  }
+  {
+    // exact kickoff order within Sunday: the 1:25 PM player takes WR, the Sunday-night player takes FLEX
+    const slots = ["WR", "FLEX"];
+    const t = Date.UTC(2026, 9, 11, 20, 25);
+    const players: Player[] = [
+      { id: "wrSnf", pos: "WR", pts: 12, day: "SUN_LATE", kick: t + 4 * 3600e3 },
+      { id: "wr125", pos: "WR", pts: 12, day: "SUN_LATE", kick: t },
+    ];
+    const res = run(slots, ["wrSnf", "wr125"], players, { kick: true });
+    ok(res.starters[0] === "wr125" && res.starters[1] === "wrSnf", "within a day, the earlier kickoff takes the true slot and the later one FLEX", res.starters.join());
+    const r2 = run(slots, ["wrSnf", "wr125"], players, { kick: false });
+    ok(r2.changes.length === 0, "without kickoff times, a tie is left as it is (no churn)", JSON.stringify(r2.changes));
+  }
+  {
+    // kickoff order never beats real points: the late player projects 1 more → still the better pick wherever
+    const slots = ["RB", "WR", "FLEX"];
+    const t = Date.UTC(2026, 9, 11, 17, 0);
+    const players: Player[] = [
+      { id: "rbEarly", pos: "RB", pts: 15, day: "SUN_EARLY", kick: t },
+      { id: "wrEarly", pos: "WR", pts: 14, day: "SUN_EARLY", kick: t },
+      { id: "wrMnf", pos: "WR", pts: 13, day: "MON", kick: t + 30 * 3600e3 },
+      { id: "wrBench", pos: "WR", pts: 4, day: "MON", kick: t + 30 * 3600e3 },
+    ];
+    const res = run(slots, ["0", "0", "0"], players, { kick: true });
+    ok(res.starters.join() === "rbEarly,wrEarly,wrMnf", "early players in RB/WR, Monday player in FLEX", res.starters.join());
   }
   {
     // a LOCKED (already-played) Thursday player in FLEX can't be moved — never touched

@@ -55,6 +55,12 @@ export interface OptimizeInput {
   // SUN_EARLY / SUN_LATE split Sunday (before / after noon Pacific — see lib/kickoffSlot.ts); plain "SUN" is still
   // accepted and means "no preference".
   gameDay?: (id: string) => "THU" | "FRI" | "SAT" | "SUN" | "SUN_EARLY" | "SUN_LATE" | "MON" | undefined;
+  // Exact kickoff time (ms) — orders players WITHIN a day bucket, so FLEX goes to the latest game (Sunday night over a
+  // 1:25 PM game, the 4:05 over the 1:00). Optional; without it only the day buckets above order placement.
+  kickoffMs?: (id: string) => number | undefined;
+  // How many projected points a Thu/Fri/Sat RB/WR/TE must beat the best later-game option by to take a FLEX slot
+  // (default EARLY_FLEX_MARGIN). With nobody later able to fill FLEX at all, he takes it rather than leaving it empty.
+  earlyFlexMargin?: number;
 }
 
 export interface LineupChange {
@@ -140,6 +146,13 @@ const FLEX_FIRST_BONUS = 0.003;
 const FLEX_FIRST_RANK_STEP = 0.0006;
 const FLEX_FIRST_RANK_WINDOW = 20;
 const EARLY_DAYS = new Set(["THU", "FRI", "SAT"]);
+// The owner's rule (2026-10): FLEX is saved for the latest games. A Thu/Fri/Sat RB/WR/TE only goes in FLEX when no
+// later-game player can fill it, or when he out-projects the best later option by more than this many points. It used
+// to be an absolute ban, which left FLEX EMPTY when nobody else could play there.
+export const EARLY_FLEX_MARGIN = 3;
+// Exact-kickoff ordering inside a day bucket, as a tie-break: per step in kickoff order. Large enough to beat the
+// stay-put bonus on both slots of a swap (2 × STAY_PUT_BONUS), still far below any real point difference.
+const KICKOFF_ORDER_SPAN = 0.004;
 // Superflex: a healthy QB always takes a SUPER_FLEX slot ahead of any RB/WR/TE (owner: "make sure QB is preferred"). A band
 // above every other preference — including "My rankings" mode, whose board is built for 1-QB leagues and would otherwise rank a
 // backup QB far below RBs/WRs — and above any projection gap (Sleeper projects 4-pt passing TDs; many SF leagues score 6).
@@ -244,8 +257,10 @@ export function optimizeLineup(input: OptimizeInput): OptimizeResult {
     }
   });
 
-  // The hard roster-lock rule, in one place: an RB/WR/TE whose game is Thu/Fri/Sat must not sit in a FLEX-type slot.
-  // Used to forbid assignments, to refuse to restore an old occupant, and to recognise a CURRENT lineup that already breaks it.
+  // The roster-lock rule, in one place: an RB/WR/TE whose game is Thu/Fri/Sat in a FLEX-type slot. Costs
+  // earlyFlexMargin points (in the assignment AND in the "never worse than current" check), so it only happens when
+  // nobody later can fill FLEX or he is clearly better.
+  const earlyMargin = input.earlyFlexMargin ?? EARLY_FLEX_MARGIN;
   const flexRuleBreaks = (id: string, slotIdx: number): boolean => {
     if (isEmpty(id)) return false;
     const pos = posOf(id);
@@ -260,6 +275,25 @@ export function optimizeLineup(input: OptimizeInput): OptimizeResult {
   const freeSlots = slotCodes.map((_, i) => i).filter((i) => !fixed.has(i));
   const pool = candidates.filter((id) => !frozen.has(id) && !locked(id) && !unavailable(id) && !input.neverStart?.(id) && posOf(id));
 
+  // Rank of each distinct kickoff among the pool, 0 (earliest) … 1 (latest). Ordered by day bucket FIRST (Thu → Mon),
+  // then by exact time, so it can only refine the day order, never contradict it. Only players with a real NFL game day
+  // are ranked; a single distinct kickoff is neutral (0.5).
+  const DAY_ORDER: Record<string, number> = { THU: 0, FRI: 1, SAT: 2, SUN_EARLY: 3, SUN: 4, SUN_LATE: 5, MON: 6 };
+  const kickRank = new Map<string, number>();
+  if (input.kickoffMs) {
+    const timed: { id: string; key: string; d: number; t: number }[] = [];
+    for (const id of pool) {
+      const day = input.gameDay?.(id);
+      const t = input.kickoffMs(id);
+      if (!day || typeof t !== "number") continue;
+      const d = DAY_ORDER[day] ?? 4;
+      timed.push({ id, key: `${d}:${t}`, d, t });
+    }
+    const keys = [...new Map(timed.map((x) => [x.key, x])).values()].sort((a, b) => a.d - b.d || a.t - b.t).map((x) => x.key);
+    const denom = Math.max(1, keys.length - 1);
+    for (const x of timed) kickRank.set(x.id, keys.length > 1 ? keys.indexOf(x.key) / denom : 0.5);
+  }
+
   const result = [...current];
   if (freeSlots.length > 0) {
     // Columns: every pool player, then one "empty" filler per free slot so a
@@ -273,16 +307,17 @@ export function optimizeLineup(input: OptimizeInput): OptimizeResult {
         const id = pool[c];
         const pos = posOf(id)!;
         const day = input.gameDay?.(id);
-        const earlyFlexBlocked = flexRuleBreaks(id, slotIdx);
-        if (!eligible.has(pos) || earlyFlexBlocked) {
+        const earlyFlex = flexRuleBreaks(id, slotIdx) ? earlyMargin : 0;
+        if (!eligible.has(pos)) {
           row[c] = BIG * 10; // not allowed in this slot
         } else {
           const trueSlot = input.priorityRank?.(id) !== undefined && pos === slotCodes[slotIdx] ? PRIORITY_TRUE_SLOT_BONUS : 0;
-          const bias = day ? (DAY_TRUE_SLOT_BIAS[day] ?? 0) : 0;
+          const kr = kickRank.get(id);
+          const bias = (day ? (DAY_TRUE_SLOT_BIAS[day] ?? 0) : 0) + (kr === undefined ? 0 : (0.5 - kr) * KICKOFF_ORDER_SPAN);
           const dayBonus = isFlexSlot ? -bias : bias;
           const ff = input.flexFirst?.(id);
           const flexBonus = ff === undefined ? 0 : (isFlexSlot ? 1 : -1) * (FLEX_FIRST_BONUS + (FLEX_FIRST_RANK_WINDOW - Math.min(ff, FLEX_FIRST_RANK_WINDOW)) * FLEX_FIRST_RANK_STEP);
-          row[c] = BIG - (weight(id) + slotBonus(slotCodes[slotIdx], pos) + trueSlot + dayBonus + flexBonus + (current[slotIdx] === id ? STAY_PUT_BONUS : 0));
+          row[c] = BIG - (weight(id) - earlyFlex + slotBonus(slotCodes[slotIdx], pos) + trueSlot + dayBonus + flexBonus + (current[slotIdx] === id ? STAY_PUT_BONUS : 0));
         }
       }
       for (let c = pool.length; c < cols; c++) row[c] = BIG; // empty filler, weight 0
@@ -303,7 +338,7 @@ export function optimizeLineup(input: OptimizeInput): OptimizeResult {
     // most needs to hold.
     const placed = new Set(result.filter((id) => !isEmpty(id)));
     freeSlots.forEach((slotIdx) => {
-      if (result[slotIdx] === EMPTY && !isEmpty(current[slotIdx]) && !placed.has(current[slotIdx]) && !input.neverStart?.(current[slotIdx]) && !flexRuleBreaks(current[slotIdx], slotIdx)) {
+      if (result[slotIdx] === EMPTY && !isEmpty(current[slotIdx]) && !placed.has(current[slotIdx]) && !input.neverStart?.(current[slotIdx])) {
         result[slotIdx] = current[slotIdx];
         placed.add(current[slotIdx]);
       }
@@ -327,11 +362,15 @@ export function optimizeLineup(input: OptimizeInput): OptimizeResult {
   // same way the assignment is (points + the owner's preferences). Note
   // `gain` is real projected points and can be negative when a preference
   // deliberately starts someone with a lower projection.
-  const score = (ids: string[]) => ids.reduce((sum, id, i) => sum + weight(id) + (isEmpty(id) || unavailable(id) ? 0 : slotBonus(slotCodes[i], posOf(id))), 0);
-  // Exception: when the CURRENT lineup itself breaks the hard flex rule (a Thursday player sitting in FLEX, typically carried
-  // over from this week), it is not a lineup worth protecting — the rule wins even though the compliant lineup scores lower.
-  const currentBreaksFlexRule = current.some((id, i) => !fixed.has(i) && flexRuleBreaks(id, i));
-  if (!currentBreaksFlexRule && score(result) < score(current) - 1e-6) {
+  // Judged with the same early-FLEX cost as the assignment, so a current lineup with a Thursday player in FLEX (typically
+  // carried over from another week) is only kept when he really is the better choice.
+  const score = (ids: string[]) =>
+    ids.reduce(
+      (sum, id, i) =>
+        sum + weight(id) + (isEmpty(id) || unavailable(id) ? 0 : slotBonus(slotCodes[i], posOf(id)) - (!fixed.has(i) && flexRuleBreaks(id, i) ? earlyMargin : 0)),
+      0
+    );
+  if (score(result) < score(current) - 1e-6) {
     return { starters: current, currentPoints, optimalPoints: currentPoints, gain: 0, changes: [] };
   }
   return { starters: result, currentPoints, optimalPoints, gain: optimalPoints - currentPoints, changes };

@@ -1753,6 +1753,7 @@ export async function handleCommand(text: string, prev: Session, env: EngineEnv)
           ...base,
           rankTiebreak: curatedOrder && !intent.rankMode ? (id) => curatedOrder.get(id) : undefined,
           gameDay,
+          kickoffMs: (id) => (() => { const k = env.pmap[id]?.t ? kickoffs[env.pmap[id]!.t!] : undefined; const t = k ? Date.parse(k) : NaN; return Number.isFinite(t) ? t : undefined; })(),
         });
         if (res.changes.length === 0) continue;
         // A real point-driven gain always clears the 0.05 bar on its own. If
@@ -1984,6 +1985,7 @@ export async function handleCommand(text: string, prev: Session, env: EngineEnv)
               const t = env.pmap[id]?.t;
               return kickoffSlot(t ? wd.kickoffs[t] : undefined);
             },
+            kickoffMs: (id) => (() => { const k = env.pmap[id]?.t ? wd.kickoffs[env.pmap[id]!.t!] : undefined; const t = k ? Date.parse(k) : NaN; return Number.isFinite(t) ? t : undefined; })(),
           });
           if (res.changes.length === 0) continue;
           if (res.starters.slice(0, slots.length).includes("0")) emptyLineups += 1;

@@ -1415,3 +1415,25 @@ body:has(.cmdpal) .cclauncher { display: none !important; }
 .pf-mobile span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pf-mobile em{font-style:normal;font-weight:800;color:#ff6b8b}
 @media (max-width:900px){.pf-mobile{display:flex}}
+
+/* /manager/more — the less-used pages, one row each */
+.mgrmore { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.mgrmore li { border-bottom: 1px solid var(--line); }
+.mgrmore a { display: flex; flex-direction: column; gap: 3px; padding: 14px 4px; color: var(--bone); text-decoration: none; }
+.mgrmore a:hover b, .mgrmore a:focus-visible b { color: var(--amber); }
+.mgrmore b { font-size: 15px; font-weight: 650; }
+.mgrmore span { font-size: 13px; color: var(--muted); }
+
+/* Leagues & record (/manager/teams): week-by-week strip under each league name + the By-week summary */
+.lmwk { display: inline-flex; align-items: center; gap: 3px; }
+.lmwk i { width: 9px; height: 9px; border-radius: 2px; background: color-mix(in srgb, var(--muted) 40%, transparent); }
+.lmwk i.w { background: var(--mint); }
+.lmwk i.l { background: var(--red); }
+.lmwk i.none { background: transparent; outline: 1px solid var(--line); outline-offset: -1px; }
+.lmwk b { margin-left: 4px; font-size: 11px; font-weight: 700; }
+.lmwk b.w { color: var(--mint); }
+.lmwk b.l { color: var(--red); }
+.lmweeks { margin: 0 0 12px; border-top: 1px solid var(--line); }
+.lmweeks-h, .lmweeks-r { display: grid; grid-template-columns: 90px repeat(3, 1fr) 70px; gap: 8px; padding: 7px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.lmweeks-h { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+.lmweeks-r span:last-child, .lmweeks-h span:last-child { text-align: right; }

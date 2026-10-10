@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import { NAV_ENTRIES } from "./managerNav";
+import { NAV_ENTRIES, MORE_PAGES } from "./managerNav";
 import { LEAGUE_SUB_ROUTES, extractLeagueContext, leagueSubHref } from "./leagueSubRoutes";
 import { formatRelative } from "@/lib/manager";
 
@@ -15,6 +15,8 @@ function portfolioPageLabel(pathname: string): string {
       if (match) return match.label;
     }
   }
+  const more = MORE_PAGES.find((p) => p.href === pathname);
+  if (more) return more.label;
   return "Sleeper Manager";
 }
 
@@ -114,7 +116,7 @@ export function PageTitle({ leagues }: { leagues: { id: string; name: string }[]
       {leagueCtx && currentLeague ? (
         <>
           <nav className="cbs-crumbs" aria-label="Breadcrumb">
-            <Link href="/manager/teams">All leagues</Link>
+            <Link href="/manager/teams">Leagues</Link>
             <span aria-hidden>/</span>
             <Link href={leagueSubHref(leagueCtx.leagueId, "overview")}>{currentLeague.name}</Link>
           </nav>

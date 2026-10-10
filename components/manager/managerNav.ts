@@ -13,24 +13,17 @@ export type NavEntry =
 
 export const NAV_ENTRIES: NavEntry[] = [
   { kind: "link", icon: "home", label: "Command Center", href: "/manager" },
-  // Command Center 2.0 grouping: League Manager (work across leagues), Player Operations (work on one player
-  // everywhere), Review Queue (everything waiting for you), Intelligence (read-only analysis). Every previous
-  // destination is still here — nothing was removed, only regrouped.
+  // 2026-10 trim (owner): only the pages used week to week are in the menu. Everything else still exists and is
+  // reachable from "More" (/manager/more): Matchups, Review queue, Alerts, Transactions, History, Activity log.
   {
     kind: "group",
     icon: "users",
     label: "League Manager",
     links: [
       { href: "/manager/gameday", label: "Game day checklist" },
-      { href: "/manager/teams", label: "All leagues" },
       { href: "/manager/lineup", label: "Set lineups" },
       { href: "/manager/lineups", label: "Lineups & weekly planner" },
       { href: "/manager/open-spots", label: "Empty roster spots" },
-      { href: "/manager/matchups", label: "Matchups" },
-      
-      
-      
-      
     ],
   },
   {
@@ -40,16 +33,7 @@ export const NAV_ENTRIES: NavEntry[] = [
     links: [
       { href: "/manager/player", label: "Find a player" },
       { href: "/manager/waiver", label: "Waivers & adds" },
-    ],
-  },
-  {
-    kind: "group",
-    icon: "check",
-    label: "Review Queue",
-    links: [
-      { href: "/manager/review", label: "Review queue" },
       { href: "/manager/inbox", label: "Trades & claims" },
-      { href: "/manager/actions", label: "Alerts" },
     ],
   },
   {
@@ -57,13 +41,21 @@ export const NAV_ENTRIES: NavEntry[] = [
     icon: "flag",
     label: "Intelligence",
     links: [
-      { href: "/manager/record", label: "Weekly record" },
+      { href: "/manager/teams", label: "Leagues & record" },
       { href: "/manager/leaguemates", label: "LeagueMates" },
-      { href: "/manager/transactions", label: "Transactions" },
-      { href: "/manager/history", label: "History" },
-      { href: "/manager/activity", label: "Activity log" },
     ],
   },
+  { kind: "link", icon: "wrench", label: "More", href: "/manager/more" },
+];
+
+// The pages that live on /manager/more instead of the menu.
+export const MORE_PAGES: { href: string; label: string; blurb: string }[] = [
+  { href: "/manager/matchups", label: "Matchups", blurb: "This week's opponent and projected score in every league." },
+  { href: "/manager/review", label: "Review queue", blurb: "Plans drafted by the Command Center chat, waiting for you to send (or reject)." },
+  { href: "/manager/actions", label: "Alerts", blurb: "Open issues found by the last sync (empty slots, injured starters…)." },
+  { href: "/manager/transactions", label: "Transactions", blurb: "Completed trades, waiver claims and free-agent moves across your leagues." },
+  { href: "/manager/history", label: "Alert history", blurb: "Every alert ever raised, including resolved ones." },
+  { href: "/manager/activity", label: "Activity log", blurb: "Every change Fantis sent to Sleeper, and how it went." },
 ];
 
 export function isActive(pathname: string, href: string) {

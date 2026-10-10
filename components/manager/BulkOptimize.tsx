@@ -302,6 +302,7 @@ export default function BulkOptimize({
                   }
                 : undefined,
           gameDay: lockEarlyFlex ? gameDay : undefined,
+          kickoffMs: lockEarlyFlex ? (id) => (() => { const k = pmap[id]?.t ? kickoffs[pmap[id].t] : undefined; const t = k ? Date.parse(k) : NaN; return Number.isFinite(t) ? t : undefined; })() : undefined,
         });
         for (const id of candidates) {
           if (isLocked(id)) locked += 1;
