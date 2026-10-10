@@ -39,6 +39,8 @@ const PORTFOLIO_SLUGS = new Set([
   "activity",
   "leaguemates",
   "more",
+  "playoffs",
+  "market",
 ]);
 
 export interface LeagueRouteContext {

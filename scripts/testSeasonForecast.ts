@@ -29,5 +29,18 @@ ok(Math.abs(t1.expWins + t1.expLosses - 14) < 1e-9, "expected wins + losses = ga
 const again = simulateSeason({ teams, schedule, proj: (id) => strength[id], playoffTeams: 2, sims: 3000 });
 ok(again.get(1)!.playoffPct === t1.playoffPct, "deterministic: same inputs give the same odds");
 
+// this week's swing: playoff odds split by the focus week's result
+const sw = simulateSeason({ teams, schedule, proj: (id) => strength[id], playoffTeams: 2, sims: 3000, focus: { rosterId: 3, week: 5 } }).get(3)!;
+ok(sw.ifWin != null && sw.ifLose != null && sw.ifWin > sw.ifLose, "winning this week raises the playoff chance", JSON.stringify(sw));
+ok(sw.ifWin! >= sw.playoffPct && sw.playoffPct >= sw.ifLose!, "overall odds sit between the win and loss cases");
+const recon = sw.focusWinPct! * sw.ifWin! + (1 - sw.focusWinPct!) * sw.ifLose!;
+ok(Math.abs(recon - sw.playoffPct) < 1e-9, "win% x ifWin + loss% x ifLose = overall playoff odds", String(recon));
+ok(Math.abs(sw.focusWinPct! - 0.5) < 0.1, "near-even matchup (105 vs 100) → win chance near 50%", String(sw.focusWinPct));
+const byeSched: Record<number, [number, number][]> = { ...schedule, 5: [[1, 2]] };
+const bye = simulateSeason({ teams, schedule: byeSched, proj: (id) => strength[id], playoffTeams: 2, sims: 1000, focus: { rosterId: 3, week: 5 } }).get(3)!;
+ok(bye.ifWin === null && bye.ifLose === null && bye.focusWinPct === null, "no game that week → no swing reported (never a made-up number)");
+const noFocus = simulateSeason({ teams, schedule, proj: (id) => strength[id], playoffTeams: 2, sims: 3000 }).get(1)!;
+ok(noFocus.ifWin === undefined && noFocus.playoffPct === t1.playoffPct, "without focus nothing extra is added and odds are unchanged");
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

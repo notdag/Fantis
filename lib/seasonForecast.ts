@@ -56,6 +56,11 @@ export interface FcResult {
   expWins: number;
   expLosses: number;
   avgFinish: number;
+  // Only for opts.focus's team: playoff chance given a win / a loss in that week's game, and the chance of winning it.
+  // null when the team has no game that week (bye) or one outcome never happened in the simulations.
+  ifWin?: number | null;
+  ifLose?: number | null;
+  focusWinPct?: number | null;
 }
 
 // Deterministic PRNG so the same inputs always print the same odds (mulberry32).
@@ -76,25 +81,36 @@ export function simulateSeason(opts: {
   proj: (rosterId: number, week: number) => number;
   playoffTeams: number;
   sims?: number;
+  // "How much does this one game matter?" — also report this team's playoff odds split by that week's result.
+  focus?: { rosterId: number; week: number };
 }): Map<number, FcResult> {
   const { teams, schedule, proj, playoffTeams } = opts;
   const sims = opts.sims ?? 4000;
   const byes = playoffTeams === 6 ? 2 : 0;
   const weeks = Object.keys(schedule).map(Number).sort((a, b) => a - b);
   const games: { a: number; b: number; pa: number; projA: number; projB: number }[] = [];
+  let focusGame = -1;
   for (const w of weeks)
     for (const [a, b] of schedule[w]) {
       const pa = winProb(proj(a, w), proj(b, w));
+      if (opts.focus && w === opts.focus.week && (a === opts.focus.rosterId || b === opts.focus.rosterId)) focusGame = games.length;
       games.push({ a, b, pa: pa ?? 0.5, projA: proj(a, w), projB: proj(b, w) });
     }
+  const focusId = opts.focus?.rosterId;
+  let fWins = 0;
+  let fWinPo = 0;
+  let fLossPo = 0;
   const acc = new Map<number, { po: number; bye: number; w: number; l: number; fin: number }>();
   for (const t of teams) acc.set(t.rosterId, { po: 0, bye: 0, w: 0, l: 0, fin: 0 });
   const r = rng(teams.length * 7919 + games.length);
   for (let s = 0; s < sims; s++) {
     const wins = new Map(teams.map((t) => [t.rosterId, t.wins + t.ties / 2]));
     const pf = new Map(teams.map((t) => [t.rosterId, t.pf]));
-    for (const g of games) {
+    let focusWon = false;
+    for (let gi = 0; gi < games.length; gi++) {
+      const g = games[gi];
       const aWins = r() < g.pa;
+      if (gi === focusGame) focusWon = (aWins ? g.a : g.b) === focusId;
       wins.set(aWins ? g.a : g.b, (wins.get(aWins ? g.a : g.b) ?? 0) + 1);
       pf.set(g.a, (pf.get(g.a) ?? 0) + g.projA);
       pf.set(g.b, (pf.get(g.b) ?? 0) + g.projB);
@@ -103,6 +119,12 @@ export function simulateSeason(opts: {
     order.forEach((t, i) => {
       const e = acc.get(t.rosterId)!;
       if (i < playoffTeams) e.po++;
+      if (focusGame >= 0 && t.rosterId === focusId) {
+        if (focusWon) {
+          fWins++;
+          if (i < playoffTeams) fWinPo++;
+        } else if (i < playoffTeams) fLossPo++;
+      }
       if (i < byes) e.bye++;
       e.fin += i + 1;
     });
@@ -121,7 +143,14 @@ export function simulateSeason(opts: {
         el += g.pa;
       }
     }
-    out.set(t.rosterId, { playoffPct: e.po / sims, byePct: e.bye / sims, expWins: t.wins + ew, expLosses: t.losses + el, avgFinish: e.fin / sims });
+    const res: FcResult = { playoffPct: e.po / sims, byePct: e.bye / sims, expWins: t.wins + ew, expLosses: t.losses + el, avgFinish: e.fin / sims };
+    if (opts.focus && t.rosterId === focusId) {
+      const losses = sims - fWins;
+      res.focusWinPct = focusGame >= 0 ? fWins / sims : null;
+      res.ifWin = focusGame >= 0 && fWins > 0 ? fWinPo / fWins : null;
+      res.ifLose = focusGame >= 0 && losses > 0 ? fLossPo / losses : null;
+    }
+    out.set(t.rosterId, res);
   }
   return out;
 }

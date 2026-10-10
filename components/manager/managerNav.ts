@@ -43,6 +43,8 @@ export const NAV_ENTRIES: NavEntry[] = [
     links: [
       { href: "/manager/teams", label: "Leagues & record" },
       { href: "/manager/record", label: "Weekly record" },
+      { href: "/manager/playoffs", label: "Playoff odds" },
+      { href: "/manager/market", label: "Market movers" },
       { href: "/manager/leaguemates", label: "LeagueMates" },
     ],
   },
