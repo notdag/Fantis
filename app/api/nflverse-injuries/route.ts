@@ -47,8 +47,9 @@ interface WeeklyInjuryStatus {
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const season = searchParams.get("season");
-  if (!season) {
-    return NextResponse.json({ error: "season is required" }, { status: 400 });
+  // Only a 4-digit year: the value goes into the upstream URL path, so anything else (../, ?, #) is refused.
+  if (!season || !/^d{4}$/.test(season)) {
+    return NextResponse.json({ error: "season must be a 4-digit year" }, { status: 400 });
   }
 
   let crosswalkRes: Response, injuriesRes: Response;

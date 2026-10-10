@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { getProjections } from "@/lib/sleeper";
+import { getProjections, getRawProjections } from "@/lib/sleeper";
+import { makeProjector, type RawProjection } from "@/lib/customScore";
 import { getWeekKickoffs } from "@/lib/espnGames";
 import { BYE_WEEKS_2026 } from "@/lib/byeWeeks";
 import { buildStartingSlots, eligiblePositions } from "@/lib/rosterSlots";
@@ -45,6 +46,7 @@ const AHEAD_LAST = 17;
 
 interface WeekData {
   proj: ProjectionMap;
+  raw: Record<string, RawProjection> | null; // full feed → each league scored with its own scoring_settings
   kickoffs: Record<string, string>;
   loadedAt: number;
 }
@@ -57,6 +59,7 @@ interface Row {
   rosterId: number;
   slotCodes: string[];
   scoring: "pts_ppr" | "pts_half_ppr" | "pts_std";
+  proj: (id: string) => number; // this league projected points for this week (its own scoring)
   result: OptimizeResult;
 }
 
@@ -128,8 +131,8 @@ export default function BulkOptimize({
     let cancelled = false;
     Promise.all(
       missing.map((w) =>
-        Promise.all([getProjections(season, w), getWeekKickoffs(season, w).catch(() => ({}))]).then(
-          ([proj, kickoffs]): [number, WeekData] => [w, { proj, kickoffs, loadedAt: Date.now() }]
+        Promise.all([getProjections(season, w), getWeekKickoffs(season, w).catch(() => ({})), getRawProjections(season, w).catch(() => null)]).then(
+          ([proj, kickoffs, raw]): [number, WeekData] => [w, { proj, raw, kickoffs, loadedAt: Date.now() }]
         )
       )
     )
@@ -272,15 +275,16 @@ export default function BulkOptimize({
         const slotCodes = buildStartingSlots(l.rosterPositions).map((s) => s.code);
         if (slotCodes.length === 0) continue;
         const candidates = l.roster.players.filter((id) => !l.roster!.reserve.includes(id));
+        const P = makeProjector(wd.raw, proj, l.league.settings);
         const result = optimizeLineup({
           slotCodes,
           starters: l.roster.starters,
           candidates,
           posOf: (id) => pmap[id]?.p ?? null,
-          points: (id) => proj[id]?.[key] ?? 0,
+          points: P,
           // A player projected 0 (inactive / no projection) is never swapped in — and one already starting is replaced if anyone
           // else can play. (Sleeper projects 0 for players it expects to miss the game.)
-          unavailable: (id) => isUnavailable(id) || (proj[id]?.[key] ?? 0) <= 0,
+          unavailable: (id) => isUnavailable(id) || P(id) <= 0,
           locked: isLocked,
           priorityRank: (id) => (forcedStart.has(id) ? 0 : priorityIndex.get(id)),
           avoid: (id) => avoidSet.has(id),
@@ -306,7 +310,7 @@ export default function BulkOptimize({
         // A change can come from a preference even when it costs projected
         // points, so key on "is there a change", not on positive gain.
         if (result.changes.length > 0 && !(hideLosing && result.gain < -0.05)) {
-          out.push({ key: `${l.league.id}:${week}`, week, leagueId: l.league.id, leagueName: l.league.name, rosterId: l.roster.rosterId, slotCodes, scoring: key, result });
+          out.push({ key: `${l.league.id}:${week}`, week, leagueId: l.league.id, leagueName: l.league.name, rosterId: l.roster.rosterId, slotCodes, scoring: key, proj: P, result });
         }
       }
     }
@@ -504,7 +508,7 @@ export default function BulkOptimize({
       slotCodes: r.slotCodes,
       candidates: l.roster.players.filter((id) => !reserve.has(id)),
       posOf: (id) => pmap[id]?.p ?? null,
-      unavailable: (id) => unavailableFor(r.week, id) || (weekData[r.week]?.proj[id]?.[r.scoring] ?? 0) <= 0,
+      unavailable: (id) => unavailableFor(r.week, id) || r.proj(id) <= 0,
       locked: (id) => lockedFor(r.week, id),
       neverStart: (id) => neverStartSet.has(id),
     };
@@ -519,7 +523,7 @@ export default function BulkOptimize({
     const current = leagueById.get(r.leagueId)?.roster?.starters ?? [];
     const pts = (ids: string[]) =>
       ids.slice(0, r.slotCodes.length).reduce(
-        (sum, id) => sum + (!id || id === "0" || unavailableFor(r.week, id) ? 0 : weekData[r.week]?.proj[id]?.[r.scoring] ?? 0),
+        (sum, id) => sum + (!id || id === "0" || unavailableFor(r.week, id) ? 0 : r.proj(id)),
         0
       );
     const cur = pts(current);
@@ -620,7 +624,7 @@ export default function BulkOptimize({
     return rk ? `#${rk.order + 1}` : "unranked";
   };
   const who = (r: Row, id: string | null) =>
-    id ? `${name(id)}${flag(id)} (${rankLabel(id)} · ${(weekData[r.week]?.proj[id]?.[r.scoring] ?? 0).toFixed(1)})` : "empty";
+    id ? `${name(id)}${flag(id)} (${rankLabel(id)} · ${r.proj(id).toFixed(1)})` : "empty";
   const reason = (r: Row, c: { out: string | null; in: string | null }) => {
     if (c.in && priorityIndex.has(c.in)) return "your priority";
     if (c.out && neverStartSet.has(c.out)) return "never start";
@@ -767,7 +771,7 @@ export default function BulkOptimize({
     if (!ctx || finished(r)) return null;
     const v = view(r);
     const open = openEdit.has(r.key);
-    const projOf = (id: string) => weekData[r.week]?.proj[id]?.[r.scoring] ?? 0;
+    const projOf = (id: string) => r.proj(id);
     const optionLabel = (id: string) => {
       const rk = ranks?.get(id);
       const tierTxt = rk ? `Tier ${TIER_LABELS[rk.tier - 1] ?? rk.tier}` : "unranked";

@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getMatchups, getProjections, getRosters, getState, getTransactions } from "@/lib/sleeper";
+import { getMatchups, getProjections, getRawProjections, getRosters, getState, getTransactions } from "@/lib/sleeper";
+import type { RawProjection } from "@/lib/customScore";
 import { getWeekGameStates, getWeekKickoffs } from "@/lib/espnGames";
 import { fetchMatchupLegs } from "@/lib/sleeperWrite";
 import { useLeagueFcValues } from "@/lib/useLeagueFcValues";
@@ -94,6 +95,7 @@ export default function CommandCenterAI({ leagues, permission, onProposalsSaved 
   const [week, setWeek] = useState<number | null>(null);
   const [season, setSeason] = useState<string | null>(null);
   const [projections, setProjections] = useState<ProjectionMap | null>(null);
+  const [rawProjections, setRawProjections] = useState<Record<string, RawProjection> | null>(null);
 
   useEffect(() => {
     loadPrefs().then((p) => { setPrefs(p); setPrefsOk(true); }).catch(() => setPrefsOk(false));
@@ -106,6 +108,8 @@ export default function CommandCenterAI({ leagues, permission, onProposalsSaved 
         setSeason(s.season);
         // This week's per-player point projections, for the "who am I projected to beat" question.
         getProjections(s.season, w).then(setProjections).catch(() => setProjections(null));
+        // Full projected-stat feed → each league projected with its own scoring (lib/customScore.ts).
+        getRawProjections(s.season, w).then(setRawProjections).catch(() => setRawProjections(null));
       })
       .catch(() => setLeg(null));
   }, []);
@@ -223,6 +227,7 @@ export default function CommandCenterAI({ leagues, permission, onProposalsSaved 
           return [tradeValues[e.n]?.value ?? 0, fc ? fantasyCalcValue(fc, { name: e.n, pos: e.p }) : 0];
         },
         projections,
+        rawProjections,
         week,
         permission,
         // Kickoff times, so lineup proposals never touch a game that has started.
@@ -231,8 +236,8 @@ export default function CommandCenterAI({ leagues, permission, onProposalsSaved 
         weekData: season
           ? async (w: number) => {
               try {
-                const [proj, kickoffs] = await Promise.all([getProjections(season, w), getWeekKickoffs(season, w)]);
-                return { proj, kickoffs };
+                const [proj, kickoffs, raw] = await Promise.all([getProjections(season, w), getWeekKickoffs(season, w), getRawProjections(season, w).catch(() => null)]);
+                return { proj, kickoffs, raw };
               } catch {
                 return null;
               }
@@ -263,7 +268,7 @@ export default function CommandCenterAI({ leagues, permission, onProposalsSaved 
         setProgress(null);
       }
     },
-    [tools, signals, pmap, running, curated, tradeValues, fc, projections, week, season, permission]
+    [tools, signals, pmap, running, curated, tradeValues, fc, projections, rawProjections, week, season, permission]
   );
 
   // Saving drafts is an explicit click (never chat text). It only records proposals; nothing is sent to Sleeper.

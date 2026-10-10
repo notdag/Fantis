@@ -6,6 +6,7 @@ import { IconArrowDown, IconArrowUp, IconCheck, IconShield } from "./MgrIcons";
 import { PageHead, SectionHead } from "./PageHead";
 import { StatCard, StatCardGrid } from "./StatCard";
 import { DataTable, TableRow, TableHeaderRow } from "./DataRow";
+import { LeagueQuick } from "./LeagueQuick";
 
 export interface WeeklyRecordWeek {
   week: number;
@@ -193,6 +194,7 @@ export default function WeeklyRecord({ leagues }: { leagues: WeeklyRecordLeague[
           <DataTable>
             {filtered.map((l) => (
               <TableRow as="link" href={`/manager/${l.leagueId}`} key={l.leagueId}>
+                <LeagueQuick leagueId={l.leagueId} lineup={!l.bestBall} />
                 <span className="tname" style={{ flex: "1 1 220px", minWidth: 0 }}>{l.leagueName}</span>
                 <span className="portmeta" style={{ minWidth: 60 }}>
                   {l.wins}-{l.losses}{l.undecided > 0 ? `-${l.undecided}` : ""}

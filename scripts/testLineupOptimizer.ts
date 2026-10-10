@@ -312,6 +312,46 @@ async function main() {
     ok(res.starters.includes("lateBig") && !res.starters.includes("benchEarly"), "a real projection edge (3 pts) still beats the early-Sunday preference", res.starters.join());
   }
 
+  // --- Superflex: a healthy QB always takes SUPER_FLEX (owner: "make sure QB is preferred") ---
+  {
+    const slots = ["QB", "RB", "SUPER_FLEX"];
+    const ps: Player[] = [
+      { id: "qb1", pos: "QB", pts: 20 },
+      { id: "qb2", pos: "QB", pts: 13 },
+      { id: "rb1", pos: "RB", pts: 18 },
+      { id: "rb2", pos: "RB", pts: 15.3 },
+    ];
+    const byId = new Map(ps.map((p) => [p.id, p]));
+    const base = (extra: Partial<OptimizeInput>): OptimizeInput => ({
+      slotCodes: slots,
+      starters: ["qb1", "rb1", "rb2"],
+      candidates: ps.map((p) => p.id),
+      posOf: (id) => byId.get(id)?.pos ?? null,
+      points: (id) => byId.get(id)?.pts ?? 0,
+      unavailable: () => false,
+      locked: () => false,
+      ...extra,
+    });
+    let r = optimizeLineup(base({}));
+    ok(r.starters[2] === "qb2", "projections: a 13-pt QB beats a 15.3-pt RB in superflex", r.starters.join());
+    // "My rankings" with a 1-QB board: RBs ranked far above the backup QB — the QB must still get superflex.
+    const order: Record<string, number> = { rb1: 5, rb2: 40, qb1: 60, qb2: 150 };
+    r = optimizeLineup(base({ rankOrder: (id) => order[id] }));
+    ok(r.starters[2] === "qb2", "rankings mode: backup QB (#150) still beats RB (#40) in superflex", r.starters.join());
+    // Even a priority-listed RB doesn't take superflex from an available QB (he starts in RB instead).
+    r = optimizeLineup(base({ priorityRank: (id) => (id === "rb2" ? 0 : undefined) }));
+    ok(r.starters[2] === "qb2" && r.starters[1] === "rb2", "priority RB goes to RB, QB keeps superflex", r.starters.join());
+    // The "never worse than current" safety net must not hand back an RB-in-superflex lineup.
+    r = optimizeLineup(base({ starters: ["qb1", "rb2", "rb1"], rankOrder: (id) => order[id] }));
+    ok(r.starters[2] === "qb2", "current RB-in-superflex lineup is fixed, not protected", r.starters.join());
+    // Injured QB: superflex falls back to the best non-QB (never left empty for a QB who can't play).
+    r = optimizeLineup(base({ unavailable: (id) => id === "qb2" }));
+    ok(r.starters[2] === "rb2", "no healthy backup QB → best RB fills superflex", r.starters.join());
+    // A plain FLEX (no superflex) is unaffected: QBs aren't eligible there anyway.
+    r = optimizeLineup(base({ slotCodes: ["QB", "RB", "FLEX"] }));
+    ok(r.starters[2] === "rb2", "regular FLEX unaffected", r.starters.join());
+  }
+
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 }

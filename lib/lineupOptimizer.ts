@@ -140,6 +140,14 @@ const FLEX_FIRST_BONUS = 0.003;
 const FLEX_FIRST_RANK_STEP = 0.0006;
 const FLEX_FIRST_RANK_WINDOW = 20;
 const EARLY_DAYS = new Set(["THU", "FRI", "SAT"]);
+// Superflex: a healthy QB always takes a SUPER_FLEX slot ahead of any RB/WR/TE (owner: "make sure QB is preferred"). A band
+// above every other preference — including "My rankings" mode, whose board is built for 1-QB leagues and would otherwise rank a
+// backup QB far below RBs/WRs — and above any projection gap (Sleeper projects 4-pt passing TDs; many SF leagues score 6).
+// Given in ANY QB-eligible slot (QB or SUPER_FLEX), and only in leagues that have a superflex: rewarding the superflex slot
+// alone would happily move your only healthy QB out of the QB slot into superflex and leave the QB slot empty. Rewarding
+// every QB start instead maximises the number of QBs started, which is exactly "fill superflex with a QB when you can".
+// Only ever applies when a QB is actually available: an injured/bye/locked QB never reaches the pool.
+const SUPERFLEX_QB_BONUS = 2e7;
 const BIG = 1e9;
 
 // Hungarian algorithm (min cost), rows <= cols. Returns, for each row, the
@@ -245,6 +253,10 @@ export function optimizeLineup(input: OptimizeInput): OptimizeResult {
     return eligiblePositions(slotCodes[slotIdx]).length > 1 && (pos === "RB" || pos === "WR" || pos === "TE") && !!day && EARLY_DAYS.has(day);
   };
 
+  const hasSuperflex = slotCodes.includes("SUPER_FLEX");
+  const slotBonus = (slotCode: string, pos: string | null) =>
+    hasSuperflex && pos === "QB" && (slotCode === "SUPER_FLEX" || slotCode === "QB") ? SUPERFLEX_QB_BONUS : 0;
+
   const freeSlots = slotCodes.map((_, i) => i).filter((i) => !fixed.has(i));
   const pool = candidates.filter((id) => !frozen.has(id) && !locked(id) && !unavailable(id) && !input.neverStart?.(id) && posOf(id));
 
@@ -270,7 +282,7 @@ export function optimizeLineup(input: OptimizeInput): OptimizeResult {
           const dayBonus = isFlexSlot ? -bias : bias;
           const ff = input.flexFirst?.(id);
           const flexBonus = ff === undefined ? 0 : (isFlexSlot ? 1 : -1) * (FLEX_FIRST_BONUS + (FLEX_FIRST_RANK_WINDOW - Math.min(ff, FLEX_FIRST_RANK_WINDOW)) * FLEX_FIRST_RANK_STEP);
-          row[c] = BIG - (weight(id) + trueSlot + dayBonus + flexBonus + (current[slotIdx] === id ? STAY_PUT_BONUS : 0));
+          row[c] = BIG - (weight(id) + slotBonus(slotCodes[slotIdx], pos) + trueSlot + dayBonus + flexBonus + (current[slotIdx] === id ? STAY_PUT_BONUS : 0));
         }
       }
       for (let c = pool.length; c < cols; c++) row[c] = BIG; // empty filler, weight 0
@@ -315,7 +327,7 @@ export function optimizeLineup(input: OptimizeInput): OptimizeResult {
   // same way the assignment is (points + the owner's preferences). Note
   // `gain` is real projected points and can be negative when a preference
   // deliberately starts someone with a lower projection.
-  const score = (ids: string[]) => ids.reduce((sum, id) => sum + weight(id), 0);
+  const score = (ids: string[]) => ids.reduce((sum, id, i) => sum + weight(id) + (isEmpty(id) || unavailable(id) ? 0 : slotBonus(slotCodes[i], posOf(id))), 0);
   // Exception: when the CURRENT lineup itself breaks the hard flex rule (a Thursday player sitting in FLEX, typically carried
   // over from this week), it is not a lineup worth protecting — the rule wins even though the compliant lineup scores lower.
   const currentBreaksFlexRule = current.some((id, i) => !fixed.has(i) && flexRuleBreaks(id, i));

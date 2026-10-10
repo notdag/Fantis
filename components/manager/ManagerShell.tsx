@@ -9,6 +9,7 @@ import ManagerHeader, { PageTitle } from "./ManagerHeader";
 import LeagueSubNavigation from "./LeagueSubNavigation";
 import BottomNavBar from "./BottomNavBar";
 import CommandPalette from "./CommandPalette";
+import { setCompact, useCompact } from "./compactPref";
 import {
   IconHome,
   IconUsers,
@@ -194,7 +195,7 @@ function NavList({
 
 // Command Center shell (prototype G, applied to every page): one horizontal menu where each group opens a dropdown.
 // Hover or click opens it; it closes on navigation, Escape or an outside click.
-function TopNav({ pathname }: { pathname: string }) {
+function TopNav({ pathname, compact, onPicked }: { pathname: string; compact: boolean; onPicked?: () => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -237,7 +238,7 @@ function TopNav({ pathname }: { pathname: string }) {
             {open === e.label && (
               <div className="cbs-menu">
                 {e.links.map((l) => (
-                  <Link key={l.href} href={l.href} className={isActive(pathname, l.href) ? "on" : ""} onClick={() => setOpen(null)}>
+                  <Link key={l.href} href={l.href} className={isActive(pathname, l.href) ? "on" : ""} onClick={() => { setOpen(null); onPicked?.(); }}>
                     <NavLabel label={l.label} />
                   </Link>
                 ))}
@@ -246,6 +247,21 @@ function TopNav({ pathname }: { pathname: string }) {
           </div>
         );
       })}
+      <span style={{ flex: 1 }} />
+      <button
+        type="button"
+        className="cbs-collapse"
+        onClick={() => {
+          setCompact(!compact);
+          onPicked?.();
+        }}
+        title={compact ? "Show the full header" : "Collapse the header into one slim bar (more room for your lineups)"}
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+          <path d={compact ? "M6 9l6 6 6-6" : "M18 15l-6-6-6 6"} />
+        </svg>
+        {compact ? "Full header" : "Compact"}
+      </button>
     </nav>
   );
 }
@@ -262,6 +278,8 @@ export default function ManagerShell({
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const compact = useCompact();
+  const [menuOpen, setMenuOpen] = useState(false);
 
   // Global Cmd/Ctrl+K — works from anywhere under /manager since ManagerShell
   // wraps every page. CommandPalette itself is only mounted while open (see
@@ -280,6 +298,7 @@ export default function ManagerShell({
 
   useEffect(() => {
     setDrawerOpen(false);
+    setMenuOpen(false);
   }, [pathname]);
 
   useEffect(() => {
@@ -292,9 +311,18 @@ export default function ManagerShell({
   }, [drawerOpen]);
 
   return (
-    <div className="cbs">
-      <ManagerHeader leagues={leagues} lastSyncedAt={lastSyncedAt} onSearch={() => setPaletteOpen(true)} onMenu={() => setDrawerOpen(true)} />
-      <TopNav pathname={pathname} />
+    <div className={`cbs ${compact ? "cbs-compact" : ""} ${menuOpen ? "cbs-menuopen" : ""}`}>
+      <ManagerHeader
+        leagues={leagues}
+        lastSyncedAt={lastSyncedAt}
+        onSearch={() => setPaletteOpen(true)}
+        onMenu={() => setDrawerOpen(true)}
+        compact={compact}
+        menuOpen={menuOpen}
+        onToggleMenu={() => setMenuOpen((v) => !v)}
+      />
+      <TopNav pathname={pathname} compact={compact} onPicked={() => setMenuOpen(false)} />
+      {compact && menuOpen && <div className="cbs-menuscrim" onClick={() => setMenuOpen(false)} aria-hidden />}
 
       <div
         className={`mgrdrawerbackdrop ${drawerOpen ? "mgropen" : ""}`}

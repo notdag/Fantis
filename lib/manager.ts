@@ -303,8 +303,13 @@ export function slimLeagueSettings(settings: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const k of SLIM_TOP_KEYS) if (k in s) out[k] = s[k];
   const scoring = s.scoring_settings;
-  if (scoring && typeof scoring === "object" && "rec" in scoring) {
-    out.scoring_settings = { rec: (scoring as Record<string, unknown>).rec };
+  if (scoring && typeof scoring === "object") {
+    // rec picks the projection column; pass_td corrects QB projections in 6-pt passing-TD leagues (scoringKey.ts projPoints).
+    const sc = scoring as Record<string, unknown>;
+    const keep: Record<string, unknown> = {};
+    if ("rec" in sc) keep.rec = sc.rec;
+    if ("pass_td" in sc) keep.pass_td = sc.pass_td;
+    if (Object.keys(keep).length) out.scoring_settings = keep;
   }
   const inner = s.settings;
   if (inner && typeof inner === "object") {

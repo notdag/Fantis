@@ -2196,6 +2196,72 @@ async function main() {
     const projOut = await handleCommand("Fix my lineups by projections only", newSession(), tierEnv);
     ok(draftsOf(projOut.blocks).length === 0, "projections-only mode ignores your tiers");
 
+    // Superflex (owner: "make sure QB is preferred" — e.g. Fantic #177): chat's "Fix my lineups" must put the backup QB in
+    // SUPER_FLEX over a higher-projected RB, in projections, exact-rankings (1-QB board ranks QBs low) and tiers modes.
+    {
+      const rpSf = ["QB", "RB", "SUPER_FLEX", "BN", "BN"];
+      const sfPm: PlayerMap = {
+        qa: { n: "Starter QB", p: "QB", t: "DAL" },
+        qb2: { n: "Backup QB", p: "QB", t: "DAL" },
+        ra: { n: "Lead RB", p: "RB", t: "DAL" },
+        rb2: { n: "Second RB", p: "RB", t: "DAL" },
+      };
+      const sfLeague = { ...lg("1", "Superflex League", rpSf), settings: { roster_positions: rpSf, settings: { reserve_slots: 1 } } };
+      // Currently (wrongly) an RB in superflex, backup QB on the bench.
+      const sfRoster: RawRoster = { roster_id: 1, owner_id: ME, players: ["qa", "qb2", "ra", "rb2"], starters: ["qa", "ra", "rb2"], reserve: [], taxi: [] };
+      const sfFx: LeagueFx[] = [{ league: sfLeague, rosters: [sfRoster, otherRoster([])], txns: [] }];
+      const sfProj: ProjectionMap = { qa: { pts_ppr: 20 }, qb2: { pts_ppr: 13 }, ra: { pts_ppr: 18 }, rb2: { pts_ppr: 15.3 } };
+      const mkSf = () => {
+        const e = makeEnv(sfFx, sfPm, undefined, undefined, { projections: sfProj, week: 3 });
+        e.permission = "LIVE";
+        e.kickoffs = async () => ({ DAL: fut });
+        return e;
+      };
+      const toOf = (r: Awaited<ReturnType<typeof handleCommand>>) => (draftsOf(r.blocks)[0]?.params as { toStarters: string[] } | undefined)?.toStarters.join();
+      const p1 = await handleCommand("Fix my lineups", newSession(), mkSf());
+      ok(toOf(p1) === "qa,ra,qb2", "superflex: projections mode starts the 13-pt backup QB over a 15.3-pt RB", toOf(p1));
+      const rEnv = mkSf();
+      rEnv.curatedIds = ["ra", "rb2", "qa", "qb2"]; // a 1-QB board: both RBs ranked above the QBs
+      const p2 = await handleCommand("Fix my lineups using my exact rankings", newSession(), rEnv);
+      ok(toOf(p2) === "qa,ra,qb2", "superflex: exact-rankings mode still puts the QB in superflex", toOf(p2));
+      const tEnv = mkSf();
+      tEnv.curatedTier = (id) => (id.startsWith("r") ? 1 : 6);
+      const p3 = await handleCommand("Fix my lineups using my tiers", newSession(), tEnv);
+      ok(toOf(p3) === "qa,ra,qb2", "superflex: tiers mode still puts the QB in superflex", toOf(p3));
+      // Backup QB out → nothing to fix (RB stays in superflex rather than an empty slot).
+      const outPm = { ...sfPm, qb2: { ...sfPm.qb2, inj: "Out" } };
+      const eOut = makeEnv(sfFx, outPm, undefined, undefined, { projections: sfProj, week: 3 });
+      eOut.permission = "LIVE";
+      eOut.kickoffs = async () => ({ DAL: fut });
+      const p4 = await handleCommand("Fix my lineups", newSession(), eOut);
+      ok(draftsOf(p4.blocks).length === 0, "superflex: an Out backup QB is never forced in", toOf(p4));
+    }
+
+    // League-exact scoring: with the full projected-stat feed, a TE-premium league starts the TE whom Sleeper's plain
+    // PPR column ranks lower (lib/customScore.ts). Without the feed, the column decides as before.
+    {
+      const rp = ["QB", "FLEX", "BN"];
+      const pm: PlayerMap = { q: { n: "QB One", p: "QB", t: "DAL" }, w: { n: "Plain WR", p: "WR", t: "DAL" }, te: { n: "Premium TE", p: "TE", t: "DAL" } };
+      const full = { pass_yd: 0.04, pass_td: 4, rush_yd: 0.1, rush_td: 6, rec: 1, rec_yd: 0.1, rec_td: 6, pass_int: -1, fum_lost: -2, bonus_rec_te: 1 };
+      const lgTe = { ...lg("1", "TE Premium League", rp), settings: { roster_positions: rp, scoring_settings: full, settings: { reserve_slots: 1 } } };
+      const ros: RawRoster = { roster_id: 1, owner_id: ME, players: ["q", "w", "te"], starters: ["q", "w"], reserve: [], taxi: [] };
+      const fx: LeagueFx[] = [{ league: lgTe, rosters: [ros, otherRoster([])], txns: [] }];
+      const col: ProjectionMap = { q: { pts_ppr: 20 }, w: { pts_ppr: 12 }, te: { pts_ppr: 10 } };
+      const raw = { q: { pass_yd: 250, pass_td: 2.5 }, w: { rec: 5, rec_yd: 70 }, te: { rec: 5, rec_yd: 50, bonus_rec_te: 5 } }; // WR 12 · TE 15
+      const mkE = (withRaw: boolean) => {
+        const e = makeEnv(fx, pm, undefined, undefined, { projections: col, week: 3 });
+        e.permission = "LIVE";
+        e.kickoffs = async () => ({ DAL: fut });
+        if (withRaw) e.rawProjections = raw;
+        return e;
+      };
+      const withRaw = await handleCommand("Fix my lineups", newSession(), mkE(true));
+      const to = (draftsOf(withRaw.blocks)[0]?.params as { toStarters: string[] } | undefined)?.toStarters.join();
+      ok(to === "q,te", "league scoring: the TE-premium TE (15) starts over the WR (12) the PPR column prefers", to);
+      const noRaw = await handleCommand("Fix my lineups", newSession(), mkE(false));
+      ok(draftsOf(noRaw.blocks).length === 0, "without the full feed the column decides (WR stays)");
+    }
+
     // Set lineups for later weeks
     const rpF = ["QB", "RB", "FLEX", "BN"];
     const pmF: PlayerMap = {

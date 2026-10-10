@@ -21,7 +21,9 @@ export const NAV_ENTRIES: NavEntry[] = [
     icon: "users",
     label: "League Manager",
     links: [
+      { href: "/manager/gameday", label: "Game day checklist" },
       { href: "/manager/teams", label: "All leagues" },
+      { href: "/manager/lineup", label: "Set lineups" },
       { href: "/manager/lineups", label: "Lineups & weekly planner" },
       { href: "/manager/open-spots", label: "Empty roster spots" },
       { href: "/manager/matchups", label: "Matchups" },
@@ -65,5 +67,5 @@ export const NAV_ENTRIES: NavEntry[] = [
 ];
 
 export function isActive(pathname: string, href: string) {
-  return href === "/manager" ? pathname === "/manager" : pathname.startsWith(href);
+  return href === "/manager" ? pathname === "/manager" : pathname === href || pathname.startsWith(href + "/");
 }

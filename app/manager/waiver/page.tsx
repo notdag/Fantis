@@ -91,9 +91,12 @@ export default async function WaiverPage() {
       starters: roster.starters,
       reserve: roster.reserve,
       rosterSize: rosterPositionsFromSettings(lg.settings).length,
+      rosterPositions: rosterPositionsFromSettings(lg.settings),
       allRosteredPlayers: Array.from(rosteredByLeague.get(lg.id) ?? []),
       waiverPosition: roster.waiverPosition,
       faabUsed: roster.faabUsed,
+      // Full scoring so "Best available" ranks with this league's own scoring (lib/restOfSeason.ts).
+      scoring: (lg.settings as { scoring_settings?: unknown } | null)?.scoring_settings ?? null,
     };
   });
 

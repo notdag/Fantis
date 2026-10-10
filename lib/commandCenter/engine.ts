@@ -13,6 +13,7 @@ import { parseIntent, hasFilter, type ViewFilter } from "./intent";
 import { buildStartingSlots } from "../rosterSlots";
 import { optimizeLineup } from "../lineupOptimizer";
 import { scoringKey } from "../scoringKey";
+import { makeProjector, type RawProjection } from "../customScore";
 import { BYE_WEEKS_2026 } from "../byeWeeks";
 import { activateIrDraft, addDraft, dropDraft, irDraft, type ActivateIrParams, type IrParams, type ProposalDraft } from "./proposals";
 import { suggestBid, type FaabStats } from "../faabHistory";
@@ -199,10 +200,13 @@ export interface EngineEnv {
   curatedIds: string[] | null;
   rank: DropRank; // [fantisValue, fcValue], higher = keep
   projections?: ProjectionMap | null; // Sleeper's single-week point projections for `week`
+  // The full projected-stat feed for `week` (optional): when present each league is projected with its OWN scoring
+  // (first downs, TE premium, IDP, 6-pt passing TDs …) via lib/customScore.ts; otherwise Sleeper's column is used.
+  rawProjections?: Record<string, RawProjection> | null;
   permission?: Permission; // the owner's chosen mode; defaults to PLANNING. The engine never executes in any mode.
   kickoffs?: () => Promise<Record<string, string> | null>; // team → kickoff ISO, to freeze started games in lineup proposals
   // Sleeper projections + ESPN kickoffs for ANY week (used to set lineups for later weeks); null if either can't load.
-  weekData?: (week: number) => Promise<{ proj: ProjectionMap; kickoffs: Record<string, string> } | null>;
+  weekData?: (week: number) => Promise<{ proj: ProjectionMap; kickoffs: Record<string, string>; raw?: Record<string, RawProjection> | null } | null>;
   curatedTier?: (playerId: string) => number | undefined; // the owner's /admin tier (1 = best)
   getGameStates?: () => Promise<Record<string, GameState> | null>; // live NFL game status (ESPN), fetched fresh per question
   week?: number | null;
@@ -1582,13 +1586,13 @@ export async function handleCommand(text: string, prev: Session, env: EngineEnv)
         const slots = buildStartingSlots(rp).map((x) => x.code);
         if (slots.length === 0) continue;
         const off = new Set([...me.reserve, ...me.taxi]);
-        const key = scoringKey(snap.league.settings);
+        const P = makeProjector(env.rawProjections, proj, snap.league.settings);
         const res = optimizeLineup({
           slotCodes: slots,
           starters: me.starters,
           candidates: me.players.filter((id) => !off.has(id)),
           posOf: (id) => env.pmap[id]?.p ?? null,
-          points: (id) => proj[id]?.[key] ?? 0,
+          points: P,
           unavailable: isUnavailable,
           locked: isLocked,
           priorityRank: (id) => prio.get(id),
@@ -1727,13 +1731,14 @@ export async function handleCommand(text: string, prev: Session, env: EngineEnv)
         if (slots.length === 0) continue;
         const off = new Set([...me.reserve, ...me.taxi]);
         const key = scoringKey(snap.league.settings);
+        const P = makeProjector(env.rawProjections, proj, snap.league.settings);
         const base = {
           slotCodes: slots,
           starters: me.starters,
           candidates: me.players.filter((id) => !off.has(id)),
           posOf: (id: string) => env.pmap[id]?.p ?? null,
-          points: (id: string) => proj[id]?.[key] ?? 0,
-          unavailable: (id: string) => isUnavailable(id) || (proj[id]?.[key] ?? 0) <= 0, // projected 0 → never swapped in
+          points: P,
+          unavailable: (id: string) => isUnavailable(id) || P(id) <= 0, // projected 0 → never swapped in
           rankOrder: lineupRankOrder,
           locked: isLocked,
           priorityRank: (id: string) => prio.get(id),
@@ -1778,7 +1783,7 @@ export async function handleCommand(text: string, prev: Session, env: EngineEnv)
             },
             rationale: [
               res.gain >= 0.05
-                ? `Projected +${res.gain.toFixed(1)} using Sleeper's own weekly projections (${key})`
+                ? `Projected +${res.gain.toFixed(1)} using ${env.rawProjections ? "this week's Sleeper projections scored with this league's own settings" : `Sleeper's own weekly projections (${key})`}`
                 : "No real point change — this only reslots early/late-week players before their games lock",
               ...res.changes.map((c) => {
                 const base = `${c.slotCode}: ${nm(c.in) ?? "empty"} in for ${nm(c.out) ?? "empty"}${c.out && env.signals.neverStart?.has(c.out) ? " (never start)" : c.out && isUnavailable(c.out) ? " (unavailable)" : ""}`;
@@ -1906,7 +1911,7 @@ export async function handleCommand(text: string, prev: Session, env: EngineEnv)
       const wanted: number[] = [];
       for (let w = from; w <= to; w++) wanted.push(w);
       const loaded = await Promise.all(wanted.map(async (w) => [w, await env.weekData!(w).catch(() => null)] as const));
-      const usable = new Map<number, { proj: ProjectionMap; kickoffs: Record<string, string> }>();
+      const usable = new Map<number, { proj: ProjectionMap; kickoffs: Record<string, string>; raw?: Record<string, RawProjection> | null }>();
       const skippedWeeks: number[] = [];
       for (const [w, d] of loaded) {
         // Without that week's schedule the Thu/Fri/Sat-out-of-FLEX rule can't be applied, so the week is skipped, never guessed.
@@ -1951,8 +1956,8 @@ export async function handleCommand(text: string, prev: Session, env: EngineEnv)
         }
         leaguesUsed += 1;
         const off = new Set([...me.reserve, ...me.taxi]);
-        const key = scoringKey(snap.league.settings);
         for (const [week, wd] of usable) {
+          const P = makeProjector(wd.raw, wd.proj, snap.league.settings);
           const isUnavailable = (id: string) => {
             const e = env.pmap[id];
             if (!e) return true;
@@ -1964,8 +1969,8 @@ export async function handleCommand(text: string, prev: Session, env: EngineEnv)
             starters: me.starters,
             candidates: me.players.filter((id) => !off.has(id)),
             posOf: (id) => env.pmap[id]?.p ?? null,
-            points: (id) => wd.proj[id]?.[key] ?? 0,
-            unavailable: (id) => isUnavailable(id) || (wd.proj[id]?.[key] ?? 0) <= 0, // projected 0 → never swapped in
+            points: P,
+            unavailable: (id) => isUnavailable(id) || P(id) <= 0, // projected 0 → never swapped in
             locked: () => false, // later weeks: nothing has kicked off
             priorityRank: (id) => prio.get(id),
             avoid: (id) => env.signals.avoid.has(id),
@@ -1997,7 +2002,7 @@ export async function handleCommand(text: string, prev: Session, env: EngineEnv)
               gain: Math.round(res.gain * 10) / 10,
             },
             rationale: [
-              `Week ${week}: ${mode === "projections" ? "highest" : mode === "tiers" ? "your tiers first, then highest" : "your exact rankings, then"} Sleeper projection (${key})`,
+              `Week ${week}: ${mode === "projections" ? "highest" : mode === "tiers" ? "your tiers first, then highest" : "your exact rankings, then"} projection (${wd.raw ? "this league's own scoring" : "Sleeper " + scoringKey(snap.league.settings)})`,
               ...res.changes.map((c) => `${c.slotCode}: ${nm(c.in) ?? "empty"} in for ${nm(c.out) ?? "empty"}`),
               "FLEX never holds a Thursday/Friday/Saturday game; early-Sunday players lean to RB/WR/TE slots, late-Sunday and Monday players to FLEX",
               "Players listed Out/Doubtful today are assumed back for later weeks (IR/PUP/Suspended/NA stay benched)",

@@ -104,7 +104,8 @@ function LeagueSwitcher({
 // The page's own title row (breadcrumb inside a league). The Command Center home draws its own header.
 export function PageTitle({ leagues }: { leagues: { id: string; name: string }[] }) {
   const pathname = usePathname();
-  if (pathname === "/manager") return null;
+  // The lineup screen carries its own header (league, week, score) — a big page title there just pushes it down.
+  if (pathname === "/manager" || pathname === "/manager/lineup") return null;
   const leagueCtx = extractLeagueContext(pathname);
   const currentLeague = leagueCtx ? leagues.find((lg) => lg.id === leagueCtx.leagueId) : null;
   const sectionLabel = leagueCtx ? (LEAGUE_SUB_ROUTES.find((r) => r.slug === leagueCtx.section)?.label ?? "Overview") : null;
@@ -132,11 +133,17 @@ export default function ManagerHeader({
   lastSyncedAt,
   onSearch,
   onMenu,
+  compact = false,
+  menuOpen = false,
+  onToggleMenu,
 }: {
   leagues: { id: string; name: string }[];
   lastSyncedAt: string | null;
   onSearch: () => void;
   onMenu: () => void;
+  compact?: boolean;
+  menuOpen?: boolean;
+  onToggleMenu?: () => void;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -221,6 +228,17 @@ export default function ManagerHeader({
           <em>Command</em>
         </span>
       </Link>
+      {compact && (
+        <button type="button" className={`cbs-menubtn ${menuOpen ? "on" : ""}`} onClick={onToggleMenu} aria-expanded={menuOpen}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" aria-hidden>
+            <path d="M4 7h16M4 12h16M4 17h16" />
+          </svg>
+          Menu
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden className="cbs-menucaret">
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </button>
+      )}
       <LeagueSwitcher leagues={leagues} currentLeagueId={leagueCtx?.leagueId ?? null} section={leagueCtx?.section ?? "overview"} />
       <div className="cbs-right">
         <button type="button" className="cbs-search" onClick={onSearch} aria-label="Search leagues and players">

@@ -1,6 +1,7 @@
 "use client";
 
 import SeasonOutlook from "./SeasonOutlook";
+import SleeperLineup from "./SleeperLineup";
 import { useEffect, useState } from "react";
 import { formatRelative, type ManagedLeague, type ManagedRoster } from "@/lib/manager";
 import { posChipStyle } from "@/lib/players";
@@ -104,11 +105,15 @@ export default function LeagueTeam({
   roster,
   leagueRosters,
   rosterPositions,
+  season,
+  week,
 }: {
   league: ManagedLeague;
   roster: ManagedRoster | null;
   leagueRosters?: LeagueRosterRow[];
   rosterPositions: string[];
+  season?: string;
+  week?: number;
 }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
@@ -124,6 +129,15 @@ export default function LeagueTeam({
   return (
     <>
       <LeagueIdentityBar league={league} myTeamName={myTeamName} />
+      {roster && season && week && league.status === "in_season" && (
+        <section className="sec">
+          <SleeperLineup
+            league={{ id: league.id, name: league.name, rosterId: roster.rosterId, rosterPositions, settings: league.settings, starters: roster.starters, players: roster.players, reserve: roster.reserve }}
+            season={season}
+            week={week}
+          />
+        </section>
+      )}
       <SeasonOutlook league={league} roster={roster} leagueRosters={leagueRosters ?? []} rosterPositions={rosterPositions} />
       {roster ? (
         <section className="sec">

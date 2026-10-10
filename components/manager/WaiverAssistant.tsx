@@ -38,11 +38,13 @@ export interface WaiverLeague {
   // roster_positions.length — 0 means unknown (roster settings not synced),
   // treated as "not full" rather than guessed.
   rosterSize: number;
+  rosterPositions?: string[]; // starting slots (used by the Best available board to judge real lineup upgrades)
   // Every real player rostered by ANY team in this league — a true
   // "is he actually available" check, not just "not on my roster."
   allRosteredPlayers: string[];
   waiverPosition: number | null;
   faabUsed: number | null;
+  scoring?: unknown; // full scoring_settings (optional — falls back to Sleeper's PPR column)
 }
 
 export interface FaabLeague {

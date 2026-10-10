@@ -1,0 +1,990 @@
+"use client";
+
+// A Sleeper-app style lineup screen for one league: tap a slot button (or a bench player's BN button), the players
+// who can legally go there light up, tap one and they swap — saved straight to Sleeper (browser → sleeper.com, the
+// same `setStarters` write every other lineup tool uses). Projections are Sleeper's own for the week; live points come
+// from Sleeper's matchup feed once a game starts. Nothing here decides FOR you: "Best projected" / "My rankings" only
+// fill the screen, and every swap is yours.
+//
+// Safety: before every save the roster is re-read from Sleeper; if the lineup or roster changed there (a move in the
+// Sleeper app, a waiver, an IR move) nothing is sent and the screen reloads. A failed save reverts to the last lineup
+// Sleeper confirmed. Started games are locked exactly like Sleeper locks them.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { getLeagueUsers, getMatchups, getProjections, getRawProjections, getRosters } from "@/lib/sleeper";
+import { makeProjector, type RawProjection } from "@/lib/customScore";
+import { getWeekGameContext, getWeekGameStates, getWeekKickoffs, type GameState, type TeamGameContext } from "@/lib/espnGames";
+import { BYE_WEEKS_2026 } from "@/lib/byeWeeks";
+import { buildStartingSlots } from "@/lib/rosterSlots";
+import { applyPick, diffLineups, type EditCtx } from "@/lib/lineupEdit";
+import { optimizeLineup } from "@/lib/lineupOptimizer";
+import { kickoffSlot } from "@/lib/kickoffSlot";
+import { activateFromIR, moveToIR, setStarters, SleeperGraphQLError } from "@/lib/sleeperWrite";
+import { irAllowed, irSlots } from "@/lib/bulkPlan";
+import { waiverBudget } from "@/lib/manager";
+import AddPlayerPanel from "./LineupAddPlayer";
+import { fetchLiveLeague, MSG_UNREADABLE } from "@/lib/liveRosters";
+import { logActivity } from "@/lib/bulkOps";
+import { winProb } from "@/lib/winProb";
+import { decodeJwtUnverified, getStoredToken, isExpired } from "@/lib/sleeperToken";
+import { usePlayerMap } from "@/lib/usePlayerMap";
+import type { PlayerMap, ProjectionMap } from "@/lib/types";
+import { useCuratedRanks, type CuratedRank } from "./useCuratedRanks";
+import { PlayerAvatar } from "./Avatar";
+import ConnectWriteAccess from "./ConnectWriteAccess";
+import PlayerCard from "../PlayerCard";
+
+// "Fix all leagues" walkthrough driven by the league list (LineupDesk): each league shows the suggested lineup; Enter
+// accepts (saved to Sleeper, then the next league opens), → skips, Esc stops.
+export interface WalkInfo {
+  mode: "proj" | "rank";
+  step: number;
+  total: number;
+  changed: number;
+  skipped: number;
+  same: number;
+  onAccept: () => void;
+  onSkip: () => void;
+  onSame: () => void; // nothing to change in this league
+  onStop: () => void;
+}
+
+export interface LineupLeagueInfo {
+  id: string;
+  name: string;
+  rosterId: number;
+  rosterPositions: string[];
+  settings: unknown;
+  starters: string[];
+  players: string[];
+  reserve: string[];
+}
+
+export const sleeperTeamUrl = (leagueId: string) => `https://sleeper.com/leagues/${leagueId}/team`;
+
+const EMPTY = "0";
+const isEmpty = (id: string | undefined | null) => !id || id === EMPTY;
+const OUT = new Set(["Out", "IR", "PUP", "Sus", "NA", "DNR", "COV"]);
+const POS_ORDER = ["QB", "RB", "WR", "TE", "K", "DEF", "DL", "LB", "DB"];
+const AUTOSAVE_KEY = "fantis_lineup_autosave_v1";
+
+// Sleeper's own slot colours (the owner asked for a 1:1 copy of the Sleeper lineup screen).
+const SLOT_COLOR: Record<string, string> = {
+  QB: "#ff2a6d",
+  RB: "#00ceb8",
+  WR: "#58a7ff",
+  TE: "#ffae58",
+  K: "#bd66ff",
+  DEF: "#fe7e5a",
+  DL: "#fa99cc",
+  LB: "#ae9cff",
+  DB: "#ff8f6b",
+};
+const FLEX_PARTS: Record<string, string[]> = {
+  FLEX: ["WR", "RB", "TE"],
+  WRRB_FLEX: ["WR", "RB"],
+  REC_FLEX: ["WR", "TE"],
+  SUPER_FLEX: ["QB", "WR", "RB", "TE"],
+  IDP_FLEX: ["DL", "LB", "DB"],
+};
+
+function SlotBadge({ code, state, onClick, title }: { code: string; state: "idle" | "selected" | "target" | "locked"; onClick?: () => void; title?: string }) {
+  const parts = FLEX_PARTS[code];
+  const cls = `sl-badge sl-badge-${state}`;
+  const body = parts ? (
+    <span className="sl-flex">
+      {parts.map((p) => (
+        <span key={p} style={{ background: SLOT_COLOR[p] }}>{p === "QB" ? "Q" : p[0]}</span>
+      ))}
+    </span>
+  ) : (
+    <span className="sl-solid" style={{ background: code === "BN" ? undefined : SLOT_COLOR[code] ?? "#6b7385" }}>
+      {code === "BN" ? "BN" : code}
+    </span>
+  );
+  return (
+    <button type="button" className={cls} onClick={(e) => { e.stopPropagation(); onClick?.(); }} disabled={!onClick} title={title} aria-label={title ?? code}>
+      {body}
+    </button>
+  );
+}
+
+const shortName = (full: string) => {
+  const parts = full.split(" ");
+  if (parts.length < 2) return full;
+  return `${parts[0][0]} ${parts.slice(1).join(" ")}`;
+};
+
+const injShort = (inj: string | null | undefined) =>
+  !inj ? null : inj === "Questionable" ? "Q" : inj === "Doubtful" ? "D" : inj === "Out" ? "O" : inj;
+
+function kickLabel(iso: string | undefined) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  const day = d.toLocaleDateString("en-US", { weekday: "short", timeZone: "America/Los_Angeles" });
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" });
+  return `${day} ${time}`;
+}
+
+const pad = (xs: string[], n: number) => Array.from({ length: n }, (_, i) => (isEmpty(xs[i]) ? EMPTY : xs[i]));
+const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+const setKey = (xs: string[]) => [...xs].sort().join(",");
+
+type Sel = { t: "slot"; i: number } | { t: "bench"; id: string } | null;
+type SaveState = { k: "idle" } | { k: "saving" } | { k: "saved"; at: number } | { k: "error"; msg: string } | { k: "local" };
+
+interface WeekEnv {
+  proj: ProjectionMap;
+  raw: Record<string, RawProjection> | null;
+  kick: Record<string, string>;
+  ctx: Record<string, TeamGameContext>;
+}
+const envCache = new Map<string, Promise<WeekEnv>>();
+export function loadWeekEnv(season: string, week: number): Promise<WeekEnv> {
+  const key = `${season}-${week}`;
+  let p = envCache.get(key);
+  if (!p) {
+    p = Promise.all([
+      getProjections(season, week),
+      getWeekKickoffs(season, week).catch(() => ({})),
+      getWeekGameContext(season, week).catch(() => ({})),
+      getRawProjections(season, week).catch(() => null),
+    ]).then(([proj, kick, rawCtx, raw]) => {
+      // ESPN spells Washington "WSH"; Sleeper uses "WAS".
+      const fix = (t: string) => (t === "WSH" ? "WAS" : t);
+      const ctx: Record<string, TeamGameContext> = {};
+      for (const [t, c] of Object.entries(rawCtx as Record<string, TeamGameContext>)) ctx[fix(t)] = { ...c, opponent: fix(c.opponent) };
+      return { proj, raw, kick, ctx };
+    });
+    p.catch(() => envCache.delete(key));
+    envCache.set(key, p);
+  }
+  return p;
+}
+
+interface MatchupInfo {
+  oppName: string | null;
+  oppStarters: string[];
+  oppActual: number | null;
+  myActual: number | null;
+  playerPoints: Record<string, number>;
+  oppPoints: Record<string, number>;
+}
+
+export default function SleeperLineup(props: {
+  league: LineupLeagueInfo;
+  season: string;
+  week: number;
+  onPrev?: () => void;
+  onNext?: () => void;
+  onNextFix?: () => void;
+  onIssues?: (leagueId: string, count: number) => void;
+  walk?: WalkInfo;
+  position?: string; // "3 of 210"
+  showSwitcher?: boolean;
+}) {
+  const { pmap } = usePlayerMap();
+  const ranks = useCuratedRanks();
+  const [token, setToken] = useState<string | null>(null);
+  useEffect(() => {
+    const t = getStoredToken();
+    const d = t ? decodeJwtUnverified(t) : null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from this browser's storage on mount
+    setToken(t && d && !isExpired(d) ? t : null);
+  }, []);
+  const [autosave, setAutosave] = useState(true);
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- per-browser preference, read once
+      if (window.localStorage.getItem(AUTOSAVE_KEY) === "0") setAutosave(false);
+    } catch {}
+  }, []);
+  const toggleAutosave = () =>
+    setAutosave((v) => {
+      try {
+        window.localStorage.setItem(AUTOSAVE_KEY, v ? "0" : "1");
+      } catch {}
+      return !v;
+    });
+
+  return (
+    <LineupBody
+      key={props.league.id}
+      {...props}
+      pmap={pmap}
+      ranks={ranks}
+      token={token}
+      setToken={setToken}
+      autosave={autosave}
+      toggleAutosave={toggleAutosave}
+    />
+  );
+}
+
+function LineupBody({
+  league,
+  season,
+  week,
+  onPrev,
+  onNext,
+  onNextFix,
+  onIssues,
+  walk,
+  position,
+  pmap,
+  ranks,
+  token,
+  setToken,
+  autosave,
+  toggleAutosave,
+}: {
+  league: LineupLeagueInfo;
+  season: string;
+  week: number;
+  onPrev?: () => void;
+  onNext?: () => void;
+  onNextFix?: () => void;
+  onIssues?: (leagueId: string, count: number) => void;
+  walk?: WalkInfo;
+  position?: string;
+  pmap: PlayerMap | null;
+  ranks: Map<string, CuratedRank> | null;
+  token: string | null;
+  setToken: (t: string | null) => void;
+  autosave: boolean;
+  toggleAutosave: () => void;
+}) {
+  const slots = useMemo(() => buildStartingSlots(league.rosterPositions), [league.rosterPositions]);
+  const n = slots.length;
+
+  const [roster, setRoster] = useState({ players: league.players, reserve: league.reserve });
+  const [lineup, setLineup] = useState<string[]>(() => pad(league.starters, n));
+  const savedRef = useRef<string[]>(pad(league.starters, n));
+  const [savedLineup, setSavedLineup] = useState<string[]>(() => pad(league.starters, n));
+  const markSaved = useCallback((x: string[]) => {
+    savedRef.current = x;
+    setSavedLineup(x);
+  }, []);
+  const latestRef = useRef<string[]>(pad(league.starters, n));
+  const rosterRef = useRef({ players: league.players, reserve: league.reserve });
+  const inflight = useRef(false);
+  const [live, setLive] = useState<"loading" | "live" | "stored">("loading");
+  const [env, setEnv] = useState<WeekEnv | null>(null);
+  const [states, setStates] = useState<Record<string, GameState>>({});
+  const [mu, setMu] = useState<MatchupInfo | null>(null);
+  const [sel, setSel] = useState<Sel>(null);
+  const [save, setSave] = useState<SaveState>({ k: "idle" });
+  const [flash, setFlash] = useState<Set<string>>(new Set());
+  const [now, setNow] = useState(() => Date.now());
+  const [allRostered, setAllRostered] = useState<Set<string> | null>(null);
+  const [faabUsed, setFaabUsed] = useState<number | null>(null);
+  const [toast, setToast] = useState<{ d: number; k: number } | null>(null);
+  const [armed, setArmed] = useState<string | null>(null); // IR move awaiting a second click
+  const [irBusy, setIrBusy] = useState<string | null>(null);
+  const [irMsg, setIrMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [cardId, setCardId] = useState<string | null>(null);
+  const [history, setHistory] = useState<{ at: number; from: string[]; to: string[] }[]>([]);
+  const [showOpp, setShowOpp] = useState(false);
+  const [walkBusy, setWalkBusy] = useState(false);
+  const walkRef = useRef<{ accept: () => void; skip: () => void; stop: () => void } | null>(null);
+
+  const applyFresh = useCallback(
+    (fresh: { starters: string[]; players: string[]; reserve: string[] }) => {
+      const st = pad(fresh.starters, n);
+      markSaved(st);
+      latestRef.current = st;
+      rosterRef.current = { players: fresh.players, reserve: fresh.reserve };
+      setRoster({ players: fresh.players, reserve: fresh.reserve });
+      setLineup(st);
+    },
+    [n, markSaved]
+  );
+
+  // Live roster + matchup (opponent, live points) for this league.
+  const loadLeague = useCallback(async () => {
+    try {
+      const [rosters, matchups, users] = await Promise.all([
+        getRosters(league.id),
+        getMatchups(league.id, week).catch(() => [] as Record<string, unknown>[]),
+        getLeagueUsers(league.id).catch(() => []),
+      ]);
+      const mine = rosters.find((r) => r.roster_id === league.rosterId);
+      const all = new Set<string>();
+      for (const t of rosters) for (const id of [...(t.players ?? []), ...(t.reserve ?? [])]) all.add(id);
+      setAllRostered(all);
+      if (mine) {
+        const used = (mine.settings as { waiver_budget_used?: number } | undefined)?.waiver_budget_used;
+        setFaabUsed(typeof used === "number" ? used : 0);
+        applyFresh({ starters: mine.starters ?? [], players: mine.players ?? [], reserve: mine.reserve ?? [] });
+        setLive("live");
+      } else setLive("stored");
+      const rows = matchups as { roster_id: number; matchup_id: number | null; starters?: string[] | null; points?: number; players_points?: Record<string, number> }[];
+      const my = rows.find((r) => r.roster_id === league.rosterId);
+      const opp = my?.matchup_id != null ? rows.find((r) => r.matchup_id === my.matchup_id && r.roster_id !== league.rosterId) : undefined;
+      const oppRoster = opp ? rosters.find((r) => r.roster_id === opp.roster_id) : undefined;
+      const oppUser = oppRoster ? users.find((u) => u.user_id === oppRoster.owner_id) : undefined;
+      setMu({
+        oppName: oppUser ? oppUser.metadata?.team_name || oppUser.display_name || null : opp ? `Team ${opp.roster_id}` : null,
+        oppStarters: opp?.starters ?? [],
+        oppActual: opp?.points ?? null,
+        myActual: my?.points ?? null,
+        playerPoints: my?.players_points ?? {},
+        oppPoints: (opp as { players_points?: Record<string, number> } | undefined)?.players_points ?? {},
+      });
+    } catch {
+      setLive("stored");
+    }
+  }, [league.id, league.rosterId, week, applyFresh]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- async load; state is set when the fetch resolves
+    void loadLeague();
+  }, [loadLeague]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadWeekEnv(season, week).then((e) => !cancelled && setEnv(e)).catch(() => {});
+    const tick = () =>
+      getWeekGameStates(season, week)
+        .then((s) => !cancelled && setStates(s))
+        .catch(() => {});
+    tick();
+    const t = window.setInterval(() => {
+      setNow(Date.now());
+      tick();
+    }, 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(t);
+    };
+  }, [season, week]);
+
+  const teamOf = useCallback((id: string) => pmap?.[id]?.t ?? "", [pmap]);
+  const locked = useCallback(
+    (id: string) => {
+      const t = teamOf(id);
+      if (!t) return false;
+      const st = states[t]?.state;
+      if (st === "in" || st === "post") return true;
+      const k = env?.kick[t];
+      return !!k && new Date(k).getTime() <= now;
+    },
+    [teamOf, states, env, now]
+  );
+  const onBye = useCallback((id: string) => {
+    const t = teamOf(id);
+    return !!t && BYE_WEEKS_2026[t] === week;
+  }, [teamOf, week]);
+  // This league exact scoring when available (first downs, TE premium, IDP …), else Sleeper column (+6-pt TD fix).
+  const projector = useMemo(() => makeProjector(env?.raw, env?.proj, league.settings), [env, league.settings]);
+  const projOf = useCallback((id: string) => (isEmpty(id) ? 0 : projector(id)), [projector]);
+
+  const candidates = useMemo(() => roster.players.filter((id) => !roster.reserve.includes(id)), [roster]);
+  const ctx: EditCtx = useMemo(
+    () => ({
+      slotCodes: slots.map((s) => s.code),
+      candidates,
+      posOf: (id) => pmap?.[id]?.p ?? null,
+      unavailable: () => false, // like the Sleeper app: you may start anyone; Out/bye players are flagged, not blocked
+      locked,
+    }),
+    [slots, candidates, pmap, locked]
+  );
+
+  const bench = useMemo(() => {
+    const b = candidates.filter((id) => !lineup.includes(id));
+    return b.sort((a, c) => {
+      const pa = POS_ORDER.indexOf(pmap?.[a]?.p ?? "") , pc = POS_ORDER.indexOf(pmap?.[c]?.p ?? "");
+      return (pa < 0 ? 99 : pa) - (pc < 0 ? 99 : pc) || projOf(c) - projOf(a);
+    });
+  }, [candidates, lineup, pmap, projOf]);
+
+  // ---- saving ----
+  const flush = useCallback(async (): Promise<boolean> => {
+    if (inflight.current || !token) return false;
+    inflight.current = true;
+    try {
+      while (!same(latestRef.current, savedRef.current)) {
+        const want = latestRef.current;
+        setSave({ k: "saving" });
+        const fresh = await fetchLiveLeague(league.id, league.rosterId);
+        if (!fresh) throw new Error(MSG_UNREADABLE);
+        const changed =
+          setKey(fresh.players) !== setKey(rosterRef.current.players) ||
+          setKey(fresh.reserve) !== setKey(rosterRef.current.reserve) ||
+          !same(pad(fresh.starters, n), savedRef.current);
+        if (changed) {
+          applyFresh(fresh);
+          setSave({ k: "error", msg: "This lineup was changed on Sleeper (or the roster changed) since it loaded — nothing was sent. The screen now shows what's on Sleeper; make your move again." });
+          return false;
+        }
+        const before = savedRef.current;
+        const r = await setStarters(token, { leagueId: league.id, rosterId: league.rosterId, starters: want, week });
+        const got = pad(r.starters ?? want, n);
+        markSaved(got);
+        setHistory((h) => [{ at: Date.now(), from: before, to: got }, ...h].slice(0, 12));
+        if (!same(got, want)) {
+          latestRef.current = got;
+          setLineup(got);
+          setSave({ k: "error", msg: "Sleeper saved a slightly different lineup than requested — the screen now shows exactly what Sleeper has." });
+          return false;
+        }
+        void logActivity([{ kind: "execute", tool: "lineup", status: "ok", leagueId: league.id, leagueName: league.name, action: `Set week ${week} lineup` }]);
+      }
+      setSave({ k: "saved", at: Date.now() });
+      return true;
+    } catch (e) {
+      const msg = e instanceof SleeperGraphQLError || e instanceof Error ? e.message : String(e);
+      latestRef.current = savedRef.current;
+      setLineup(savedRef.current);
+      setSave({ k: "error", msg: `Not saved — ${msg}. The lineup was put back to what Sleeper has.` });
+      void logActivity([{ kind: "execute", tool: "lineup", status: "failed", leagueId: league.id, leagueName: league.name, action: `Set week ${week} lineup`, message: msg }]);
+      return false;
+    } finally {
+      inflight.current = false;
+    }
+  }, [token, league.id, league.rosterId, league.name, week, n, applyFresh, markSaved]);
+
+  const commit = (next: string[] | null, changedIds: string[]) => {
+    setSel(null);
+    if (!next || same(next, lineup)) return;
+    const d = totalOf(next) - totalOf(lineup);
+    if (Math.abs(d) >= 0.05) setToast((t) => ({ d, k: (t?.k ?? 0) + 1 }));
+    latestRef.current = next;
+    setLineup(next);
+    setFlash(new Set(changedIds.filter((x) => !isEmpty(x))));
+    window.setTimeout(() => setFlash(new Set()), 900);
+    if (!token) setSave({ k: "local" });
+    else if (autosave) void flush();
+    else setSave({ k: "local" });
+  };
+
+  // ---- targets for the current selection ----
+  const targets = useMemo(() => {
+    const slotT = new Set<number>();
+    const benchT = new Set<string>();
+    let toBench = false;
+    if (!sel) return { slotT, benchT, toBench };
+    if (sel.t === "slot") {
+      const occ = lineup[sel.i];
+      if (!isEmpty(occ) && locked(occ)) return { slotT, benchT, toBench };
+      lineup.forEach((id, j) => {
+        if (j === sel.i) return;
+        if (!isEmpty(id) ? applyPick(ctx, lineup, sel.i, id) : !isEmpty(occ) && applyPick(ctx, lineup, j, occ)) slotT.add(j);
+      });
+      for (const id of bench) if (applyPick(ctx, lineup, sel.i, id)) benchT.add(id);
+      toBench = !isEmpty(occ);
+    } else {
+      lineup.forEach((_, j) => {
+        if (applyPick(ctx, lineup, j, sel.id)) slotT.add(j);
+      });
+    }
+    return { slotT, benchT, toBench };
+  }, [sel, lineup, bench, ctx, locked]);
+
+  const clickSlot = (j: number) => {
+    if (sel?.t === "slot" && sel.i === j) return setSel(null);
+    if (sel && targets.slotT.has(j)) {
+      if (sel.t === "slot") {
+        const occ = lineup[sel.i];
+        const id = lineup[j];
+        commit(!isEmpty(id) ? applyPick(ctx, lineup, sel.i, id) : applyPick(ctx, lineup, j, occ), [occ, id]);
+      } else {
+        commit(applyPick(ctx, lineup, j, sel.id), [sel.id, lineup[j]]);
+      }
+      return;
+    }
+    const occ = lineup[j];
+    if (!isEmpty(occ) && locked(occ)) return;
+    setSel({ t: "slot", i: j });
+  };
+  const clickBench = (id: string) => {
+    if (sel?.t === "bench" && sel.id === id) return setSel(null);
+    if (sel?.t === "slot" && targets.benchT.has(id)) {
+      commit(applyPick(ctx, lineup, sel.i, id), [id, lineup[sel.i]]);
+      return;
+    }
+    if (locked(id)) return;
+    setSel({ t: "bench", id });
+  };
+  const sendToBench = () => {
+    if (sel?.t !== "slot") return;
+    const next = [...lineup];
+    const occ = next[sel.i];
+    next[sel.i] = EMPTY;
+    commit(next, [occ]);
+  };
+
+  // keyboard: Esc clears, ←/→ switch league
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (walkRef.current) {
+        if (e.key === "Enter") { e.preventDefault(); walkRef.current.accept(); }
+        else if (e.key === "ArrowRight") walkRef.current.skip();
+        else if (e.key === "Escape") walkRef.current.stop();
+        return;
+      }
+      if (e.key === "Escape") setSel(null);
+      else if (e.key === "ArrowLeft" && onPrev) onPrev();
+      else if (e.key === "ArrowRight" && onNext) onNext();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onPrev, onNext]);
+
+  const unavailable = (id: string) => {
+    const inj = pmap?.[id]?.inj;
+    return (!!inj && OUT.has(inj)) || onBye(id);
+  };
+  const eff = (id: string) => (isEmpty(id) || unavailable(id) ? 0 : projOf(id));
+  const totalOf = (arr: string[]) => arr.reduce((t, id) => t + eff(id), 0);
+  // What tapping this target would do to your projected total.
+  const deltaFor = (target: { slot?: number; bench?: string }): number | null => {
+    if (!sel) return null;
+    if (sel.t === "bench" && target.slot != null) return eff(sel.id) - eff(lineup[target.slot]);
+    if (sel.t === "slot" && target.bench) return eff(target.bench) - eff(lineup[sel.i]);
+    return null;
+  };
+
+  // ---- IR ----
+  const irOpen = irSlots(league.settings) - roster.reserve.length;
+  const rosterSize = league.rosterPositions.length;
+  const activeCount = roster.players.length - roster.reserve.length;
+  const canIR = (id: string) => !!token && irOpen > 0 && !locked(id) && irAllowed(league.settings, pmap?.[id]?.inj);
+  const irAction = async (id: string, dir: "in" | "out") => {
+    if (!token) return;
+    if (armed !== id) return setArmed(id);
+    setArmed(null);
+    setIrBusy(id);
+    setIrMsg(null);
+    const name = pmap?.[id]?.n ?? id;
+    try {
+      if (dir === "in") {
+        const slot = lineup.indexOf(id);
+        if (slot >= 0) {
+          // A starter has to leave the lineup before Sleeper lets him go to IR.
+          const next = [...lineup];
+          next[slot] = EMPTY;
+          const r = await setStarters(token, { leagueId: league.id, rosterId: league.rosterId, starters: next, week });
+          markSaved(pad(r.starters ?? next, n));
+        }
+        await moveToIR(token, { leagueId: league.id, rosterId: league.rosterId, playerId: id });
+      } else {
+        await activateFromIR(token, { leagueId: league.id, rosterId: league.rosterId, playerId: id });
+      }
+      setIrMsg({ ok: true, text: dir === "in" ? `${name} moved to IR — a roster spot is open.` : `${name} activated to your bench.` });
+      void logActivity([{ kind: "execute", tool: "lineup", status: "ok", leagueId: league.id, leagueName: league.name, playerId: id, playerName: name, action: dir === "in" ? "Move to IR" : "Activate from IR" }]);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setIrMsg({ ok: false, text: `Couldn't ${dir === "in" ? "move" : "activate"} ${name}: ${msg}` });
+      void logActivity([{ kind: "execute", tool: "lineup", status: "failed", leagueId: league.id, leagueName: league.name, playerId: id, playerName: name, action: dir === "in" ? "Move to IR" : "Activate from IR", message: msg }]);
+    } finally {
+      setIrBusy(null);
+      void loadLeague();
+    }
+  };
+  const irButton = (id: string, dir: "in" | "out") => (
+    <button
+      type="button"
+      className={`sl-irbtn ${armed === id ? "armed" : ""}`}
+      disabled={irBusy != null}
+      onClick={(e) => {
+        e.stopPropagation();
+        void irAction(id, dir);
+      }}
+      title={dir === "in" ? "Move to IR (frees a roster spot)" : "Activate to your bench"}
+    >
+      {irBusy === id ? "…" : armed === id ? "Confirm" : dir === "in" ? "→ IR" : "Activate"}
+    </button>
+  );
+
+  const suggest = (mode: "proj" | "rank"): string[] | null => {
+    if (!pmap || !env) return null;
+    const res = optimizeLineup({
+      slotCodes: slots.map((s) => s.code),
+      starters: lineup,
+      candidates,
+      posOf: (id) => pmap[id]?.p ?? null,
+      points: projOf,
+      unavailable: (id) => unavailable(id) || pmap[id]?.inj === "Doubtful",
+      locked,
+      rankOrder: mode === "rank" && ranks ? (id) => ranks.get(id)?.order : undefined,
+      gameDay: (id) => kickoffSlot(env.kick[teamOf(id)]) ?? undefined,
+    });
+    return pad(res.starters, n);
+  };
+  const fill = (mode: "proj" | "rank") => {
+    const next = suggest(mode);
+    if (next) commit(next, next.filter((id, i) => id !== lineup[i]));
+  };
+
+  const myProj = lineup.reduce((s, id) => s + (unavailable(id) ? 0 : projOf(id)), 0);
+  const oppProj = mu ? mu.oppStarters.reduce((s, id) => s + projOf(id), 0) : null;
+  const wp = oppProj != null && oppProj > 0 ? winProb(myProj, oppProj) : null;
+  const issues = lineup.filter((id) => isEmpty(id) || unavailable(id)).length;
+  const dirty = !same(lineup, savedLineup);
+  // Tell the league list what this lineup looks like right now (live), so "Needs a fix" stays honest.
+  useEffect(() => {
+    if (live === "live" && env && pmap) onIssues?.(league.id, issues);
+  }, [live, env, pmap, issues, league.id, onIssues]);
+
+  // ---- "Fix all" walkthrough ----
+  const ready = live === "live" && !!env && !!pmap;
+  const walkNext = walk && ready ? suggest(walk.mode) : null;
+  const walkChanges = walkNext ? diffLineups(slots.map((x) => x.code), lineup, walkNext) : [];
+  const walkGain = walkNext ? totalOf(walkNext) - totalOf(lineup) : 0;
+  const walkNothing = !!walk && ready && walkChanges.length === 0;
+  const walkSame = walk?.onSame;
+  useEffect(() => {
+    if (!walkNothing || walkBusy || !walkSame) return;
+    const t = window.setTimeout(() => walkSame(), 700); // already set → move on by itself
+    return () => window.clearTimeout(t);
+  }, [walkNothing, walkBusy, walkSame]);
+  const acceptWalk = async () => {
+    if (!walk || !walkNext || walkBusy || !token) return;
+    setWalkBusy(true);
+    latestRef.current = walkNext;
+    setLineup(walkNext);
+    const saved = await flush();
+    setWalkBusy(false);
+    if (saved) walk.onAccept();
+  };
+
+  useEffect(() => {
+    walkRef.current = walk ? { accept: () => void acceptWalk(), skip: walk.onSkip, stop: walk.onStop } : null;
+  });
+
+  // ---- recent moves (saved from this screen) ----
+  const canRevert = (from: string[]) =>
+    from.every((id) => isEmpty(id) || candidates.includes(id)) &&
+    from.every((id, i) => id === lineup[i] || ((isEmpty(id) || !locked(id)) && (isEmpty(lineup[i]) || !locked(lineup[i]))));
+  const nm = (id: string | null) => (id ? shortName(pmap?.[id]?.n ?? id) : "empty");
+
+  const playerCells = (id: string, delta: number | null = null, extra: React.ReactNode = null) => {
+    const p = pmap?.[id];
+    const t = p?.t ?? "";
+    const bye = onBye(id);
+    const gc = env?.ctx[t];
+    const st = states[t]?.state;
+    const inj = injShort(p?.inj);
+    const rk = ranks?.get(id);
+    const actual = mu && (st === "in" || st === "post") ? mu.playerPoints[id] ?? mu.oppPoints[id] : undefined;
+    const proj = projOf(id);
+    const status = bye ? "BYE" : st === "post" ? "Final" : st === "in" ? "LIVE" : kickLabel(env?.kick[t]);
+    return (
+      <>
+        <PlayerAvatar playerId={id} pos={p?.p} size={40} />
+        <span className="sl-who">
+          <span className="sl-name">
+            <button type="button" className="sl-pname" title="Player card" onClick={(e) => { e.stopPropagation(); setCardId(id); }}>
+              {p ? shortName(p.n) : id}
+            </button>
+            <span className="sl-meta">
+              {p?.p}
+              {t ? ` - ${t}` : " - FA"}
+              {t && BYE_WEEKS_2026[t] ? ` (${BYE_WEEKS_2026[t]})` : ""}
+            </span>
+          </span>
+          <span className="sl-game">
+            <span className={st === "in" ? "sl-live" : bye ? "sl-bye" : undefined}>{status ?? "—"}</span>
+            {!bye && gc && <span> {gc.homeAway === "away" ? "@" : "vs"} {gc.opponent}</span>}
+            {inj && <span className={`sl-inj ${inj === "Q" ? "q" : ""}`}>{inj === "Q" ? "QUES" : inj === "D" ? "DOUBT" : inj === "O" ? "OUT" : inj}</span>}
+          </span>
+        </span>
+        {delta != null && Math.abs(delta) >= 0.05 && (
+          <span className={`sl-delta ${delta > 0 ? "up" : "down"}`}>{delta > 0 ? "+" : "−"}{Math.abs(delta).toFixed(1)}</span>
+        )}
+        {extra}
+        <span className="sl-rank" title={rk ? `Your rankings: #${rk.order + 1} overall, tier ${rk.tier}` : "Not on your rankings"}>
+          {rk ? <>{p?.p}{rk.posRank}<small>T{rk.tier}</small></> : <span className="sl-dim">—</span>}
+        </span>
+        <span className="sl-pts">
+          <b>{actual != null ? actual.toFixed(2) : "-"}</b>
+          <small>{proj > 0 ? proj.toFixed(2) : "0.00"}</small>
+        </span>
+      </>
+    );
+  };
+
+  const sleeperUrl = sleeperTeamUrl(league.id);
+
+  return (
+    <div className="sl-wrap">
+      <div className="sl-top">
+        <div className="sl-league">
+          {onPrev && (
+            <button className="sl-nav" onClick={onPrev} aria-label="Previous league" title="Previous league (←)">‹</button>
+          )}
+          <div style={{ minWidth: 0 }}>
+            <a className="sl-lname" href={sleeperUrl} target="_blank" rel="noreferrer" title="Open this league in Sleeper">
+              {league.name}
+              <SleeperGlyph />
+            </a>
+            <div className="sl-sub">
+              Week {week}
+              {position ? ` · ${position}` : ""}
+              {live === "live" ? " · live from Sleeper" : live === "stored" ? " · from last sync (couldn't read Sleeper)" : " · loading…"}
+            </div>
+          </div>
+          {onNextFix && (
+            <button className="sl-fixnext" onClick={onNextFix} title="Jump to the next league with an out / bye / empty starter">Next to fix ›</button>
+          )}
+          {onNext && (
+            <button className="sl-nav" onClick={onNext} aria-label="Next league" title="Next league (→)">›</button>
+          )}
+        </div>
+        <div className="sl-score">
+          <div className="sl-me"><small>You</small><b>{myProj.toFixed(1)}</b>{toast && <span key={toast.k} className={`sl-toast ${toast.d > 0 ? "up" : "down"}`}>{toast.d > 0 ? "+" : "−"}{Math.abs(toast.d).toFixed(1)}</span>}{mu?.myActual ? <em>{mu.myActual.toFixed(1)} live</em> : null}</div>
+          <div className="sl-vs">{wp != null ? <><b>{Math.round(wp * 100)}%</b><small>win est.</small></> : <small>vs</small>}</div>
+          <div><small title={mu?.oppName ?? ""}>{mu?.oppName ? mu.oppName.slice(0, 18) : "Opponent"}</small><b>{oppProj != null ? oppProj.toFixed(1) : "—"}</b>{mu?.oppActual ? <em>{mu.oppActual.toFixed(1)} live</em> : null}</div>
+        </div>
+      </div>
+
+      {walk && (
+        <div className="sl-walk">
+          <div className="sl-walk-top">
+            <b>Fix all leagues · {walk.step} of {walk.total}</b>
+            <span>{walk.changed} updated · {walk.skipped} skipped · {walk.same} already set</span>
+            <span className="sl-walk-bar"><i style={{ width: `${Math.round(((walk.step - 1) / Math.max(1, walk.total)) * 100)}%` }} /></span>
+          </div>
+          {!ready ? (
+            <p className="sl-walk-msg">Reading this league from Sleeper…</p>
+          ) : walkNothing ? (
+            <p className="sl-walk-msg ok">✓ Already set the way you want — moving on…</p>
+          ) : (
+            <>
+              <ul className="sl-walk-list">
+                {walkChanges.map((c) => (
+                  <li key={c.slotIndex}>
+                    <SlotBadge code={c.slotCode} state="idle" />
+                    <b>{nm(c.in)}</b> in for {nm(c.out)}
+                    {(() => { const d = eff(c.in ?? EMPTY) - eff(c.out ?? EMPTY); return Math.abs(d) >= 0.05 ? <em className={d > 0 ? "up" : "down"}>{d > 0 ? "+" : "−"}{Math.abs(d).toFixed(1)}</em> : null; })()}
+                  </li>
+                ))}
+              </ul>
+              <div className="sl-walk-act">
+                <button className="btn sm" disabled={!token || walkBusy} onClick={() => void acceptWalk()}>{walkBusy ? "Saving…" : "Accept & next ⏎"}</button>
+                <button className="btn ghost sm" disabled={walkBusy} onClick={walk.onSkip}>Skip →</button>
+                <button className="btn ghost sm" disabled={walkBusy} onClick={walk.onStop}>Stop (Esc)</button>
+                <span className={`sl-walk-gain ${walkGain >= 0 ? "up" : "down"}`}>{walkGain >= 0 ? "+" : "−"}{Math.abs(walkGain).toFixed(1)} projected</span>
+                {!token && <span className="sl-add-hint" style={{ flexBasis: "auto" }}>Connect Sleeper below to accept.</span>}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      <div className="sl-actions">
+        <button className="btn sm" onClick={() => fill("proj")} disabled={!env || !pmap}>Best projected</button>
+        <button className="btn ghost sm" onClick={() => fill("rank")} disabled={!env || !pmap || !ranks}>My rankings</button>
+        <button className={`btn sm ${adding ? "" : "ghost"}`} onClick={() => setAdding((v) => !v)}>{adding ? "Close add player" : "+ Add player"}</button>
+        <button className="btn ghost sm" onClick={() => void loadLeague()}>Reload</button>
+        <a className="btn ghost sm" href={sleeperUrl} target="_blank" rel="noreferrer">Open in Sleeper ↗</a>
+        <span style={{ flex: 1 }} />
+        {issues > 0 && <span className="sl-issue">{issues} starter{issues === 1 ? "" : "s"} out / bye / empty</span>}
+        <SaveChip save={save} token={token} />
+        <label className="sl-auto" title="On: every swap is saved to Sleeper immediately, like the Sleeper app. Off: swaps stay here until you press Save.">
+          <input type="checkbox" checked={autosave} onChange={toggleAutosave} /> Save each move
+        </label>
+        {(!autosave || save.k === "local") && dirty && (
+          <>
+            <button className="btn sm" disabled={!token || save.k === "saving"} onClick={() => void flush()}>Save to Sleeper</button>
+            <button className="btn ghost sm" onClick={() => { latestRef.current = savedRef.current; setLineup(savedRef.current); setSave({ k: "idle" }); }}>Undo</button>
+          </>
+        )}
+      </div>
+      {save.k === "error" && <div className="err" style={{ margin: "0 0 10px" }}>{save.msg}</div>}
+      {irMsg && <div className={irMsg.ok ? "sl-note ok" : "err"} style={{ margin: "0 18px 10px" }}>{irMsg.text}</div>}
+      {adding && (
+        <AddPlayerPanel
+          leagueId={league.id}
+          leagueName={league.name}
+          rosterId={league.rosterId}
+          settings={league.settings}
+          rosterPositions={league.rosterPositions}
+          pmap={pmap}
+          projOf={projOf}
+          allRostered={allRostered}
+          players={roster.players}
+          reserve={roster.reserve}
+          lineup={lineup}
+          rosterSize={rosterSize}
+          activeCount={activeCount}
+          locked={locked}
+          token={token}
+          faabLeft={(() => { const b = waiverBudget(league.settings); return b == null ? null : Math.max(0, b - (faabUsed ?? 0)); })()}
+          onDone={() => void loadLeague()}
+        />
+      )}
+      {!token && (
+        <details className="sl-connect">
+          <summary>Connect Sleeper to save lineups from here (moves stay on this screen until then)</summary>
+          <ConnectWriteAccess onTokenReady={setToken} />
+        </details>
+      )}
+
+      <div className="sl-head">
+        <span>STARTERS<small>Tap a position button, then the player to swap in</small></span>
+        <span className="sl-col">MY RANK</span>
+        <span className="sl-col">PTS</span>
+      </div>
+      <div className={`sl-list ${sel ? "sl-selecting" : ""}`}>
+        {slots.map((s, j) => {
+          const id = lineup[j];
+          const isSel = sel?.t === "slot" && sel.i === j;
+          const isTarget = targets.slotT.has(j);
+          const lk = !isEmpty(id) && locked(id);
+          const bad = isEmpty(id) || unavailable(id);
+          return (
+            <div
+              key={s.key}
+              className={`sl-row ${isSel ? "is-sel" : ""} ${isTarget ? "is-target" : ""} ${lk ? "is-locked" : ""} ${bad ? "is-bad" : ""} ${flash.has(id) ? "is-flash" : ""}`}
+              onClick={() => clickSlot(j)}
+            >
+              <SlotBadge code={s.code} state={isSel ? "selected" : isTarget ? "target" : lk ? "locked" : "idle"} onClick={() => clickSlot(j)} title={lk ? "Game started — locked" : `${s.label}: tap to move`} />
+              {isEmpty(id) ? (
+                <span className="sl-empty">Empty — tap to fill</span>
+              ) : (
+                <span className="sl-cells" key={id}>{playerCells(id, isTarget ? deltaFor({ slot: j }) : null, canIR(id) ? irButton(id, "in") : null)}</span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="sl-head">
+        <span>BENCH</span>
+        {targets.toBench && (
+          <button className="sl-tobench" onClick={sendToBench}>Move to bench (leave slot empty)</button>
+        )}
+      </div>
+      <div className={`sl-list ${sel ? "sl-selecting" : ""}`}>
+        {bench.length === 0 && <div className="sl-row sl-none">No bench players.</div>}
+        {bench.map((id) => {
+          const isSel = sel?.t === "bench" && sel.id === id;
+          const isTarget = targets.benchT.has(id);
+          const lk = locked(id);
+          return (
+            <div key={id} className={`sl-row ${isSel ? "is-sel" : ""} ${isTarget ? "is-target" : ""} ${lk ? "is-locked" : ""} ${flash.has(id) ? "is-flash" : ""}`} onClick={() => clickBench(id)}>
+              <SlotBadge code="BN" state={isSel ? "selected" : isTarget ? "target" : lk ? "locked" : "idle"} onClick={() => clickBench(id)} title={lk ? "Game started — locked" : "Tap to start this player"} />
+              <span className="sl-cells" key={id}>{playerCells(id, isTarget ? deltaFor({ bench: id }) : null, canIR(id) ? irButton(id, "in") : null)}</span>
+            </div>
+          );
+        })}
+      </div>
+
+      {roster.reserve.length > 0 && (
+        <>
+          <div className="sl-head"><span>INJURED RESERVE<small>{irSlots(league.settings) ? `${roster.reserve.length} of ${irSlots(league.settings)} IR spots used` : ""}{activeCount >= rosterSize ? " · roster full — make room to activate" : ""}</small></span></div>
+          <div className="sl-list">
+            {roster.reserve.map((id) => (
+              <div key={id} className="sl-row is-locked">
+                <span className="sl-badge sl-badge-locked"><span className="sl-solid sl-ir">IR</span></span>
+                <span className="sl-cells">{playerCells(id, null, token && activeCount < rosterSize ? irButton(id, "out") : null)}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      {history.length > 0 && (
+        <>
+          <div className="sl-head"><span>RECENT MOVES<small>Saved to Sleeper from this screen. Undo puts the lineup back exactly as it was before that save.</small></span></div>
+          <div className="sl-moves">
+            {history.map((h, i) => {
+              const ch = diffLineups(slots.map((x) => x.code), h.from, h.to);
+              const mins = Math.max(0, Math.round((now - h.at) / 60000));
+              return (
+                <div key={h.at} className="sl-move">
+                  <span className="sl-move-txt">{ch.length ? ch.map((c) => `${nm(c.in)} → ${c.slotCode}`).join(" · ") : "No change"}</span>
+                  <small>{mins < 1 ? "just now" : `${mins} min ago`}</small>
+                  {i === 0 && (
+                    <button
+                      type="button"
+                      className="sl-irbtn"
+                      disabled={!canRevert(h.from) || save.k === "saving"}
+                      title={canRevert(h.from) ? "Put the lineup back the way it was before this save" : "Can't undo — a player involved has been dropped, moved to IR or his game has started"}
+                      onClick={() => commit(h.from, ch.flatMap((c) => [c.in ?? EMPTY, c.out ?? EMPTY]))}
+                    >
+                      Undo
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {mu && mu.oppStarters.length > 0 && (
+        <>
+          <button type="button" className="sl-head sl-headbtn" onClick={() => setShowOpp((v) => !v)} aria-expanded={showOpp}>
+            <span>
+              OPPONENT · {mu.oppName ?? "Opponent"}
+              <small>{oppProj != null ? `${oppProj.toFixed(1)} projected` : ""}{mu.oppActual ? ` · ${mu.oppActual.toFixed(1)} live` : ""}</small>
+            </span>
+            <span className="sl-col">{showOpp ? "Hide ▴" : "Show ▾"}</span>
+          </button>
+          {showOpp && (
+            <div className="sl-list sl-opp">
+              {slots.map((x, j) => {
+                const id = mu.oppStarters[j];
+                return (
+                  <div key={"opp-" + x.key} className="sl-row is-locked">
+                    <SlotBadge code={x.code} state="idle" />
+                    {isEmpty(id) ? <span className="sl-empty">Empty</span> : <span className="sl-cells">{playerCells(id)}</span>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {cardId && pmap?.[cardId] && (
+        <PlayerCard
+          id={cardId}
+          entry={pmap[cardId]}
+          adp={null}
+          posRank={ranks?.get(cardId)?.posRank ?? null}
+          tier={ranks?.get(cardId)?.tier ?? null}
+          value={null}
+          poolSize={0}
+          onClose={() => setCardId(null)}
+          extra={
+            <div className="pcardextra">
+              <span>
+              <b>{league.name}</b> · {`week ${week}: ${projOf(cardId).toFixed(1)} projected with this league’s scoring`}
+              {lineup.includes(cardId) ? " · starting" : roster.reserve.includes(cardId) ? " · on IR" : roster.players.includes(cardId) ? " · on your bench" : ""}
+              </span>
+            </div>
+          }
+        />
+      )}
+
+      <p className="sl-foot">
+        Projections and live points are Sleeper&rsquo;s; win % is an estimate from both projections (±20% spread). Sleeper doesn&rsquo;t publish
+        own % / start %, so MY RANK shows your own /admin rank and tier instead.{" "}
+        <Link href={`/manager/${league.id}/team`} className="link">League page</Link>
+      </p>
+    </div>
+  );
+}
+
+function SaveChip({ save, token }: { save: SaveState; token: string | null }) {
+  if (!token) return <span className="sl-save off">Not connected</span>;
+  if (save.k === "saving") return <span className="sl-save busy"><i />Saving to Sleeper…</span>;
+  if (save.k === "saved") return <span className="sl-save ok" key={save.at}>✓ Saved to Sleeper</span>;
+  if (save.k === "local") return <span className="sl-save warn">Unsaved changes</span>;
+  if (save.k === "error") return <span className="sl-save bad">Not saved</span>;
+  return <span className="sl-save">Synced with Sleeper</span>;
+}
+
+export function SleeperGlyph({ size = 14 }: { size?: number }) {
+  return (
+    <svg className="sl-glyph" width={size} height={size} viewBox="0 0 16 16" aria-hidden>
+      <path d="M6 3h7v7M13 3 5.5 10.5M11 9.5V13H3V5h3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

@@ -1,0 +1,308 @@
+"use client";
+
+// "Set lineups" — every league on the left, the Sleeper-style lineup screen on the right. Click a league (or use
+// ‹ › / the ← → keys) to move through them without leaving the page; each league opens straight from Sleeper's
+// live roster. The ↗ next to a league opens it in Sleeper.
+//
+// Game day: a check at the top lists starters who can't play (Out / IR / Doubtful / bye) and whose games haven't started,
+// across every league, with one click to walk through just those leagues. Injury data refreshes itself every 10 minutes
+// on game days while the tab is open. "Fix all" walks through leagues one by one: the suggested lineup is shown,
+// Enter accepts (saved to Sleeper), → skips, leagues already set are passed by themselves.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePlayerMap } from "@/lib/usePlayerMap";
+import { BYE_WEEKS_2026 } from "@/lib/byeWeeks";
+import { buildStartingSlots } from "@/lib/rosterSlots";
+import SleeperLineup, { SleeperGlyph, loadWeekEnv, sleeperTeamUrl, type LineupLeagueInfo, type WalkInfo } from "./SleeperLineup";
+import SameSwap from "./SameSwap";
+import { PlayerAvatar } from "./Avatar";
+import { cantPlayStarters } from "@/lib/gameDay";
+
+export interface DeskLeague extends LineupLeagueInfo {
+  group: string | null;
+  wins: number | null;
+  losses: number | null;
+  ties: number | null;
+}
+
+const OUT = new Set(["Out", "IR", "PUP", "Sus", "NA", "DNR", "COV", "Doubtful"]);
+const REFRESH_MS = 10 * 60 * 1000;
+
+// Thursday / Sunday / Monday in Pacific time — the days a lineup can break an hour before kickoff.
+function isGameDay(ms: number) {
+  const d = new Date(ms).toLocaleDateString("en-US", { weekday: "short", timeZone: "America/Los_Angeles" });
+  return d === "Thu" || d === "Sun" || d === "Mon";
+}
+
+interface Walk {
+  ids: string[];
+  i: number;
+  changed: number;
+  skipped: number;
+  same: number;
+  mode: "proj" | "rank";
+  done: boolean;
+}
+
+export default function LineupDesk({
+  leagues,
+  week,
+  season,
+  initialId,
+  initialWalk = null,
+}: {
+  leagues: DeskLeague[];
+  week: number;
+  season: string;
+  initialId: string | null;
+  initialWalk?: "alerts" | "all" | null;
+}) {
+  const { pmap, refresh, refreshing, updatedAt } = usePlayerMap();
+  const [q, setQ] = useState("");
+  const [onlyIssues, setOnlyIssues] = useState(false);
+  const [activeId, setActiveId] = useState<string | null>(
+    initialId && leagues.some((l) => l.id === initialId) ? initialId : leagues[0]?.id ?? null
+  );
+  const listRef = useRef<HTMLDivElement>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [kick, setKick] = useState<Record<string, string> | null>(null);
+  const [walk, setWalk] = useState<Walk | null>(null);
+  const [walkMode, setWalkMode] = useState<"proj" | "rank">("proj");
+
+  useEffect(() => {
+    let live = true;
+    loadWeekEnv(season, week).then((e) => live && setKick(e.kick)).catch(() => {});
+    const t = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+    };
+  }, [season, week]);
+
+  // Game days: refresh injury designations every 10 minutes while this tab is visible (Sleeper's 2-minute floor still applies).
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      if (document.visibilityState === "visible" && isGameDay(Date.now())) void refresh();
+    }, REFRESH_MS);
+    return () => window.clearInterval(t);
+  }, [refresh]);
+
+  // Starters on the stored roster that look like a problem (out / bye / empty). A hint for the list only — the
+  // lineup screen itself always reads the live roster and reports back what it sees.
+  const [liveIssues, setLiveIssues] = useState<Record<string, number>>({});
+  const reportIssues = useCallback((id: string, c: number) => setLiveIssues((m) => (m[id] === c ? m : { ...m, [id]: c })), []);
+  const issues = useMemo(() => {
+    const m = new Map<string, number>();
+    if (!pmap) return m;
+    for (const l of leagues) {
+      const n = buildStartingSlots(l.rosterPositions).length;
+      let c = 0;
+      for (let i = 0; i < n; i++) {
+        const id = l.starters[i];
+        if (!id || id === "0") { c++; continue; }
+        const p = pmap[id];
+        if ((p?.inj && OUT.has(p.inj)) || (p?.t && BYE_WEEKS_2026[p.t] === week)) c++;
+      }
+      const live = liveIssues[l.id];
+      const v = live ?? c;
+      if (v) m.set(l.id, v);
+    }
+    return m;
+  }, [leagues, pmap, week, liveIssues]);
+
+  // Game-day check: which starters can't play, in how many leagues — only games that haven't kicked off (a started game
+  // is locked, nothing to do there). Leagues already fixed on this screen drop off via the live report.
+  const alert = useMemo(() => {
+    if (!pmap) return { players: [], leagueIds: new Set<string>() };
+    return cantPlayStarters(leagues, pmap, week, kick, now, (id) => liveIssues[id] === 0);
+  }, [leagues, pmap, week, kick, now, liveIssues]);
+
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return leagues.filter((l) => (!t || l.name.toLowerCase().includes(t)) && (!onlyIssues || issues.has(l.id)));
+  }, [leagues, q, onlyIssues, issues]);
+
+  const select = useCallback((id: string) => {
+    setActiveId(id);
+    // Update the address bar only (shareable / survives reload) — no server round-trip per league.
+    window.history.replaceState(null, "", `${window.location.pathname}?league=${id}`);
+  }, []);
+
+  const nav = shown.length ? shown : leagues;
+  const idx = nav.findIndex((l) => l.id === activeId);
+  const go = useCallback(
+    (d: number) => {
+      if (!nav.length) return;
+      const i = idx < 0 ? 0 : (idx + d + nav.length) % nav.length;
+      select(nav[i].id);
+    },
+    [nav, idx, select]
+  );
+
+  // Next league (after the current one, wrapping) whose lineup has an out / bye / empty starter.
+  const nextFix = useMemo(() => {
+    if (issues.size === 0) return null;
+    const start = Math.max(0, leagues.findIndex((l) => l.id === activeId));
+    for (let k = 1; k <= leagues.length; k++) {
+      const l = leagues[(start + k) % leagues.length];
+      if (issues.has(l.id) && l.id !== activeId) return l.id;
+    }
+    return null;
+  }, [issues, leagues, activeId]);
+
+  useEffect(() => {
+    listRef.current?.querySelector(".ld-item.on")?.scrollIntoView({ block: "nearest" });
+  }, [activeId]);
+
+  // ---- "Fix all" walkthrough ----
+  const startWalk = (ids: string[], mode: "proj" | "rank") => {
+    if (ids.length === 0) return;
+    setWalk({ ids, i: 0, changed: 0, skipped: 0, same: 0, mode, done: false });
+    select(ids[0]);
+  };
+  const advance = useCallback(
+    (kind: "changed" | "skipped" | "same") => {
+      if (!walk || walk.done) return;
+      const next = { ...walk, [kind]: walk[kind] + 1, i: walk.i + 1 };
+      if (next.i >= walk.ids.length) {
+        setWalk({ ...next, done: true });
+        return;
+      }
+      setWalk(next);
+      select(next.ids[next.i]);
+    },
+    [walk, select]
+  );
+  const stopWalk = useCallback(() => setWalk((w) => (w ? { ...w, done: true } : w)), []);
+  const onAccept = useCallback(() => advance("changed"), [advance]);
+  const onSkip = useCallback(() => advance("skipped"), [advance]);
+  const onSame = useCallback(() => advance("same"), [advance]);
+  const walkInfo: WalkInfo | undefined =
+    walk && !walk.done && walk.ids[walk.i] === activeId
+      ? { mode: walk.mode, step: walk.i + 1, total: walk.ids.length, changed: walk.changed, skipped: walk.skipped, same: walk.same, onAccept, onSkip, onSame, onStop: stopWalk }
+      : undefined;
+
+  // Start a walkthrough requested by the link once the data it needs is in (alerts need injuries + kickoffs).
+  const autoWalked = useRef(false);
+  useEffect(() => {
+    if (!initialWalk || autoWalked.current || !pmap) return;
+    if (initialWalk === "alerts" && !kick) return;
+    autoWalked.current = true;
+    const ids = initialWalk === "alerts" ? leagues.filter((l) => alert.leagueIds.has(l.id)).map((l) => l.id) : leagues.map((l) => l.id);
+    window.history.replaceState(null, "", window.location.pathname);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time start requested by the URL
+    if (ids.length) startWalk(ids, "proj");
+  }, [initialWalk, pmap, kick, leagues, alert]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const active = leagues.find((l) => l.id === activeId) ?? null;
+  const injAge = updatedAt ? Math.max(0, Math.round((now - updatedAt) / 60000)) : null;
+
+  if (leagues.length === 0) {
+    return (
+      <section className="sec">
+        <p className="hint">No in-season leagues with a synced roster yet.</p>
+      </section>
+    );
+  }
+
+  const alertPlayers = alert.players.map((p) => [p.id, p] as const);
+
+  return (
+    <section className="sec">
+      <div className={`gd ${alertPlayers.length ? "warn" : "ok"}`}>
+        <div className="gd-head">
+          <span className="gd-ic" aria-hidden>{alertPlayers.length ? "!" : "✓"}</span>
+          <b>
+            {alertPlayers.length
+              ? `${alertPlayers.length} starter${alertPlayers.length === 1 ? "" : "s"} can't play · ${alert.leagueIds.size} league${alert.leagueIds.size === 1 ? "" : "s"} to fix`
+              : `Lineups clear — no Out, IR, Doubtful or bye starters across ${leagues.length} leagues`}
+          </b>
+          <span className="gd-age">
+            Injury data {injAge == null ? "loading…" : injAge < 1 ? "just updated" : `${injAge} min old`}
+            {isGameDay(now) ? " · auto-refreshes every 10 min today" : ""}
+          </span>
+          <button className="btn ghost sm" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh injuries"}</button>
+          {alertPlayers.length > 0 && (
+            <button className="btn sm" onClick={() => startWalk(leagues.filter((l) => alert.leagueIds.has(l.id)).map((l) => l.id), "proj")}>
+              Fix these {alert.leagueIds.size} ›
+            </button>
+          )}
+        </div>
+        {alertPlayers.length > 0 && (
+          <div className="gd-chips">
+            {alertPlayers.slice(0, 14).map(([id, e]) => (
+              <span key={id} className="gd-chip" title={`Starting in ${e.leagues.length} league(s)`}>
+                <PlayerAvatar playerId={id} pos={pmap?.[id]?.p} size={22} />
+                {pmap?.[id]?.n ?? id}
+                <em>{e.why === "Questionable" ? "Q" : e.why}</em>
+                <small>×{e.leagues.length}</small>
+              </span>
+            ))}
+            {alertPlayers.length > 14 && <span className="gd-more">+{alertPlayers.length - 14} more</span>}
+          </div>
+        )}
+      </div>
+
+      {walk?.done && (
+        <div className="walk-done">
+          <b>Walkthrough finished</b> · {walk.changed} lineup{walk.changed === 1 ? "" : "s"} updated · {walk.skipped} skipped · {walk.same} already set
+          <button className="btn ghost sm" onClick={() => setWalk(null)}>Dismiss</button>
+        </div>
+      )}
+
+      <div className="ldk">
+        <aside className="ldk-side">
+          <div className="fixall">
+            <button className="btn sm" onClick={() => startWalk(shown.map((l) => l.id), walkMode)} disabled={!!walk && !walk.done}>
+              ▶ Fix all {shown.length}
+            </button>
+            <select className="input" value={walkMode} onChange={(e) => setWalkMode(e.target.value as "proj" | "rank")} aria-label="Suggest by">
+              <option value="proj">Best projected</option>
+              <option value="rank">My rankings</option>
+            </select>
+          </div>
+          <input className="input" placeholder={`Search ${leagues.length} leagues…`} value={q} onChange={(e) => setQ(e.target.value)} />
+          <div className="ldk-chips">
+            <button className={`chip-filter ${!onlyIssues ? "on" : ""}`} onClick={() => setOnlyIssues(false)}>All ({leagues.length})</button>
+            <button className={`chip-filter ${onlyIssues ? "on" : ""}`} onClick={() => setOnlyIssues(true)}>Needs a fix ({issues.size})</button>
+          </div>
+          <div className="ldk-list" ref={listRef}>
+            {shown.map((l) => (
+              <div key={l.id} className={`ld-item ${l.id === activeId ? "on" : ""} ${walk && !walk.done && walk.ids.indexOf(l.id) >= 0 && walk.ids.indexOf(l.id) < walk.i ? "walked" : ""}`} onClick={() => select(l.id)}>
+                <span className={`ld-dot ${issues.has(l.id) ? "bad" : ""}`} title={issues.has(l.id) ? `${issues.get(l.id)} starter(s) out / bye / empty` : "Lineup looks set"} />
+                <span className="ld-n">
+                  {l.name}
+                  <small>{l.wins != null ? `${l.wins}-${l.losses}${l.ties ? `-${l.ties}` : ""}` : ""}{issues.has(l.id) ? ` · ${issues.get(l.id)} to fix` : ""}</small>
+                </span>
+                <a className="ld-out" href={sleeperTeamUrl(l.id)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Open in Sleeper">
+                  <SleeperGlyph size={13} />
+                </a>
+              </div>
+            ))}
+            {shown.length === 0 && <p className="hint" style={{ padding: 12 }}>No leagues match.</p>}
+          </div>
+        </aside>
+        <div className="ldk-main">
+          <select className="input ldk-mobile" value={activeId ?? ""} onChange={(e) => select(e.target.value)}>
+            {nav.map((l) => (
+              <option key={l.id} value={l.id}>{issues.has(l.id) ? "● " : ""}{l.name}</option>
+            ))}
+          </select>
+          {active && (
+            <SleeperLineup
+              league={active}
+              season={season}
+              week={week}
+              onPrev={nav.length > 1 ? () => go(-1) : undefined}
+              onNext={nav.length > 1 ? () => go(1) : undefined}
+              onNextFix={nextFix ? () => select(nextFix) : undefined}
+              onIssues={reportIssues}
+              walk={walkInfo}
+              position={idx >= 0 ? `${idx + 1} of ${nav.length}` : undefined}
+            />
+          )}
+          <SameSwap leagues={leagues} pmap={pmap} season={season} week={week} />
+        </div>
+      </div>
+    </section>
+  );
+}

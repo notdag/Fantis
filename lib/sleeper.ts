@@ -211,7 +211,26 @@ export function currentProjectionWeek(state: SleeperState): number {
   return state.season_type === "regular" ? Math.max(1, state.week) : 1;
 }
 
-const PROJECTIONS_CACHE_PREFIX = "fantis_projections_v1_";
+const PROJECTIONS_CACHE_PREFIX = "fantis_projections_v2_"; // v2 adds pass_td
+
+// The full projection feed for a week — every projected raw stat (pass_fd, rec, idp_tkl_solo, fgm_40_49 …), so each
+// league can be scored with its OWN scoring_settings (lib/customScore.ts). ~570KB per week; kept in memory for the page
+// session only (never localStorage, which is already near its quota).
+const rawProjMemo = new Map<string, Promise<Record<string, Record<string, number>>>>();
+export function getRawProjections(season: string, week: number): Promise<Record<string, Record<string, number>>> {
+  const key = `${season}-${week}`;
+  let p = rawProjMemo.get(key);
+  if (!p) {
+    p = jget<Record<string, Record<string, number> | null>>(`${S}/projections/nfl/regular/${season}/${week}`).then((raw) => {
+      const out: Record<string, Record<string, number>> = {};
+      for (const id in raw) if (raw[id]) out[id] = raw[id]!;
+      return out;
+    });
+    p.catch(() => rawProjMemo.delete(key));
+    rawProjMemo.set(key, p);
+  }
+  return p;
+}
 
 // ~500KB across all NFL players for one week; cache per season+week for the day.
 export async function getProjections(
@@ -243,11 +262,13 @@ export async function getProjections(
       pts_ppr: p.pts_ppr,
       pts_half_ppr: p.pts_half_ppr,
       pts_std: p.pts_std,
+      ...(p.pass_td ? { pass_td: p.pass_td } : {}),
     };
   }
 
   if (typeof window !== "undefined") {
     try {
+      window.localStorage.removeItem(`fantis_projections_v1_${season}_${week}`); // pre-pass_td copy
       window.localStorage.setItem(cacheKey, JSON.stringify({ day: today(), map }));
     } catch {
       // ignore cache write errors (e.g. quota exceeded)

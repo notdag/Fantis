@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import LeagueTeam from "@/components/manager/LeagueTeam";
 import { getLeagueDetailData } from "@/lib/managerLeagueData";
+import { getStateCached } from "@/lib/stateCache";
+import { currentProjectionWeek } from "@/lib/sleeper";
 
 export const metadata: Metadata = {
   title: "Fantis — My Team",
@@ -30,7 +32,7 @@ export default async function LeagueTeamPage({
     );
   }
 
-  const data = await getLeagueDetailData(leagueId);
+  const [data, state] = await Promise.all([getLeagueDetailData(leagueId), getStateCached()]);
   if (!data) notFound();
 
   const rosterPositions = settingsField(data.league.settings, "roster_positions");
@@ -42,6 +44,8 @@ export default async function LeagueTeamPage({
       roster={data.roster}
       leagueRosters={data.leagueRosters}
       rosterPositions={rosterPositionsArr}
+      season={state?.season ?? new Date().getFullYear().toString()}
+      week={state ? currentProjectionWeek(state) : 1}
     />
   );
 }

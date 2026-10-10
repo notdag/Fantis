@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { formatCountdown, formatPacific, nextWaiverRun } from "@/lib/waiverSchedule";
 import type { Claim } from "@/lib/inbox";
+import { SleeperGlyph, sleeperTeamUrl } from "./SleeperLineup";
 
 export interface DeadlineLeague {
   leagueId: string;
@@ -61,92 +62,113 @@ export default function WaiverDeadlines({
 
   if (leagues.length === 0) return null;
 
-  return (
-    <section className="sec" style={{ paddingBottom: 0 }}>
-      <div className="sechead">
-        <h2>Next waiver runs</h2>
-        <span className="rt">{leagues.length} leagues</span>
-      </div>
-      <p className="hint" style={{ margin: "0 0 10px" }}>
-        When Sleeper next processes claims, grouped by time. Place or change claims <b>before</b> the time shown. Times are
-        Pacific — inferred from when your leagues&rsquo; real claims were actually processed (Sleeper doesn&rsquo;t document its
-        time zone).
-        {!claimsScanned && (
-          <>
-            {" "}
-            <button type="button" className="link" disabled={scanning || !canScan} onClick={onScan}>
-              {scanning ? "Scanning claims…" : "Scan pending claims"}
-            </button>{" "}
-            to see which leagues already have one in.
-          </>
-        )}
-      </p>
+  const WEEK_MS = 7 * 24 * 3600_000;
 
-      {groups.slice(0, 4).map((g) => {
-        const key = String(g.at.getTime()) + (g.approximate ? "a" : "");
-        const ms = g.at.getTime() - now;
-        const urgent = ms < 3 * 3600_000;
-        const soon = ms < 24 * 3600_000;
-        const color = urgent ? "var(--red)" : soon ? "var(--amber)" : "var(--bone)";
-        const withClaims = g.leagues.filter((l) => (claimsByLeague.get(l.leagueId)?.length ?? 0) > 0);
-        const faabLow = g.leagues
-          .map((l) => ({ l, left: faabRemaining.get(l.leagueId) }))
-          .filter((x): x is { l: DeadlineLeague; left: number } => typeof x.left === "number")
-          .sort((a, b) => a.left - b.left);
-        const open = openKey === key;
-        return (
-          <div key={key} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "10px 14px", marginBottom: 8, background: "var(--panel)" }}>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
-              <b style={{ fontSize: 17, color }}>in {formatCountdown(ms)}</b>
-              <span style={{ fontSize: 14 }}>
-                {g.approximate ? "earliest " : ""}
-                {formatPacific(g.at)}
+  return (
+    <section className="sec wd" style={{ paddingBottom: 0 }}>
+      <div className="wd-head">
+        <div>
+          <h2>Next waiver runs</h2>
+          <p className="wd-sub">
+            When Sleeper next processes claims, grouped by time — place or change claims <b>before</b> the time shown. Times are
+            Pacific (inferred from when your leagues&rsquo; real claims were processed; Sleeper doesn&rsquo;t document it).
+          </p>
+        </div>
+        <span className="wd-count">{leagues.length} leagues</span>
+        {!claimsScanned && (
+          <button type="button" className="wd-scan" disabled={scanning || !canScan} onClick={onScan} title={canScan ? "Read your pending claims from Sleeper" : "Connect Sleeper access first"}>
+            {scanning ? <i className="wd-spin" aria-hidden /> : (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+                <path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.3-4.3" />
+              </svg>
+            )}
+            {scanning ? "Scanning claims…" : "Scan pending claims"}
+          </button>
+        )}
+      </div>
+
+      <div className="wd-list">
+        {groups.slice(0, 4).map((g, gi) => {
+          const key = String(g.at.getTime()) + (g.approximate ? "a" : "");
+          const ms = g.at.getTime() - now;
+          const tone = ms < 3 * 3600_000 ? "urgent" : ms < 24 * 3600_000 ? "soon" : "later";
+          const withClaims = g.leagues.filter((l) => (claimsByLeague.get(l.leagueId)?.length ?? 0) > 0);
+          const faabLow = g.leagues
+            .map((l) => ({ l, left: faabRemaining.get(l.leagueId) }))
+            .filter((x): x is { l: DeadlineLeague; left: number } => typeof x.left === "number")
+            .sort((a, b) => a.left - b.left);
+          const open = openKey === key;
+          // How close the run is, on a one-week scale (full bar = happening now).
+          const closeness = Math.max(0.03, Math.min(1, 1 - ms / WEEK_MS));
+          return (
+            <div key={key} className={`wd-card ${tone} ${open ? "open" : ""}`} style={{ animationDelay: `${gi * 60}ms` }}>
+              <div className="wd-row">
+                <div className="wd-when">
+                  <span className="wd-cd">
+                    {tone === "urgent" && <i className="wd-live" aria-hidden />}in {formatCountdown(ms)}
+                  </span>
+                  <span className="wd-time">
+                    {g.approximate ? "earliest " : ""}
+                    {formatPacific(g.at)}
+                  </span>
+                </div>
+                <div className="wd-meta">
+                  <span className="wd-pill">{g.leagues.length} league{g.leagues.length === 1 ? "" : "s"}</span>
+                  {g.approximate && <span className="wd-pill ghost" title="Daily waivers — may also run on other days">daily</span>}
+                  {claimsScanned && (
+                    <span className={`wd-pill ${withClaims.length ? "ok" : "ghost"}`}>
+                      {withClaims.length} with a claim · {g.leagues.length - withClaims.length} without
+                    </span>
+                  )}
+                </div>
+                <button type="button" className="wd-toggle" aria-expanded={open} onClick={() => setOpenKey(open ? null : key)}>
+                  {open ? "Hide" : "Leagues"}
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" aria-hidden>
+                    <path d="M6 9l6 6 6-6" />
+                  </svg>
+                </button>
+              </div>
+              <span className="wd-bar" aria-hidden>
+                <i style={{ width: `${Math.round(closeness * 100)}%` }} />
               </span>
-              <span className="portmeta">
-                {g.leagues.length} league{g.leagues.length === 1 ? "" : "s"}
-                {g.approximate ? " · daily waivers (may run on other days too)" : ""}
-              </span>
-              <span style={{ flex: 1 }} />
-              {claimsScanned && (
-                <span className="portmeta" style={{ color: withClaims.length ? "var(--mint)" : "var(--muted)" }}>
-                  {withClaims.length} with a pending claim · {g.leagues.length - withClaims.length} without
-                </span>
+              {faabLow.length > 0 && (
+                <div className="wd-faab">
+                  <span>Lowest FAAB</span>
+                  {faabLow.slice(0, 3).map((x) => (
+                    <span key={x.l.leagueId} className={`wd-chip ${x.left < 20 ? "low" : ""}`} title={x.l.leagueName}>
+                      <b>${x.left}</b> {x.l.leagueName}
+                    </span>
+                  ))}
+                </div>
               )}
-              <button type="button" className="link" onClick={() => setOpenKey(open ? null : key)}>
-                {open ? "Hide leagues" : "Show leagues"}
-              </button>
+              <div className="wd-body" aria-hidden={!open}>
+                <div className="wd-body-in">
+                  {[...g.leagues]
+                    .sort(
+                      (a, b) =>
+                        (claimsByLeague.get(b.leagueId)?.length ?? 0) - (claimsByLeague.get(a.leagueId)?.length ?? 0) ||
+                        a.leagueName.localeCompare(b.leagueName)
+                    )
+                    .map((l) => {
+                      const n = claimsByLeague.get(l.leagueId)?.length ?? 0;
+                      const left = faabRemaining.get(l.leagueId);
+                      return (
+                        <div key={l.leagueId} className="wd-lg">
+                          <span className="wd-lgname">{l.leagueName}</span>
+                          {claimsScanned && <span className={`wd-pill ${n ? "ok" : "ghost"}`}>{n ? `${n} pending` : "no claim"}</span>}
+                          {typeof left === "number" && <span className={`wd-pill ${left < 20 ? "warn" : "ghost"}`}>${left} left</span>}
+                          <a className="ld-out" href={sleeperTeamUrl(l.leagueId)} target="_blank" rel="noreferrer" title="Open in Sleeper" tabIndex={open ? 0 : -1}>
+                            <SleeperGlyph size={13} />
+                          </a>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
             </div>
-            {faabLow.length > 0 && (
-              <div className="portmeta" style={{ marginTop: 4 }}>
-                Lowest FAAB left: {faabLow.slice(0, 3).map((x) => `${x.l.leagueName} $${x.left}`).join(" · ")}
-              </div>
-            )}
-            {open && (
-              <div style={{ marginTop: 8, maxHeight: 260, overflowY: "auto", borderTop: "1px solid var(--line-soft)" }}>
-                {[...g.leagues]
-                  .sort(
-                    (a, b) =>
-                      (claimsByLeague.get(b.leagueId)?.length ?? 0) - (claimsByLeague.get(a.leagueId)?.length ?? 0) ||
-                      a.leagueName.localeCompare(b.leagueName)
-                  )
-                  .map((l) => {
-                    const n = claimsByLeague.get(l.leagueId)?.length ?? 0;
-                    const left = faabRemaining.get(l.leagueId);
-                    return (
-                      <div key={l.leagueId} style={{ display: "flex", gap: 12, padding: "5px 0", fontSize: 13.5, borderBottom: "1px solid var(--line-soft)" }}>
-                        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.leagueName}</span>
-                        {claimsScanned && (
-                          <span style={{ color: n ? "var(--mint)" : "var(--dim)" }}>{n ? `${n} pending` : "none"}</span>
-                        )}
-                        {typeof left === "number" && <span className="portmeta">${left} left</span>}
-                      </div>
-                    );
-                  })}
-              </div>
-            )}
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
       {groups.length > 4 && <p className="hint">+{groups.length - 4} later run time{groups.length - 4 === 1 ? "" : "s"} not shown.</p>}
       {unknown > 0 && (
         <p className="hint">

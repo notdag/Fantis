@@ -22,6 +22,7 @@ const OFFENSE = new Set(["QB", "RB", "WR", "TE"]);
 const POS_ORDER = ["QB", "RB", "WR", "TE", "K", "DEF"];
 // Statuses that mean "won't play" — the same set the lineup tools treat as unavailable.
 const OUT = new Set(["Out", "IR", "PUP", "Sus", "COV", "NA", "DNR", "Doubtful"]);
+const LONG_OUT = new Set(["IR", "PUP", "Sus", "NA", "DNR"]);
 const INJ_SHORT: Record<string, string> = { Questionable: "Q", Doubtful: "D", Out: "O", IR: "IR", PUP: "PUP", Sus: "SUS", COV: "COV" };
 
 const inner = (settings: unknown, key: string): number => {
@@ -233,7 +234,8 @@ export default function FillOpenSpots({
   const suggestionsFor = (r: Row): Suggestion[] => {
     const taken = takenIn(r);
     const claimedIds = new Set(claimedIn(r.league.league.id).map((c) => c.addId));
-    const free = (id: string) => OFFENSE.has(posOf(id)) && !!pmap?.[id]?.t && !taken.has(id) && !r.players.includes(id) && !claimedIds.has(id);
+    // Never suggest someone on a long-term status (IR / PUP / suspended / NFI) — e.g. season-ending surgeries.
+    const free = (id: string) => OFFENSE.has(posOf(id)) && !!pmap?.[id]?.t && !LONG_OUT.has(pmap?.[id]?.inj ?? "") && !taken.has(id) && !r.players.includes(id) && !claimedIds.has(id);
     let list: Suggestion[];
     if (source === "adds") list = trending.filter((t) => free(t.id)).map((t) => ({ ...t, note: `+${t.count.toLocaleString()} adds` }));
     else if (source === "drops") list = dropped.filter((t) => free(t.id)).map((t) => ({ ...t, note: `dropped ${t.count.toLocaleString()}×` }));

@@ -64,7 +64,8 @@ export default async function LineupsPage() {
       season: lg.season,
       totalRosters: lg.totalRosters,
       status: lg.status,
-      settings: slimLeagueSettings(lg.settings),
+      // Full scoring_settings so Optimize projects with this league exact scoring (lib/customScore.ts).
+      settings: { ...(slimLeagueSettings(lg.settings) as object), scoring_settings: (lg.settings as { scoring_settings?: unknown } | null)?.scoring_settings },
       group: lg.group,
       lastSyncedAt: lg.lastSyncedAt?.toISOString() ?? null,
     };

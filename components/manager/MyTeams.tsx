@@ -12,6 +12,7 @@ import { IconSearch, IconStar } from "./MgrIcons";
 import { PageHead } from "./PageHead";
 import { StatCard, StatCardGrid } from "./StatCard";
 import { DataTable, TableRow } from "./DataRow";
+import { LeagueQuick } from "./LeagueQuick";
 
 export interface MyTeamRow {
   leagueId: string;
@@ -384,6 +385,7 @@ export default function MyTeams({ teams }: { teams: MyTeamRow[] }) {
                 >
                   <IconStar width={16} height={16} fill={isFavorite(t.leagueId) ? "currentColor" : "none"} />
                 </button>
+                <LeagueQuick leagueId={t.leagueId} lineup={t.status === "in_season" && !t.bestBall} />
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span className="tname" style={{ display: "block" }}>{t.leagueName}</span>
                   <span className="portmeta" style={{ display: "block", fontWeight: 400, color: age.stale && t.status === "in_season" ? "var(--red)" : undefined }}>

@@ -121,6 +121,7 @@ export interface SleeperProjectionEntry {
   pts_ppr?: number;
   pts_half_ppr?: number;
   pts_std?: number;
+  pass_td?: number; // projected passing TDs; lets 6-pt passing-TD leagues correct QB projections (lib/scoringKey.ts projPoints)
 }
 
 export type ProjectionMap = Record<string, SleeperProjectionEntry>;
