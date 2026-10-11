@@ -219,6 +219,21 @@ export async function activateFromIR(
   );
 }
 
+// IR swap in ONE call: `toIrId` goes onto IR and `activateId` comes off it. Because the reserve list is set wholesale,
+// both counts stay the same, so this works even when the IR and the active roster are both full (where doing it as
+// two separate moves would deadlock). The live list is read first, like the single moves above.
+export async function swapIR(
+  token: string,
+  params: { leagueId: string; rosterId: number; toIrId: string; activateId: string }
+): Promise<ActivateFromIRResult> {
+  assertClientSide();
+  const current = await liveReserve(params.leagueId, params.rosterId);
+  if (!current.includes(params.activateId)) throw new Error("That player is no longer on your IR on Sleeper.");
+  const next = current.filter((id) => id !== params.activateId);
+  if (!next.includes(params.toIrId)) next.push(params.toIrId);
+  return setReserve(token, params.leagueId, params.rosterId, next);
+}
+
 export interface TransactionResult {
   transaction_id: string;
   status: string;

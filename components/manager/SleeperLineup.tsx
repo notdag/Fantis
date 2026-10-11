@@ -9,17 +9,17 @@
 // Safety: before every save the roster is re-read from Sleeper; if the lineup or roster changed there (a move in the
 // Sleeper app, a waiver, an IR move) nothing is sent and the screen reloads. A failed save reverts to the last lineup
 // Sleeper confirmed. Started games are locked exactly like Sleeper locks them.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { getLeagueUsers, getMatchups, getProjections, getRawProjections, getRosters } from "@/lib/sleeper";
 import { makeProjector, type RawProjection } from "@/lib/customScore";
 import { getWeekGameContext, getWeekGameStates, getWeekKickoffs, type GameState, type TeamGameContext } from "@/lib/espnGames";
 import { BYE_WEEKS_2026 } from "@/lib/byeWeeks";
-import { buildStartingSlots } from "@/lib/rosterSlots";
+import { buildStartingSlots, eligiblePositions } from "@/lib/rosterSlots";
 import { applyPick, diffLineups, type EditCtx } from "@/lib/lineupEdit";
 import { optimizeLineup } from "@/lib/lineupOptimizer";
 import { kickoffSlot } from "@/lib/kickoffSlot";
-import { activateFromIR, moveToIR, setStarters, SleeperGraphQLError } from "@/lib/sleeperWrite";
+import { activateFromIR, moveToIR, setStarters, swapIR, SleeperGraphQLError } from "@/lib/sleeperWrite";
 import { irAllowed, irSlots } from "@/lib/bulkPlan";
 import { waiverBudget } from "@/lib/manager";
 import AddPlayerPanel from "./LineupAddPlayer";
@@ -301,6 +301,7 @@ function LineupBody({
   const [armed, setArmed] = useState<string | null>(null); // IR move awaiting a second click
   const [irBusy, setIrBusy] = useState<string | null>(null);
   const [irMsg, setIrMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [swapOpen, setSwapOpen] = useState<string | null>(null); // player whose IR-swap picker is open
   const [adding, setAdding] = useState(false);
   const [cardId, setCardId] = useState<string | null>(null);
   const [history, setHistory] = useState<{ at: number; from: string[]; to: string[] }[]>([]);
@@ -673,6 +674,125 @@ function LineupBody({
     </button>
   );
 
+  // ---- IR swap (owner, 2026-10: "swap people out of IR … if they're out / IR") ----
+  // One reserve-list write puts an Out/IR player on IR and brings an IR player back, so it works even when the IR
+  // and the active roster are both full. Offered only where the plain "→ IR" / "Activate" isn't possible.
+  const irEligibleActive = (id: string) => !locked(id) && irAllowed(league.settings, pmap?.[id]?.inj);
+  const activeIds = roster.players.filter((id) => !roster.reserve.includes(id));
+  // IR players who could come back for this one: anyone who no longer qualifies for IR first, then higher projection.
+  const swapInFor = (id: string) =>
+    !token || irOpen > 0 || !irEligibleActive(id)
+      ? []
+      : [...roster.reserve].sort(
+          (a, b) =>
+            Number(irAllowed(league.settings, pmap?.[a]?.inj)) - Number(irAllowed(league.settings, pmap?.[b]?.inj)) ||
+            projOf(b) - projOf(a)
+        );
+  // Active players who could go to IR so this IR player can come back: lowest projection (out / bye) first.
+  const swapOutFor = (irId: string) =>
+    !token || activeCount < rosterSize || !roster.reserve.includes(irId)
+      ? []
+      : activeIds.filter(irEligibleActive).sort((a, b) => eff(a) - eff(b) || projOf(a) - projOf(b));
+  const swapAction = async (toIrId: string, activateId: string) => {
+    if (!token) return;
+    setSwapOpen(null);
+    setIrBusy(toIrId);
+    setIrMsg(null);
+    const outName = pmap?.[toIrId]?.n ?? toIrId;
+    const inName = pmap?.[activateId]?.n ?? activateId;
+    const action = `IR swap: ${outName} → IR, ${inName} activated`;
+    const slot = lineup.indexOf(toIrId);
+    try {
+      let cur = lineup;
+      if (slot >= 0) {
+        // A starter has to leave the lineup before Sleeper lets him go to IR.
+        const next = [...lineup];
+        next[slot] = EMPTY;
+        const r = await setStarters(token, { leagueId: league.id, rosterId: league.rosterId, starters: next, week });
+        cur = pad(r.starters ?? next, n);
+        markSaved(cur);
+      }
+      await swapIR(token, { leagueId: league.id, rosterId: league.rosterId, toIrId, activateId });
+      // If he left a starting slot, put the returning player straight into it when he fits and can play.
+      let placed = false;
+      const pos = pmap?.[activateId]?.p;
+      if (slot >= 0 && pos && !unavailable(activateId) && !locked(activateId) && eligiblePositions(slots[slot].code).includes(pos)) {
+        const next = [...cur];
+        next[slot] = activateId;
+        try {
+          const r = await setStarters(token, { leagueId: league.id, rosterId: league.rosterId, starters: next, week });
+          markSaved(pad(r.starters ?? next, n));
+          placed = true;
+        } catch {
+          // the swap itself went through; the slot is just left empty (said below)
+        }
+      }
+      setIrMsg({
+        ok: true,
+        text:
+          `${outName} moved to IR and ${inName} activated` +
+          (placed
+            ? ` and starting at ${slots[slot].label}.`
+            : slot >= 0
+              ? `. Your ${slots[slot].label} slot is empty now, fill it.`
+              : " to your bench."),
+      });
+      void logActivity([{ kind: "execute", tool: "lineup", status: "ok", leagueId: league.id, leagueName: league.name, playerId: toIrId, playerName: outName, action }]);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setIrMsg({ ok: false, text: `Couldn't swap ${outName} onto IR for ${inName}: ${msg}` });
+      void logActivity([{ kind: "execute", tool: "lineup", status: "failed", leagueId: league.id, leagueName: league.name, playerId: toIrId, playerName: outName, action, message: msg }]);
+    } finally {
+      setIrBusy(null);
+      void loadLeague();
+    }
+  };
+  const swapButton = (id: string) => (
+    <button
+      type="button"
+      className={`sl-irbtn ${swapOpen === id ? "armed" : ""}`}
+      disabled={irBusy != null}
+      onClick={(e) => {
+        e.stopPropagation();
+        setArmed(null);
+        setSwapOpen((o) => (o === id ? null : id));
+      }}
+      title={roster.reserve.includes(id) ? "Roster is full: swap him with an Out/IR player" : "IR is full: swap him with someone on IR"}
+    >
+      {irBusy === id ? "…" : "⇄ IR swap"}
+    </button>
+  );
+  const swapPanel = (id: string) => {
+    if (swapOpen !== id) return null;
+    const onIr = roster.reserve.includes(id);
+    const partners = onIr ? swapOutFor(id) : swapInFor(id);
+    return (
+      <div className="sl-swaprow" onClick={(e) => e.stopPropagation()}>
+        <span className="sl-swaplbl">
+          {onIr ? <>Roster full: activate <b>{nm(id)}</b> and put on IR</> : <>IR full: put <b>{nm(id)}</b> on IR and activate</>}
+        </span>
+        {partners.map((p) => (
+          <button
+            key={p}
+            type="button"
+            className="sl-swapopt"
+            disabled={irBusy != null}
+            onClick={() => void (onIr ? swapAction(p, id) : swapAction(id, p))}
+            title={onIr ? `${pmap?.[p]?.n ?? p} goes to IR, ${pmap?.[id]?.n ?? id} comes back` : `${pmap?.[id]?.n ?? id} goes to IR, ${pmap?.[p]?.n ?? p} comes back`}
+          >
+            {nm(p)}
+            <small>
+              {pmap?.[p]?.p} · {pmap?.[p]?.inj ?? "healthy"}
+              {onIr && lineup.includes(p) ? " · starting" : ""}
+              {!onIr && !irAllowed(league.settings, pmap?.[p]?.inj) ? " · not IR-eligible now" : ""}
+            </small>
+          </button>
+        ))}
+        <button type="button" className="sl-swapx" onClick={() => setSwapOpen(null)}>Cancel</button>
+      </div>
+    );
+  };
+
   const suggest = (mode: FillMode): string[] | null => {
     if (!pmap || !env) return null;
     const res = optimizeLineup({
@@ -974,8 +1094,8 @@ function LineupBody({
           const lk = !isEmpty(id) && locked(id);
           const bad = isEmpty(id) || unavailable(id);
           return (
+            <Fragment key={s.key}>
             <div
-              key={s.key}
               className={`sl-row ${isSel ? "is-sel" : ""} ${isTarget ? "is-target" : ""} ${lk ? "is-locked" : ""} ${bad ? "is-bad" : ""} ${flash.has(id) ? "is-flash" : ""} ${focusPlayer && id === focusPlayer ? "is-focus" : ""}`}
               onClick={() => clickSlot(j)}
             >
@@ -983,9 +1103,11 @@ function LineupBody({
               {isEmpty(id) ? (
                 <span className="sl-empty">Empty — tap to fill</span>
               ) : (
-                <span className="sl-cells" key={id}>{playerCells(id, isTarget ? deltaFor({ slot: j }) : null, canIR(id) ? irButton(id, "in") : null)}</span>
+                <span className="sl-cells" key={id}>{playerCells(id, isTarget ? deltaFor({ slot: j }) : null, canIR(id) ? irButton(id, "in") : swapInFor(id).length ? swapButton(id) : null)}</span>
               )}
             </div>
+            {!isEmpty(id) && swapPanel(id)}
+            </Fragment>
           );
         })}
       </div>
@@ -1003,23 +1125,29 @@ function LineupBody({
           const isTarget = targets.benchT.has(id);
           const lk = locked(id);
           return (
-            <div key={id} className={`sl-row ${isSel ? "is-sel" : ""} ${isTarget ? "is-target" : ""} ${lk ? "is-locked" : ""} ${flash.has(id) ? "is-flash" : ""} ${focusPlayer && id === focusPlayer ? "is-focus" : ""}`} onClick={() => clickBench(id)}>
+            <Fragment key={id}>
+            <div className={`sl-row ${isSel ? "is-sel" : ""} ${isTarget ? "is-target" : ""} ${lk ? "is-locked" : ""} ${flash.has(id) ? "is-flash" : ""} ${focusPlayer && id === focusPlayer ? "is-focus" : ""}`} onClick={() => clickBench(id)}>
               <SlotBadge code="BN" state={isSel ? "selected" : isTarget ? "target" : lk ? "locked" : "idle"} onClick={() => clickBench(id)} title={lk ? "Game started — locked" : "Tap to start this player"} />
-              <span className="sl-cells" key={id}>{playerCells(id, isTarget ? deltaFor({ bench: id }) : null, canIR(id) ? irButton(id, "in") : null)}</span>
+              <span className="sl-cells" key={id}>{playerCells(id, isTarget ? deltaFor({ bench: id }) : null, canIR(id) ? irButton(id, "in") : swapInFor(id).length ? swapButton(id) : null)}</span>
             </div>
+            {swapPanel(id)}
+            </Fragment>
           );
         })}
       </div>
 
       {roster.reserve.length > 0 && (
         <>
-          <div className="sl-head"><span>INJURED RESERVE<small>{irSlots(league.settings) ? `${roster.reserve.length} of ${irSlots(league.settings)} IR spots used` : ""}{activeCount >= rosterSize ? " · roster full — make room to activate" : ""}</small></span></div>
+          <div className="sl-head"><span>INJURED RESERVE<small>{irSlots(league.settings) ? `${roster.reserve.length} of ${irSlots(league.settings)} IR spots used` : ""}{activeCount >= rosterSize ? (activeIds.some(irEligibleActive) ? " · roster full — use ⇄ IR swap to bring someone back" : " · roster full — make room to activate") : ""}</small></span></div>
           <div className="sl-list">
             {roster.reserve.map((id) => (
-              <div key={id} className="sl-row is-locked">
+              <Fragment key={id}>
+              <div className="sl-row is-locked">
                 <span className="sl-badge sl-badge-locked"><span className="sl-solid sl-ir">IR</span></span>
-                <span className="sl-cells">{playerCells(id, null, token && activeCount < rosterSize ? irButton(id, "out") : null)}</span>
+                <span className="sl-cells">{playerCells(id, null, token && activeCount < rosterSize ? irButton(id, "out") : swapOutFor(id).length ? swapButton(id) : null)}</span>
               </div>
+              {swapPanel(id)}
+              </Fragment>
             ))}
           </div>
         </>
