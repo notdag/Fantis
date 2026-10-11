@@ -1552,3 +1552,9 @@ body:has(.cmdpal) .cclauncher { display: none !important; }
   .mm-tab { white-space: nowrap; }
   .mm-row { grid-template-columns: minmax(0, 1fr) auto; }
 }
+
+/* Set lineups: "Start by" fill buttons (one-time actions, all the same weight) + what the click did */
+.sl-fill { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sl-fill-l { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin-right: 2px; }
+.sl-fillnote { margin: 0 0 10px; font-size: 13px; color: var(--mint); animation: sl-pop .35s var(--sl-ease); }
+@media (prefers-reduced-motion: reduce) { .sl-fillnote { animation: none; } }

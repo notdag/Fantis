@@ -36,8 +36,13 @@ import PlayerCard from "../PlayerCard";
 
 // "Fix all leagues" walkthrough driven by the league list (LineupDesk): each league shows the suggested lineup; Enter
 // accepts (saved to Sleeper, then the next league opens), → skips, Esc stops.
+// How a lineup is filled: Sleeper's projection only; the owner's exact /admin order; or the owner's tiers, with Sleeper's
+// projection deciding between players in the same tier (same modes as Lineups → Optimize).
+export type FillMode = "proj" | "rank" | "tiers";
+export const FILL_LABEL: Record<FillMode, string> = { proj: "Best projected", rank: "My rankings", tiers: "My tiers + projection" };
+
 export interface WalkInfo {
-  mode: "proj" | "rank";
+  mode: FillMode;
   step: number;
   total: number;
   changed: number;
@@ -668,7 +673,7 @@ function LineupBody({
     </button>
   );
 
-  const suggest = (mode: "proj" | "rank"): string[] | null => {
+  const suggest = (mode: FillMode): string[] | null => {
     if (!pmap || !env) return null;
     const res = optimizeLineup({
       slotCodes: slots.map((s) => s.code),
@@ -678,15 +683,36 @@ function LineupBody({
       points: projOf,
       unavailable: (id) => unavailable(id) || pmap[id]?.inj === "Doubtful",
       locked,
-      rankOrder: mode === "rank" && ranks ? (id) => ranks.get(id)?.order : undefined,
+      // "tiers": a tier step (100) is far bigger than any projection gap, so tiers never cross; same tier → projection decides.
+      rankOrder:
+        mode === "rank" && ranks
+          ? (id) => ranks.get(id)?.order
+          : mode === "tiers" && ranks
+            ? (id) => {
+                const t = ranks.get(id)?.tier;
+                return t ? (t - 1) * 100 : undefined;
+              }
+            : undefined,
       gameDay: (id) => kickoffSlot(env.kick[teamOf(id)]) ?? undefined,
       kickoffMs: (id) => (() => { const k = env.kick[teamOf(id)]; const t = k ? Date.parse(k) : NaN; return Number.isFinite(t) ? t : undefined; })(),
     });
     return pad(res.starters, n);
   };
-  const fill = (mode: "proj" | "rank") => {
+  // One-time fill (not a mode that stays on): says what it did, so it's clear whether anything changed.
+  const [fillNote, setFillNote] = useState<{ text: string; k: number } | null>(null);
+  const fill = (mode: FillMode) => {
     const next = suggest(mode);
-    if (next) commit(next, next.filter((id, i) => id !== lineup[i]));
+    const say = (text: string) => {
+      const k = Date.now();
+      setFillNote({ text, k });
+      window.setTimeout(() => setFillNote((n) => (n && n.k === k ? null : n)), 8000);
+    };
+    if (!next) return say("Still loading projections — try again in a second.");
+    const changed = next.filter((id, i) => id !== lineup[i]).length;
+    if (changed === 0) return say(`Already your ${FILL_LABEL[mode].toLowerCase()} lineup — no changes.`);
+    const d = totalOf(next) - totalOf(lineup);
+    say(`${FILL_LABEL[mode]}: ${changed} slot${changed === 1 ? "" : "s"} changed${Math.abs(d) >= 0.05 ? ` (${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(1)} projected)` : " (slot order only)"}.`);
+    commit(next, next.filter((id, i) => id !== lineup[i]));
   };
 
   const myProj = lineup.reduce((s, id) => s + (unavailable(id) ? 0 : projOf(id)), 0);
@@ -868,8 +894,12 @@ function LineupBody({
         </div>
       )}
       <div className="sl-actions">
-        <button className="btn sm" onClick={() => fill("proj")} disabled={!env || !pmap}>Best projected</button>
-        <button className="btn ghost sm" onClick={() => fill("rank")} disabled={!env || !pmap || !ranks}>My rankings</button>
+        <span className="sl-fill" role="group" aria-label="Fill this lineup">
+          <span className="sl-fill-l">Start by</span>
+          <button className="btn ghost sm" onClick={() => fill("proj")} disabled={!env || !pmap} title="Highest Sleeper projection for this league's scoring">Best projected</button>
+          <button className="btn ghost sm" onClick={() => fill("rank")} disabled={!env || !pmap || !ranks} title="Your exact /admin rankings order">My rankings</button>
+          <button className="btn ghost sm" onClick={() => fill("tiers")} disabled={!env || !pmap || !ranks} title="Your tiers decide; within a tier the higher projection starts">My tiers + projection</button>
+        </span>
         <button className={`btn sm ${adding ? "" : "ghost"}`} onClick={() => setAdding((v) => !v)}>{adding ? "Close add player" : "+ Add player"}</button>
         <button
           className="btn ghost sm"
@@ -896,6 +926,11 @@ function LineupBody({
           </>
         )}
       </div>
+      {fillNote && (
+        <p className="sl-fillnote" key={fillNote.k} role="status">
+          {fillNote.text}
+        </p>
+      )}
       {save.k === "error" && <div className="err" style={{ margin: "0 0 10px" }}>{save.msg}</div>}
       {irMsg && <div className={irMsg.ok ? "sl-note ok" : "err"} style={{ margin: "0 18px 10px" }}>{irMsg.text}</div>}
       {adding && (

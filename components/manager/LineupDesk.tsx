@@ -41,7 +41,7 @@ interface Walk {
   changed: number;
   skipped: number;
   same: number;
-  mode: "proj" | "rank";
+  mode: "proj" | "rank" | "tiers";
   done: boolean;
 }
 
@@ -78,7 +78,7 @@ export default function LineupDesk({
   const [now, setNow] = useState(() => Date.now());
   const [kick, setKick] = useState<Record<string, string> | null>(null);
   const [walk, setWalk] = useState<Walk | null>(null);
-  const [walkMode, setWalkMode] = useState<"proj" | "rank">("proj");
+  const [walkMode, setWalkMode] = useState<"proj" | "rank" | "tiers">("proj");
 
   useEffect(() => {
     let live = true;
@@ -218,7 +218,7 @@ export default function LineupDesk({
   }, [activeId]);
 
   // ---- "Fix all" walkthrough ----
-  const startWalk = (ids: string[], mode: "proj" | "rank") => {
+  const startWalk = (ids: string[], mode: "proj" | "rank" | "tiers") => {
     if (ids.length === 0) return;
     setWalk({ ids, i: 0, changed: 0, skipped: 0, same: 0, mode, done: false });
     select(ids[0]);
@@ -321,9 +321,10 @@ export default function LineupDesk({
             <button className="btn sm" onClick={() => startWalk(shown.map((l) => l.id), walkMode)} disabled={!!walk && !walk.done}>
               ▶ Fix all {shown.length}
             </button>
-            <select className="input" value={walkMode} onChange={(e) => setWalkMode(e.target.value as "proj" | "rank")} aria-label="Suggest by">
+            <select className="input" value={walkMode} onChange={(e) => setWalkMode(e.target.value as "proj" | "rank" | "tiers")} aria-label="Suggest by">
               <option value="proj">Best projected</option>
               <option value="rank">My rankings</option>
+              <option value="tiers">My tiers + projection</option>
             </select>
           </div>
           {player ? (
