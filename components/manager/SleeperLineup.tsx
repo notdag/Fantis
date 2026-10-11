@@ -131,7 +131,14 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, 
 const setKey = (xs: string[]) => [...xs].sort().join(",");
 
 type Sel = { t: "slot"; i: number } | { t: "bench"; id: string } | null;
-type SaveState = { k: "idle" } | { k: "saving" } | { k: "saved"; at: number } | { k: "error"; msg: string } | { k: "local" };
+// "saved" carries whether a fresh re-read from Sleeper confirmed the lineup (null = the re-read itself failed).
+type SaveState =
+  | { k: "idle" }
+  | { k: "saving" }
+  | { k: "verifying" }
+  | { k: "saved"; at: number; confirmed: boolean | null }
+  | { k: "error"; msg: string }
+  | { k: "local" };
 
 interface WeekEnv {
   proj: ProjectionMap;
@@ -413,6 +420,9 @@ function LineupBody({
     if (inflight.current || !token) return false;
     inflight.current = true;
     try {
+      // Outer loop: after the writes, re-read Sleeper to confirm they stuck; moves made meanwhile are picked up after.
+      for (;;) {
+      let wrote = false;
       while (!same(latestRef.current, savedRef.current)) {
         const want = latestRef.current;
         setSave({ k: "saving" });
@@ -438,9 +448,25 @@ function LineupBody({
           setSave({ k: "error", msg: "Sleeper saved a slightly different lineup than requested — the screen now shows exactly what Sleeper has." });
           return false;
         }
+        wrote = true;
         void logActivity([{ kind: "execute", tool: "lineup", status: "ok", leagueId: league.id, leagueName: league.name, action: `Set week ${week} lineup` }]);
       }
-      setSave({ k: "saved", at: Date.now() });
+      if (!wrote) break;
+      // Confirm by reading it back fresh from Sleeper (not the CDN copy — see jgetFresh in lib/sleeper.ts).
+      setSave({ k: "verifying" });
+      const check = await fetchLiveLeague(league.id, league.rosterId).catch(() => null);
+      const confirmed = check ? same(pad(check.starters, n), savedRef.current) : null;
+      if (confirmed === false) {
+        setSave({
+          k: "error",
+          msg: "Sleeper accepted the change, but a fresh read still shows a different lineup. Press ↻ Refresh from Sleeper in a few seconds to check what it has.",
+        });
+        return false;
+      }
+      setSave({ k: "saved", at: Date.now(), confirmed });
+      if (same(latestRef.current, savedRef.current)) return true;
+      }
+      setSave((p) => (p.k === "saved" ? p : { k: "saved", at: Date.now(), confirmed: null }));
       return true;
     } catch (e) {
       const msg = e instanceof SleeperGraphQLError || e instanceof Error ? e.message : String(e);
@@ -672,7 +698,7 @@ function LineupBody({
   // Sleeper read, no database call. Skipped while you have unsaved changes or a save is running, so edits are never lost.
   const refreshGuard = useRef({ dirty, saving: false, loadedAt: loadedAt ?? 0 });
   useEffect(() => {
-    refreshGuard.current = { dirty, saving: save.k === "saving", loadedAt: loadedAt ?? 0 };
+    refreshGuard.current = { dirty, saving: (save.k === "saving" || save.k === "verifying"), loadedAt: loadedAt ?? 0 };
   }, [dirty, save.k, loadedAt]);
   useEffect(() => {
     const onVisible = () => {
@@ -865,7 +891,7 @@ function LineupBody({
         </label>
         {(!autosave || save.k === "local") && dirty && (
           <>
-            <button className="btn sm" disabled={!token || save.k === "saving"} onClick={() => void flush()}>Save to Sleeper</button>
+            <button className="btn sm" disabled={!token || save.k === "saving" || save.k === "verifying"} onClick={() => void flush()}>Save to Sleeper</button>
             <button className="btn ghost sm" onClick={() => { latestRef.current = savedRef.current; setLineup(savedRef.current); setSave({ k: "idle" }); }}>Undo</button>
           </>
         )}
@@ -978,7 +1004,7 @@ function LineupBody({
                     <button
                       type="button"
                       className="sl-irbtn"
-                      disabled={!canRevert(h.from) || save.k === "saving"}
+                      disabled={!canRevert(h.from) || save.k === "saving" || save.k === "verifying"}
                       title={canRevert(h.from) ? "Put the lineup back the way it was before this save" : "Can't undo — a player involved has been dropped, moved to IR or his game has started"}
                       onClick={() => commit(h.from, ch.flatMap((c) => [c.in ?? EMPTY, c.out ?? EMPTY]))}
                     >
@@ -1050,7 +1076,15 @@ function LineupBody({
 function SaveChip({ save, token }: { save: SaveState; token: string | null }) {
   if (!token) return <span className="sl-save off">Not connected</span>;
   if (save.k === "saving") return <span className="sl-save busy"><i />Saving to Sleeper…</span>;
-  if (save.k === "saved") return <span className="sl-save ok" key={save.at}>✓ Saved to Sleeper</span>;
+  if (save.k === "verifying") return <span className="sl-save busy"><i />Checking it stuck…</span>;
+  if (save.k === "saved") {
+    const t = new Date(save.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    return save.confirmed ? (
+      <span className="sl-save ok" key={save.at} title="Saved, then read back fresh from Sleeper and matched">✓ Confirmed on Sleeper · {t}</span>
+    ) : (
+      <span className="sl-save ok" key={save.at} title="Sleeper accepted the save; the follow-up read failed, so it isn't double-checked">✓ Saved to Sleeper · {t}</span>
+    );
+  }
   if (save.k === "local") return <span className="sl-save warn">Unsaved changes</span>;
   if (save.k === "error") return <span className="sl-save bad">Not saved</span>;
   return <span className="sl-save">Synced with Sleeper</span>;

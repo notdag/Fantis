@@ -21,6 +21,18 @@ async function jget<T>(url: string): Promise<T> {
   return r.json() as Promise<T>;
 }
 
+// Sleeper serves its public API through a CDN that may return a copy up to 5 minutes old, and up to 10 while it
+// refreshes (cache-control: s-maxage=300, stale-while-revalidate=300 — checked 2026-10). That made a lineup you had just
+// saved read back as the OLD one: the pre-save check then reported "changed on Sleeper", Refresh showed stale lineups,
+// and verify-by-re-reading could miss a real save. Anything that must reflect a change you just made (rosters, matchups,
+// transactions) adds a unique query value, which the CDN treats as a new address and answers from Sleeper directly
+// (cf-cache-status: MISS). Same number of requests as before.
+async function jgetFresh<T>(url: string): Promise<T> {
+  const r = await fetch(`${url}${url.includes("?") ? "&" : "?"}_=${Date.now()}`, { cache: "no-store" });
+  if (!r.ok) throw new Error(`${r.status}`);
+  return r.json() as Promise<T>;
+}
+
 export const getUser = (username: string) =>
   jget<SleeperUser>(`${S}/user/${encodeURIComponent(username)}`);
 
@@ -28,7 +40,7 @@ export const getLeagues = (userId: string, season: string) =>
   jget<SleeperLeague[]>(`${S}/user/${userId}/leagues/nfl/${season}`);
 
 export const getRosters = (leagueId: string) =>
-  jget<SleeperRoster[]>(`${S}/league/${leagueId}/rosters`);
+  jgetFresh<SleeperRoster[]>(`${S}/league/${leagueId}/rosters`);
 
 // Real starting-lineup shape (roster_positions) and real reception scoring
 // (scoring_settings.rec) for one league — used by Start/Sit so it reflects
@@ -52,7 +64,7 @@ export const getLeagueRaw = (leagueId: string) =>
 // Loosely typed like getLeagueRaw; managerSync.ts casts to the narrow
 // SleeperMatchupRow shape it actually reads.
 export const getMatchups = (leagueId: string, week: number) =>
-  jget<Record<string, unknown>[]>(`${S}/league/${leagueId}/matchups/${week}`);
+  jgetFresh<Record<string, unknown>[]>(`${S}/league/${leagueId}/matchups/${week}`);
 
 export const getDraft = (draftId: string) =>
   jget<Record<string, unknown>>(`${S}/draft/${draftId}`);
@@ -62,7 +74,7 @@ export const getDraft = (draftId: string) =>
 // (lib/usePortfolio.ts), which scans a small window of recent legs rather
 // than every week of the season for performance.
 export const getTransactions = (leagueId: string, round: number) =>
-  jget<SleeperTransaction[]>(`${S}/league/${leagueId}/transactions/${round}`);
+  jgetFresh<SleeperTransaction[]>(`${S}/league/${leagueId}/transactions/${round}`);
 
 export const today = () => new Date().toISOString().slice(0, 10);
 
