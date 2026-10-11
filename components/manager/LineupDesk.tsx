@@ -421,6 +421,7 @@ export default function LineupDesk({
               onNext={nav.length > 1 ? () => go(1) : undefined}
               onNextFix={nextFix ? () => select(nextFix) : undefined}
               onIssues={reportIssues}
+              onRefreshAll={liveState.reload}
               walk={walkInfo}
               focusPlayer={player}
               position={idx >= 0 ? `${idx + 1} of ${nav.length}` : undefined}

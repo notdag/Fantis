@@ -179,6 +179,7 @@ export default function SleeperLineup(props: {
   onNext?: () => void;
   onNextFix?: () => void;
   onIssues?: (leagueId: string, count: number) => void;
+  onRefreshAll?: () => void; // re-read every league's live roster too (Set lineups list), not just this one
   walk?: WalkInfo;
   focusPlayer?: string | null; // highlight this player (Set lineups player filter)
   position?: string; // "3 of 210"
@@ -230,6 +231,7 @@ function LineupBody({
   onNext,
   onNextFix,
   onIssues,
+  onRefreshAll,
   walk,
   focusPlayer,
   position,
@@ -247,6 +249,7 @@ function LineupBody({
   onNext?: () => void;
   onNextFix?: () => void;
   onIssues?: (leagueId: string, count: number) => void;
+  onRefreshAll?: () => void; // re-read every league's live roster too (Set lineups list), not just this one
   walk?: WalkInfo;
   focusPlayer?: string | null; // highlight this player (Set lineups player filter)
   position?: string;
@@ -272,6 +275,7 @@ function LineupBody({
   const rosterRef = useRef({ players: league.players, reserve: league.reserve });
   const inflight = useRef(false);
   const [live, setLive] = useState<"loading" | "live" | "stored">("loading");
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [env, setEnv] = useState<WeekEnv | null>(null);
   const [states, setStates] = useState<Record<string, GameState>>({});
   const [mu, setMu] = useState<MatchupInfo | null>(null);
@@ -321,6 +325,7 @@ function LineupBody({
         setFaabUsed(typeof used === "number" ? used : 0);
         applyFresh({ starters: mine.starters ?? [], players: mine.players ?? [], reserve: mine.reserve ?? [] });
         setLive("live");
+        setLoadedAt(Date.now());
       } else setLive("stored");
       const rows = matchups as { roster_id: number; matchup_id: number | null; starters?: string[] | null; points?: number; players_points?: Record<string, number> }[];
       const my = rows.find((r) => r.roster_id === league.rosterId);
@@ -663,6 +668,29 @@ function LineupBody({
   const wp = oppProj != null && oppProj > 0 ? winProb(myProj, oppProj) : null;
   const issues = lineup.filter((id) => isEmpty(id) || unavailable(id)).length;
   const dirty = !same(lineup, savedLineup);
+  // Coming back to this tab (e.g. after changing something in the Sleeper app) re-reads this league from Sleeper — a
+  // Sleeper read, no database call. Skipped while you have unsaved changes or a save is running, so edits are never lost.
+  const refreshGuard = useRef({ dirty, saving: false, loadedAt: loadedAt ?? 0 });
+  useEffect(() => {
+    refreshGuard.current = { dirty, saving: save.k === "saving", loadedAt: loadedAt ?? 0 };
+  }, [dirty, save.k, loadedAt]);
+  useEffect(() => {
+    const onVisible = () => {
+      const g = refreshGuard.current;
+      if (document.visibilityState === "visible" && !g.dirty && !g.saving && Date.now() - g.loadedAt > 20_000) {
+        void loadLeague();
+        onRefreshAll?.();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [loadLeague, onRefreshAll]);
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setClock(Date.now()), 30_000);
+    return () => window.clearInterval(t);
+  }, []);
+  const checkedAgo = loadedAt == null ? "" : Math.max(0, clock - loadedAt) < 60_000 ? "just now" : `${Math.round((clock - loadedAt) / 60_000)} min ago`;
   // Tell the league list what this lineup looks like right now (live), so "Needs a fix" stays honest.
   useEffect(() => {
     if (live === "live" && env && pmap) onIssues?.(league.id, issues);
@@ -763,7 +791,7 @@ function LineupBody({
             <div className="sl-sub">
               Week {week}
               {position ? ` · ${position}` : ""}
-              {live === "live" ? " · live from Sleeper" : live === "stored" ? " · from last sync (couldn't read Sleeper)" : " · loading…"}
+              {live === "live" ? ` · live from Sleeper${checkedAgo ? ` · checked ${checkedAgo}` : ""}` : live === "stored" ? " · from last sync (couldn't read Sleeper)" : " · loading…"}
             </div>
           </div>
           {onNextFix && (
@@ -817,7 +845,17 @@ function LineupBody({
         <button className="btn sm" onClick={() => fill("proj")} disabled={!env || !pmap}>Best projected</button>
         <button className="btn ghost sm" onClick={() => fill("rank")} disabled={!env || !pmap || !ranks}>My rankings</button>
         <button className={`btn sm ${adding ? "" : "ghost"}`} onClick={() => setAdding((v) => !v)}>{adding ? "Close add player" : "+ Add player"}</button>
-        <button className="btn ghost sm" onClick={() => void loadLeague()}>Reload</button>
+        <button
+          className="btn ghost sm"
+          onClick={() => {
+            if (dirty && !window.confirm("You have unsaved changes in this lineup. Refresh from Sleeper and discard them?")) return;
+            void loadLeague();
+            onRefreshAll?.();
+          }}
+          title="Re-read your lineups from Sleeper (e.g. after changing something in the Sleeper app). No sync, no database use."
+        >
+          ↻ Refresh from Sleeper
+        </button>
         <a className="btn ghost sm" href={sleeperUrl} target="_blank" rel="noreferrer">Open in Sleeper ↗</a>
         <span style={{ flex: 1 }} />
         {issues > 0 && <span className="sl-issue">{issues} starter{issues === 1 ? "" : "s"} out / bye / empty</span>}
