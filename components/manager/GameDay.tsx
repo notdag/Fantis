@@ -60,7 +60,7 @@ function useTicks(key: string): [StepId[], (id: StepId) => void] {
 }
 
 export default function GameDay({ leagues, week, season }: { leagues: GameDayInput[]; week: number; season: string }) {
-  const { pmap, refresh, refreshing, updatedAt } = usePlayerMap();
+  const { pmap, refresh, refreshing, updatedAt, newsAt } = usePlayerMap();
   const [kick, setKick] = useState<Record<string, string> | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [ticks, toggle] = useTicks(keyFor(season, week));
@@ -155,7 +155,10 @@ export default function GameDay({ leagues, week, season }: { leagues: GameDayInp
           <button type="button" className="gdy-btn ghost" disabled={checking} onClick={liveState.reload}>
             Re-check
           </button>
-          <span>Injury data {injAge == null ? "loading…" : injAge < 1 ? "just updated" : `${injAge} min old`}</span>
+          <span title="Sleeper's newest injury/news change in this data. Sleeper can take up to ~15 min to publish new statuses.">
+            Injury data {injAge == null ? "loading…" : injAge < 1 ? "just updated" : `${injAge} min old`}
+            {newsAt ? ` · Sleeper's latest update ${new Date(newsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}
+          </span>
           <button type="button" className="gdy-btn ghost" disabled={refreshing} onClick={() => void refresh()}>
             {refreshing ? "Refreshing…" : "Refresh injuries"}
           </button>

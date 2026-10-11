@@ -60,7 +60,7 @@ export default function LineupDesk({
   initialWalk?: "alerts" | "all" | null;
   initialPlayer?: string | null; // ?player=<id>: show only the leagues where you have this player
 }) {
-  const { pmap, refresh, refreshing, updatedAt } = usePlayerMap();
+  const { pmap, refresh, refreshing, updatedAt, newsAt } = usePlayerMap();
   const [q, setQ] = useState("");
   const [onlyIssues, setOnlyIssues] = useState(false);
   // Player filter: only the leagues where this player is on your roster (starting, bench or IR).
@@ -284,6 +284,7 @@ export default function LineupDesk({
           </b>
           <span className="gd-age">
             Injury data {injAge == null ? "loading…" : injAge < 1 ? "just updated" : `${injAge} min old`}
+            {newsAt ? ` · Sleeper's latest update ${new Date(newsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}
             {isGameDay(now) ? " · auto-refreshes every 10 min today" : ""}
           </span>
           <button className="btn ghost sm" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh injuries"}</button>

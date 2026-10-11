@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { getPlayers, playersUpdatedAt, refreshPlayers } from "./sleeper";
 import type { PlayerMap } from "./types";
 
@@ -54,5 +54,18 @@ export function usePlayerMap() {
     }
   }, []);
 
-  return { pmap, loading: status === "loading", error: status === "error", retry, refresh, refreshing, updatedAt };
+  // The newest news/injury change in this copy (Sleeper's news_updated) — how fresh Sleeper's own data really is.
+  // Sleeper's CDN may hand out a copy up to ~15 min old, and the response headers don't tell a browser that, so "fetched
+  // N min ago" alone can mislead on game morning.
+  const newsAt = useMemo(() => {
+    if (!pmap) return null;
+    let max = 0;
+    for (const id in pmap) {
+      const t = pmap[id].newsUpdated;
+      if (typeof t === "number" && t > max) max = t;
+    }
+    return max || null;
+  }, [pmap]);
+
+  return { pmap, loading: status === "loading", error: status === "error", retry, refresh, refreshing, updatedAt, newsAt };
 }
