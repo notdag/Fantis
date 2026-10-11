@@ -38,6 +38,7 @@ import {
   type PastedMatch,
   type TableMatch,
   type RankSnapshot,
+  moveTierLine,
 } from "@/lib/rankingsHelpers";
 import type { Player, ProjectionMap, SeasonProjectionTotal } from "@/lib/types";
 
@@ -147,6 +148,29 @@ export default function TierBoard({
   const [savedBoard, setSavedBoard] = useState<Board>(board);
   const [history, setHistory] = useState<Board[]>([]);
   const dragRef = useRef<{ tier: number; idx: number } | null>(null);
+  // Dragging a tier BAR (owner, 2026-10): moves the line between that tier and the one above it — only the players between
+  // the old and new line change tier, nobody's order changes (lib/rankingsHelpers.ts moveTierLine).
+  const bandDragRef = useRef<number | null>(null);
+  const [lineDragging, setLineDragging] = useState<number | null>(null);
+  const dropTierLine = (at: { tier: number; idx: number }) => {
+    const line = bandDragRef.current;
+    bandDragRef.current = null;
+    setLineDragging(null);
+    if (line == null) return;
+    const next = moveTierLine(board, line, at);
+    if (!next) {
+      setSortMsg(`The ${TIER_LABELS[line - 1]}/${TIER_LABELS[line]} line can only move within tiers ${TIER_LABELS[line - 1]} and ${TIER_LABELS[line]} — move the neighbouring tier's line first.`);
+      return;
+    }
+    const movedUp = next[line].length - board[line].length; // >0: players went down a tier
+    if (movedUp === 0) return;
+    commit(() => next);
+    setSortMsg(
+      movedUp > 0
+        ? `${movedUp} player${movedUp === 1 ? "" : "s"} moved from tier ${TIER_LABELS[line - 1]} to ${TIER_LABELS[line]}. Undo with Ctrl+Z; Save to keep it.`
+        : `${-movedUp} player${movedUp === -1 ? "" : "s"} moved from tier ${TIER_LABELS[line]} to ${TIER_LABELS[line - 1]}. Undo with Ctrl+Z; Save to keep it.`
+    );
+  };
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ text: string; error?: boolean } | null>(null);
 
@@ -704,6 +728,7 @@ export default function TierBoard({
   };
 
   const q = query.trim().toLowerCase();
+  const filtersOn = posFilter !== "ALL" || !!q || injuredOnly;
   const isShown = (p: Player) =>
     (posFilter === "ALL" || p.pos === posFilter) &&
     (!q || p.name.toLowerCase().includes(q) || p.team.toLowerCase().includes(q)) &&
@@ -1237,11 +1262,36 @@ export default function TierBoard({
           return (
             <div key={t}>
               <div
-                className={`tierband ${cards.length === 0 ? "empty" : "hasgrid"}`}
+                className={`tierband ${cards.length === 0 ? "empty" : "hasgrid"}${ti >= 1 && !filtersOn ? " linedrag" : ""}${lineDragging === ti ? " dragging" : ""}`}
                 style={{ background: color }}
+                draggable={ti >= 1 && !filtersOn}
+                title={
+                  ti < 1
+                    ? undefined
+                    : filtersOn
+                      ? "Clear the position / search / injured filters to drag tier lines (hidden players sit between these rows)"
+                      : `Drag this bar up or down to move the line between tier ${TIER_LABELS[ti - 1]} and tier ${TIER_LABELS[ti]}`
+                }
+                onDragStart={(e) => {
+                  if (ti < 1 || filtersOn) return;
+                  if ((e.target as HTMLElement).closest("button")) return e.preventDefault();
+                  bandDragRef.current = ti;
+                  dragRef.current = null;
+                  setLineDragging(ti);
+                  e.dataTransfer.effectAllowed = "move";
+                }}
+                onDragEnd={() => {
+                  bandDragRef.current = null;
+                  setLineDragging(null);
+                }}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault();
+                  if (bandDragRef.current != null) {
+                    // a line dropped on a tier bar = the line goes to the top of that tier
+                    dropTierLine({ tier: ti, idx: 0 });
+                    return;
+                  }
                   const from = dragRef.current;
                   if (!from) return;
                   commit((b) => {
@@ -1260,6 +1310,7 @@ export default function TierBoard({
                 ) : (
                   <>
                     <div className="bandlead">
+                      {ti >= 1 && !filtersOn && <span className="bandgrip" aria-hidden>⠿</span>}
                       <span className="bandletter">{TIER_LABELS[ti]}</span>
                       <span>TIER</span>
                       <span className="count">{cards.length}</span>
@@ -1294,14 +1345,19 @@ export default function TierBoard({
                     style={selected.has(p.name) ? { background: "var(--line-soft)" } : undefined}
                     onDragStart={() => {
                       dragRef.current = { tier: ti, idx: ai };
+                      bandDragRef.current = null;
                     }}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={(e) => {
                       e.preventDefault();
-                      const from = dragRef.current;
-                      if (!from) return;
                       const rect = e.currentTarget.getBoundingClientRect();
                       const before = e.clientY < rect.top + rect.height / 2;
+                      if (bandDragRef.current != null) {
+                        dropTierLine({ tier: ti, idx: ai + (before ? 0 : 1) });
+                        return;
+                      }
+                      const from = dragRef.current;
+                      if (!from) return;
                       commit((b) => movePlayer(b, from, { tier: ti, idx: ai + (before ? 0 : 1) }));
                       dragRef.current = null;
                     }}

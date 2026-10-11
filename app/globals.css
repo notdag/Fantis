@@ -749,3 +749,10 @@ button.link:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
 .nav .tab-cta{color:var(--amber);border:1px solid color-mix(in srgb,var(--amber) 55%,transparent);border-radius:9px;padding:7px 14px;font-weight:700}
 .nav .tab-cta:hover{background:color-mix(in srgb,var(--amber) 12%,transparent)}
 .nav .tabs{align-items:center}
+
+/* Tier board: a tier bar is a draggable line between two tiers (moveTierLine) */
+.tierband.linedrag { cursor: grab; }
+.tierband.linedrag:active { cursor: grabbing; }
+.tierband.dragging { opacity: .55; outline: 2px dashed var(--amber); outline-offset: -2px; }
+.tierband .bandgrip { font-size: 15px; line-height: 1; opacity: .7; margin-right: -2px; letter-spacing: -1px; }
+.tierband.linedrag:hover .bandgrip { opacity: 1; }

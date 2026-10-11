@@ -528,3 +528,27 @@ export function matchTableRows(
   }
   return out;
 }
+
+// Move the line between two adjacent tiers (tier `line - 1` above, tier `line` below) — the tier board's draggable tier bar.
+// `at` is where the line lands: just before board[at.tier][at.idx] (idx may equal the tier's length = after its last player).
+// Only the players between the old and new line change tier; nobody's order changes. A line can only move within the two
+// tiers it separates (returns null otherwise), and dropping it where it already is returns the board unchanged.
+export function moveTierLine<T>(board: T[][], line: number, at: { tier: number; idx: number }): T[][] | null {
+  if (line < 1 || line >= board.length) return null;
+  const above = board[line - 1];
+  const below = board[line];
+  const next = board.map((t) => [...t]);
+  if (at.tier === line - 1) {
+    const k = Math.max(0, Math.min(at.idx, above.length));
+    next[line - 1] = above.slice(0, k);
+    next[line] = [...above.slice(k), ...below];
+    return next;
+  }
+  if (at.tier === line) {
+    const k = Math.max(0, Math.min(at.idx, below.length));
+    next[line - 1] = [...above, ...below.slice(0, k)];
+    next[line] = below.slice(k);
+    return next;
+  }
+  return null;
+}
