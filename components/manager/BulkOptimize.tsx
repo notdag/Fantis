@@ -597,9 +597,14 @@ export default function BulkOptimize({
   const questionableStarting = doubtBoard.filter((d) => pmap?.[d.id]?.inj === "Questionable").reduce((s, d) => s + d.starting, 0);
   // The one-click flow opens the confirm by itself as soon as the lineups are ready.
   const aheadReady = !allWeeksLoading && !ranksPending;
-  // The one-click flow waits for your answers to any close / same-tier picks before it opens the confirm; the button still works anytime.
-  const waitingOnCalls = autoConfirm && !confirming && conflicts.length > 0;
-  const showConfirm = (confirming || (autoConfirm && conflicts.length === 0)) && !running && aheadReady && selectedRows.length > 0;
+  // The one-click flow opens the confirm as soon as the lineups are computed. Close / same-tier picks ("Your call") are
+  // optional: over 2,000+ league-weeks there are always some (12 shown at a time, more appear as you answer), so waiting on
+  // them made the button look dead (owner, 2026-10-11: "i click and nothing happens").
+  const showConfirm = (confirming || autoConfirm) && !running && aheadReady && selectedRows.length > 0;
+  const confirmRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (autoConfirm && showConfirm) confirmRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [autoConfirm, showConfirm]);
   const runAhead = () => {
     // Highest Sleeper projection each week, FLEX never holding a Thu–Sat game (hard rule), early-Sunday games leaning to
     // true slots and later Sunday / Monday leaning to FLEX (tie-breaks only). Your Priority / Avoid / Never-start lists
@@ -897,6 +902,21 @@ export default function BulkOptimize({
             {autoConfirm && !aheadReady ? "Preparing…" : `Set weeks ${currentWeek + 1}–${AHEAD_LAST}${onlyIds.length ? ` (${onlyIds.length} league${onlyIds.length === 1 ? "" : "s"})` : ""}`}
           </button>
         </div>
+        {/* What the button is doing right now, next to the button (the summary itself sits further down the page). */}
+        {!token ? (
+          <p className="hint" style={{ margin: "8px 0 0", color: "var(--amber)" }}>Connect Sleeper (write access, top of the page) to use this button.</p>
+        ) : autoConfirm && !aheadReady ? (
+          <p className="hint" style={{ margin: "8px 0 0" }}>Calculating weeks {currentWeek + 1}–{AHEAD_LAST} for every league… (a few seconds)</p>
+        ) : autoConfirm && selectedRows.length === 0 ? (
+          <p className="hint" style={{ margin: "8px 0 0", color: "var(--mint)" }}>Every lineup for weeks {currentWeek + 1}–{AHEAD_LAST} already matches — nothing to send.</p>
+        ) : showConfirm && autoConfirm ? (
+          <p className="hint" style={{ margin: "8px 0 0", color: "var(--mint)" }}>
+            {selectedRows.length} lineups ready.{" "}
+            <button type="button" className="link" onClick={() => confirmRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+              Review and send ↓
+            </button>
+          </p>
+        ) : null}
         <div style={{ marginTop: 10, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <span className="portmeta">Rank players by (default: your current admin rankings):</span>
           {([["projections", "Highest projection"], ["tiers", "My tiers, then projection"], ["rankings", "My exact rankings"]] as const).map(([m, label]) => (
@@ -1108,12 +1128,6 @@ export default function BulkOptimize({
                   {lockedOut.length > 25 && <span className="portmeta">…and {lockedOut.length - 25} more</span>}
                 </div>
               )}
-              {waitingOnCalls && aheadReady && (
-                <p className="hint" style={{ color: "var(--amber)" }}>
-                  ⏸ {conflicts.length} pick{conflicts.length === 1 ? " is" : "s are"} too close to call on your board — answer {conflicts.length === 1 ? "it" : "them"} in &ldquo;Your call&rdquo; below
-                  and the summary to send opens right after. (Or press &ldquo;Set {selectedRows.length} lineups&rdquo; to send as is.)
-                </p>
-              )}
               {doubtBoard.length > 0 && (
                 <div className="card" style={{ maxWidth: "none", margin: "0 0 12px", padding: "12px 14px" }}>
                   <b>Injury board — week {currentWeek}</b>
@@ -1223,6 +1237,13 @@ export default function BulkOptimize({
               </div>
               {!token && <p className="hint" style={{ color: "var(--red)" }}>Connect write access above first.</p>}
 
+              <div ref={confirmRef} style={{ scrollMarginTop: 80 }} />
+              {showConfirm && selectedWeek === "ahead" && conflicts.length > 0 && (
+                <p className="hint" style={{ margin: "0 0 8px" }}>
+                  Optional: {conflicts.length}{conflicts.length >= 12 ? "+" : ""} close pick{conflicts.length === 1 ? "" : "s"} on your board are listed under &ldquo;Your call&rdquo;
+                  above. Answering one updates those lineups here before you send; or just send as is.
+                </p>
+              )}
               {showConfirm && (
                 <BulkConfirm
                   title={`Set ${selectedRows.length} lineups (${selectedRows.reduce((s, r) => s + view(r).gain, 0) >= 0 ? "+" : ""}${selectedRows.reduce((s, r) => s + view(r).gain, 0).toFixed(1)} projected points)`}
