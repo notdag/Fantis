@@ -52,6 +52,10 @@ export interface WalkInfo {
   onSkip: () => void;
   onSame: () => void; // nothing to change in this league
   onStop: () => void;
+  // Auto-fix: accept each league's suggestion by itself (same save + read-back check as pressing Enter).
+  auto?: boolean;
+  failed?: number;
+  onFail?: (msg: string) => void;
 }
 
 export interface LineupLeagueInfo {
@@ -293,6 +297,10 @@ function LineupBody({
   const [mu, setMu] = useState<MatchupInfo | null>(null);
   const [sel, setSel] = useState<Sel>(null);
   const [save, setSave] = useState<SaveState>({ k: "idle" });
+  const saveMsgRef = useRef<string | null>(null);
+  useEffect(() => {
+    saveMsgRef.current = save.k === "error" ? save.msg : null;
+  }, [save]);
   const [flash, setFlash] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
   const [allRostered, setAllRostered] = useState<Set<string> | null>(null);
@@ -888,7 +896,25 @@ function LineupBody({
     const saved = await flush();
     setWalkBusy(false);
     if (saved) walk.onAccept();
+    else if (walk.auto) walk.onFail?.(saveMsgRef.current ?? "Sleeper didn't take the change");
   };
+  // Auto-fix: once this league is read live and has a suggestion, accept it by itself — exactly once per league.
+  const autoFired = useRef<string | null>(null);
+  const autoReady = !!walk?.auto && ready && !!walkNext && walkChanges.length > 0 && !walkBusy;
+  const walkStep = walk?.step;
+  useEffect(() => {
+    if (!autoReady || walkStep == null) return;
+    const key = `${league.id}:${walkStep}`;
+    if (autoFired.current === key) return;
+    // Short pause so the suggested changes are on screen for a moment, then save (exactly once for this league).
+    const t = window.setTimeout(() => {
+      if (autoFired.current === key) return;
+      autoFired.current = key;
+      if (!token) walk?.onStop();
+      else void acceptWalk();
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, [autoReady, league.id, walkStep]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     walkRef.current = walk ? { accept: () => void acceptWalk(), skip: walk.onSkip, stop: walk.onStop } : null;
@@ -983,8 +1009,8 @@ function LineupBody({
       {walk && (
         <div className="sl-walk">
           <div className="sl-walk-top">
-            <b>Fix all leagues · {walk.step} of {walk.total}</b>
-            <span>{walk.changed} updated · {walk.skipped} skipped · {walk.same} already set</span>
+            <b>{walk.auto ? "Auto-fixing" : "Fix all leagues"} · {walk.step} of {walk.total}</b>
+            <span>{walk.changed} updated · {walk.skipped} skipped · {walk.same} already set{walk.failed ? ` · ${walk.failed} failed` : ""}</span>
             <span className="sl-walk-bar"><i style={{ width: `${Math.round(((walk.step - 1) / Math.max(1, walk.total)) * 100)}%` }} /></span>
           </div>
           {!ready ? (
@@ -1003,8 +1029,14 @@ function LineupBody({
                 ))}
               </ul>
               <div className="sl-walk-act">
-                <button className="btn sm" disabled={!token || walkBusy} onClick={() => void acceptWalk()}>{walkBusy ? "Saving…" : "Accept & next ⏎"}</button>
-                <button className="btn ghost sm" disabled={walkBusy} onClick={walk.onSkip}>Skip →</button>
+                {walk.auto ? (
+                  <span className="sl-walk-auto">{walkBusy ? "Saving to Sleeper…" : token ? "Saving…" : "Connect Sleeper to auto-fix"}</span>
+                ) : (
+                  <>
+                    <button className="btn sm" disabled={!token || walkBusy} onClick={() => void acceptWalk()}>{walkBusy ? "Saving…" : "Accept & next ⏎"}</button>
+                    <button className="btn ghost sm" disabled={walkBusy} onClick={walk.onSkip}>Skip →</button>
+                  </>
+                )}
                 <button className="btn ghost sm" disabled={walkBusy} onClick={walk.onStop}>Stop (Esc)</button>
                 <span className={`sl-walk-gain ${walkGain >= 0 ? "up" : "down"}`}>{walkGain >= 0 ? "+" : "−"}{Math.abs(walkGain).toFixed(1)} projected</span>
                 {!token && <span className="sl-add-hint" style={{ flexBasis: "auto" }}>Connect Sleeper below to accept.</span>}

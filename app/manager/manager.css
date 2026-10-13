@@ -1731,3 +1731,9 @@ body:has(.cmdpal) .cclauncher { display: none !important; }
 .irs-bchip b{color:var(--red);font-weight:800}
 .irs-bchip:hover:not(:disabled){border-color:var(--amber)}
 .irs-bmore{border:0;background:none;color:var(--amber);font-size:11.5px;font-weight:700;cursor:pointer;padding:3px 4px}
+/* Set lineups: Auto-fix */
+.gd-auto{background:var(--amber);color:#1a1300;border-color:var(--amber);font-weight:800}
+.gd-autoconfirm{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;color:var(--bone);font-weight:700}
+.sl-walk-auto{font-size:12.5px;font-weight:800;color:var(--amber)}
+.walk-failed{color:var(--red);font-weight:700}
+.walk-fails{width:100%;margin:6px 0 0;padding-left:18px;font-size:12px;color:var(--muted)}

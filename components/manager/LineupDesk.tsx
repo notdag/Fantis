@@ -47,8 +47,11 @@ interface Walk {
   changed: number;
   skipped: number;
   same: number;
+  failed: number;
+  failures: { id: string; msg: string }[];
   mode: "proj" | "rank" | "tiers";
   done: boolean;
+  auto: boolean; // Auto-fix: every league accepted by itself
 }
 
 export default function LineupDesk({
@@ -297,15 +300,20 @@ export default function LineupDesk({
   }, [activeId]);
 
   // ---- "Fix all" walkthrough ----
-  const startWalk = (ids: string[], mode: "proj" | "rank" | "tiers") => {
+  const startWalk = (ids: string[], mode: "proj" | "rank" | "tiers", auto = false) => {
     if (ids.length === 0) return;
-    setWalk({ ids, i: 0, changed: 0, skipped: 0, same: 0, mode, done: false });
+    setWalk({ ids, i: 0, changed: 0, skipped: 0, same: 0, failed: 0, failures: [], mode, done: false, auto });
     select(ids[0]);
   };
   const advance = useCallback(
-    (kind: "changed" | "skipped" | "same") => {
+    (kind: "changed" | "skipped" | "same" | "failed", msg?: string) => {
       if (!walk || walk.done) return;
-      const next = { ...walk, [kind]: walk[kind] + 1, i: walk.i + 1 };
+      const next = {
+        ...walk,
+        [kind]: walk[kind] + 1,
+        i: walk.i + 1,
+        failures: kind === "failed" ? [...walk.failures, { id: walk.ids[walk.i], msg: msg ?? "" }] : walk.failures,
+      };
       if (next.i >= walk.ids.length) {
         setWalk({ ...next, done: true });
         return;
@@ -319,10 +327,13 @@ export default function LineupDesk({
   const onAccept = useCallback(() => advance("changed"), [advance]);
   const onSkip = useCallback(() => advance("skipped"), [advance]);
   const onSame = useCallback(() => advance("same"), [advance]);
+  const onFail = useCallback((msg: string) => advance("failed", msg), [advance]);
   const walkInfo: WalkInfo | undefined =
     walk && !walk.done && walk.ids[walk.i] === activeId
-      ? { mode: walk.mode, step: walk.i + 1, total: walk.ids.length, changed: walk.changed, skipped: walk.skipped, same: walk.same, onAccept, onSkip, onSame, onStop: stopWalk }
+      ? { mode: walk.mode, step: walk.i + 1, total: walk.ids.length, changed: walk.changed, skipped: walk.skipped, same: walk.same, onAccept, onSkip, onSame, onStop: stopWalk, auto: walk.auto, failed: walk.failed, onFail }
       : undefined;
+  // Auto-fix needs one deliberate click to arm it (it saves every listed league without stopping).
+  const [autoArmed, setAutoArmed] = useState(false);
 
   // Start a walkthrough requested by the link once the data it needs is in (alerts need injuries + kickoffs).
   const autoWalked = useRef(false);
@@ -440,9 +451,35 @@ export default function LineupDesk({
           </span>
           <button className="btn ghost sm" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh injuries"}</button>
           {alertPlayers.length > 0 && (
-            <button className="btn sm" onClick={() => startWalk(leagues.filter((l) => alert.leagueIds.has(l.id)).map((l) => l.id), "proj")}>
-              Fix these {alert.leagueIds.size} ›
-            </button>
+            <>
+              <button className="btn ghost sm" onClick={() => startWalk(leagues.filter((l) => alert.leagueIds.has(l.id)).map((l) => l.id), "proj")} disabled={!!walk && !walk.done}>
+                Fix these {alert.leagueIds.size} one by one ›
+              </button>
+              {autoArmed ? (
+                <span className="gd-autoconfirm">
+                  Save the best-projected lineup in all {alert.leagueIds.size} league{alert.leagueIds.size === 1 ? "" : "s"} now?
+                  <button
+                    className="btn sm"
+                    onClick={() => {
+                      setAutoArmed(false);
+                      startWalk(leagues.filter((l) => alert.leagueIds.has(l.id)).map((l) => l.id), "proj", true);
+                    }}
+                  >
+                    Yes, auto-fix
+                  </button>
+                  <button className="btn ghost sm" onClick={() => setAutoArmed(false)}>Cancel</button>
+                </span>
+              ) : (
+                <button
+                  className="btn sm gd-auto"
+                  onClick={() => setAutoArmed(true)}
+                  disabled={!!walk && !walk.done}
+                  title="Saves the best-projected lineup in every league listed here, one after another, without stopping for each (each save is still checked against Sleeper first and confirmed after)"
+                >
+                  ⚡ Auto-fix {alert.leagueIds.size}
+                </button>
+              )}
+            </>
           )}
         </div>
         {alertPlayers.length > 0 && (
@@ -462,8 +499,19 @@ export default function LineupDesk({
 
       {walk?.done && (
         <div className="walk-done">
-          <b>Walkthrough finished</b> · {walk.changed} lineup{walk.changed === 1 ? "" : "s"} updated · {walk.skipped} skipped · {walk.same} already set
+          <b>{walk.auto ? "Auto-fix finished" : "Walkthrough finished"}</b> · {walk.changed} lineup{walk.changed === 1 ? "" : "s"} updated · {walk.skipped} skipped · {walk.same} already set
+          {walk.failed ? <span className="walk-failed"> · {walk.failed} failed</span> : null}
+          {walk.i < walk.ids.length ? <span> · stopped after {walk.i} of {walk.ids.length}{walk.auto ? " (Stop was pressed, or Sleeper isn’t connected — connect on the lineup screen and press Auto-fix again; leagues already done are skipped)" : ""}</span> : null}
           <button className="btn ghost sm" onClick={() => setWalk(null)}>Dismiss</button>
+          {walk.failures.length > 0 && (
+            <ul className="walk-fails">
+              {walk.failures.map((x) => (
+                <li key={x.id}>
+                  <button type="button" className="link" onClick={() => select(x.id)}>{leagues.find((l) => l.id === x.id)?.name ?? x.id}</button> — {x.msg}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
