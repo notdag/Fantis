@@ -2,6 +2,7 @@
 
 import { ScopeBanner, useSelectionScope } from "./SelectionScope";
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { buildStartingSlots, eligiblePositions } from "@/lib/rosterSlots";
 import { usePlayerMap } from "@/lib/usePlayerMap";
 import { currentProjectionWeek, getState } from "@/lib/sleeper";
@@ -313,10 +314,13 @@ export default function LineupManager({
   const [token, setToken] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   type Tab = "lineups" | "optimize" | "players" | "ir" | "add" | "drop";
-  const [tab, setTab] = useState<Tab>("lineups");
+  // ?tab=ir etc. opens straight on that tool (Set lineups' "Move these to IR" link).
+  const tabParam = useSearchParams().get("tab");
+  const initialTab: Tab = (["optimize", "players", "ir", "add", "drop"] as const).find((t) => t === tabParam) ?? "lineups";
+  const [tab, setTab] = useState<Tab>(initialTab);
   // Tabs are mounted the first time they're opened and then kept alive
   // (just hidden), so going back to one is instant instead of rebuilding it.
-  const [visited, setVisited] = useState<Set<Tab>>(new Set<Tab>(["lineups"]));
+  const [visited, setVisited] = useState<Set<Tab>>(() => new Set<Tab>([initialTab]));
   const go = (t: Tab) => {
     setTab(t);
     setVisited((prev) => (prev.has(t) ? prev : new Set(prev).add(t)));
@@ -351,7 +355,7 @@ export default function LineupManager({
   return (
     <>
       <section className="sec">
-        {scope.on && <ScopeBanner shown={allLeagues.length} total={everyLeague.length} />}
+        {scope.on && <ScopeBanner shown={allLeagues.length} total={everyLeague.length} kind={scope.kind} />}
         <SectionHead
           title="Lineups"
           right="set starters, IR and adds across every league, in one place"

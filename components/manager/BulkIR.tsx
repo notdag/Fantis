@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
-import { buildIrPlan, type IrRow, type PlanLeague } from "@/lib/bulkPlan";
+import { buildIrPlan, irAllowed, type IrRow, type PlanLeague } from "@/lib/bulkPlan";
 import { errorMessage, bulkResultTone, type BulkTask, type TaskStatus } from "@/lib/bulkRun";
 import { preflightRosters, fetchLiveLeague } from "@/lib/liveRosters";
 import { runBulkOps, opsSummaryExtra } from "@/lib/bulkOps";
-import { activateFromIR, addDropFreeAgent, moveToIR, setStarters } from "@/lib/sleeperWrite";
+import { addDropFreeAgent, moveToIR, setStarters, swapIR } from "@/lib/sleeperWrite";
 import { posChipStyle } from "@/lib/players";
 import type { PlayerMap } from "@/lib/types";
 import type { PlayerPrefs } from "@/lib/playerPrefs";
@@ -128,9 +128,20 @@ export default function BulkIR({
   const abortRef = useRef({ aborted: false });
   const refresh = useRefreshLeagues();
 
-  // A full-IR row's choice: "bench:<id>" = move that IR player to your bench (swap, no drop), "<id>" = release him.
+  // A full-IR row's choice: "bench:<id>" = swap that IR player to your bench (no drop), "<id>" = release him.
+  // The swap is ONE reserve-list write (swapIR), so it works even when the active roster is full. It's the default when
+  // the active roster has room, or when the player in the IR spot no longer qualifies for IR (healthy / Questionable) —
+  // he belongs on the bench anyway and nobody is dropped. Otherwise (e.g. your IR Release list) the release stays the default.
+  const settingsOf = useCallback((leagueId: string) => planLeagues.find((l) => l.leagueId === leagueId)?.settings, [planLeagues]);
+  const backToBench = (r: IrRow, id: string) => !irAllowed(settingsOf(r.leagueId), pmap?.[id]?.inj);
   const choiceFor = (r: IrRow): string | null =>
-    r.key in dropOverride ? dropOverride[r.key] : r.dropId ? (benchRoom.has(r.leagueId) ? `bench:${r.dropId}` : r.dropId) : null;
+    r.key in dropOverride
+      ? dropOverride[r.key]
+      : r.dropId
+        ? benchRoom.has(r.leagueId) || backToBench(r, r.dropId)
+          ? `bench:${r.dropId}`
+          : r.dropId
+        : null;
   const dropFor = (r: IrRow) => {
     const c = choiceFor(r);
     return c ? c.replace(/^bench:/, "") : null;
@@ -141,6 +152,7 @@ export default function BulkIR({
   const selectedRows = rows.filter((r) => !deselected.has(r.key) && runnable(r));
   const leaguesAffected = new Set(rows.map((r) => r.leagueId)).size;
   const dropCount = selectedRows.filter((r) => r.needsDrop && !isBenchSwap(r)).length;
+  const swapCount = selectedRows.filter((r) => r.needsDrop && isBenchSwap(r)).length;
 
   // Find a specific league or player in a long batch instead of scrolling
   // to it. Filters the VIEW only — Select all/none below act on whatever's
@@ -173,6 +185,8 @@ export default function BulkIR({
   const irStatusQuick = irQuick.filter((r) => r.injury === "IR"); // just Sleeper's literal "IR" status
   const irBlocked = openRows.filter((r) => r.needsDrop); // IR full in that league
   const blockedLeagues = new Set(irBlocked.map((r) => r.leagueId)).size;
+  // No-drop set: fits an open spot, or a full-IR row whose choice is a swap back to the bench.
+  const noDropQuick = openRows.filter((r) => !r.noRoom && (!r.needsDrop || isBenchSwap(r)));
   const moveOnly = (keepRows: IrRow[]) => {
     const keep = new Set(keepRows.map((r) => r.key));
     setDeselected(new Set(rows.filter((r) => !keep.has(r.key)).map((r) => r.key)));
@@ -211,16 +225,35 @@ export default function BulkIR({
     );
     setSummary("");
 
+    // IR moves rewrite the league's whole IR list (read, then write), so two moves in the SAME league must never overlap —
+    // the second would overwrite the first. Moves in one league run one after another; different leagues still run in parallel.
+    const chains = new Map<string, Promise<unknown>>();
+    const inLeague = <T,>(leagueId: string, fn: () => Promise<T>): Promise<T> => {
+      const p = (chains.get(leagueId) ?? Promise.resolve()).catch(() => undefined).then(fn);
+      chains.set(leagueId, p);
+      return p;
+    };
     const tasks: BulkTask[] = selectedRows.map((r) => ({
       key: r.key,
-      run: async () => {
+      run: () => inLeague(r.leagueId, async () => {
         const blocked = pre[r.leagueId]?.blocked;
         if (blocked) throw new Error(blocked);
         const out = r.needsDrop ? dropFor(r) : null;
         const toBench = !!out && isBenchSwap(r);
         const drop = toBench ? null : out;
         if (toBench && out) {
-          await activateFromIR(token, { leagueId: r.leagueId, rosterId: r.rosterId, playerId: out });
+          // One write: he goes to IR, the IR player comes back to the bench. A starter leaves the lineup first (Sleeper rule).
+          const lg = planLeagues.find((l) => l.leagueId === r.leagueId);
+          if (r.inStarters && lg) {
+            await setStarters(token, {
+              leagueId: r.leagueId,
+              rosterId: r.rosterId,
+              starters: lg.starters.map((id) => (id === r.playerId ? "0" : id)),
+              week: currentWeek,
+            });
+          }
+          await swapIR(token, { leagueId: r.leagueId, rosterId: r.rosterId, toIrId: r.playerId, activateId: out });
+          return `swapped: ${nameOf(pmap, out)} back to bench${r.inStarters ? " (his lineup slot is now empty)" : ""}`;
         } else if (drop) {
           await addDropFreeAgent(token, { leagueId: r.leagueId, rosterId: r.rosterId, dropPlayerId: drop });
         }
@@ -247,7 +280,7 @@ export default function BulkIR({
           }
           throw new Error(`${drop ? `Dropped ${nameOf(pmap, drop)}, but ` : ""}IR move failed: ${errorMessage(e)}`);
         }
-      },
+      }),
     }));
 
     const doneKeys: string[] = [];
@@ -376,8 +409,16 @@ export default function BulkIR({
                 <button className="btn ghost" disabled={!token || irStatusQuick.length === 0 || confirming} onClick={() => moveOnly(irStatusQuick)}>
                   IR-status only ({irStatusQuick.length})
                 </button>
-                <button className="btn" disabled={!token || irQuick.length === 0 || confirming} onClick={() => moveOnly(irQuick)}>
-                  Move all eligible to IR ({irQuick.length})
+                <button className="btn ghost" disabled={!token || irQuick.length === 0 || confirming} onClick={() => moveOnly(irQuick)}>
+                  Open IR spots only ({irQuick.length})
+                </button>
+                <button
+                  className="btn"
+                  disabled={!token || noDropQuick.length === 0 || confirming}
+                  onClick={() => moveOnly(noDropQuick)}
+                  title="Every move that drops nobody: open IR spots, plus swaps where the player in the IR spot goes back to your bench"
+                >
+                  Everything with no drop ({noDropQuick.length})
                 </button>
               </>
             )}
@@ -398,7 +439,7 @@ export default function BulkIR({
           {confirming && (
             <BulkConfirm
               title={`Move ${selectedRows.length} players to IR across ${new Set(selectedRows.map((r) => r.leagueId)).size} leagues${
-                dropCount ? ` — including ${dropCount} drop${dropCount === 1 ? "" : "s"}` : ""
+                swapCount ? ` — ${swapCount} swap${swapCount === 1 ? "" : "s"} back to the bench` : ""}${dropCount ? ` — including ${dropCount} drop${dropCount === 1 ? "" : "s"}` : ""
               }`}
               lines={selectedRows.map((r) => (
                 <span key={r.key}>
@@ -465,12 +506,11 @@ export default function BulkIR({
                           title="IR is full — choose who on IR makes room"
                         >
                           <option value="">— IR full: pick who makes room —</option>
-                          {benchRoom.has(r.leagueId) &&
-                            r.dropCandidates.map((id) => (
-                              <option key={`b${id}`} value={`bench:${id}`}>
-                                swap: {nameOf(pmap, id)} → bench{pmap?.[id]?.inj ? ` (${pmap[id].inj})` : " (healthy)"}
-                              </option>
-                            ))}
+                          {r.dropCandidates.map((id) => (
+                            <option key={`b${id}`} value={`bench:${id}`}>
+                              swap: {nameOf(pmap, id)} → bench{pmap?.[id]?.inj ? ` (${pmap[id].inj})` : " (healthy)"}
+                            </option>
+                          ))}
                           {r.dropCandidates.map((id) => (
                             <option key={id} value={id}>
                               release {nameOf(pmap, id)}{pmap?.[id]?.inj ? ` (${pmap[id].inj})` : " (healthy)"}

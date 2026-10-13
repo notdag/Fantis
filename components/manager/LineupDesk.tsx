@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 // "Set lineups" — every league on the left, the Sleeper-style lineup screen on the right. Click a league (or use
 // ‹ › / the ← → keys) to move through them without leaving the page; each league opens straight from Sleeper's
 // live roster. The ↗ next to a league opens it in Sleeper.
@@ -71,6 +72,9 @@ export default function LineupDesk({
   const [onlyInj, setOnlyInj] = useState(false);
   const [injMin, setInjMin] = useState(3);
   const [injWithIr, setInjWithIr] = useState(false);
+  // "or more" (default) or "or fewer" (owner: "leagues with only 3 or less OUT … make sure they are all in the IR").
+  // "Or fewer" still needs at least one, so leagues with nobody hurt never show.
+  const [injFewer, setInjFewer] = useState(false);
   // Player filter: only the leagues where this player is on your roster (starting, bench or IR).
   const [player, setPlayer] = useState<string | null>(initialPlayer);
   const [pQ, setPQ] = useState("");
@@ -183,7 +187,14 @@ export default function LineupDesk({
     },
     [injured, injWithIr]
   );
-  const injMatches = useMemo(() => leagues.filter((l) => injCount(l.id) >= injMin).length, [leagues, injCount, injMin]);
+  const injOk = useCallback(
+    (id: string) => {
+      const c = injCount(id);
+      return injFewer ? c >= 1 && c <= injMin : c >= injMin;
+    },
+    [injCount, injFewer, injMin]
+  );
+  const injMatches = useMemo(() => leagues.filter((l) => injOk(l.id)).length, [leagues, injOk]);
   const anyInj = useMemo(() => leagues.filter((l) => injCount(l.id) >= 1).length, [leagues, injCount]);
   const threeInj = useMemo(() => leagues.filter((l) => injCount(l.id) >= 3).length, [leagues, injCount]);
   // Open IR spots per league (live), so "Move to IR" leagues stand out in the list.
@@ -201,10 +212,10 @@ export default function LineupDesk({
       (l) =>
         (!t || l.name.toLowerCase().includes(t)) &&
         (!onlyIssues || issues.has(l.id)) &&
-        (!onlyInj || injCount(l.id) >= injMin) &&
+        (!onlyInj || injOk(l.id)) &&
         (!player || roleIn.has(l.id))
     );
-  }, [leagues, q, onlyIssues, issues, onlyInj, injCount, injMin, player, roleIn]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, player, roleIn]);
 
   // Players you roster anywhere, for the "Filter by player" search (most leagues first).
   const exposure = useMemo(() => {
@@ -426,7 +437,7 @@ export default function LineupDesk({
             <button className={`chip-filter ${onlyIssues ? "on" : ""}`} onClick={() => { setOnlyIssues(true); setOnlyInj(false); }}>Needs a fix ({issues.size})</button>
             <button
               className={`chip-filter ${onlyInj && injMin === 1 ? "on" : ""}`}
-              onClick={() => { setOnlyInj(true); setInjMin(1); setOnlyIssues(false); }}
+              onClick={() => { setOnlyInj(true); setInjMin(1); setInjFewer(false); setOnlyIssues(false); }}
               title="Every league where at least one of your players is listed Out, IR, PUP, Suspended, NA, DNR or COVID (not Doubtful or Questionable)"
             >
               Any Out/IR ({liveState.loading ? "…" : anyInj})
@@ -436,7 +447,7 @@ export default function LineupDesk({
               onClick={() => { setOnlyInj(true); setInjMin((v) => (v === 1 ? 3 : v)); setOnlyIssues(false); }}
               title="Leagues where at least this many of your players are listed Out, IR, PUP, Suspended, NA, DNR or COVID (not Doubtful or Questionable)"
             >
-              {onlyInj && injMin !== 1 ? injMin : 3}+ Out/IR ({liveState.loading ? "…" : onlyInj && injMin !== 1 ? injMatches : threeInj})
+              {onlyInj && injMin !== 1 ? (injFewer ? `1–${injMin}` : `${injMin}+`) : "3+"} Out/IR ({liveState.loading ? "…" : onlyInj && injMin !== 1 ? injMatches : threeInj})
             </button>
           </div>
           {onlyInj && (
@@ -445,10 +456,23 @@ export default function LineupDesk({
               <button type="button" className="ldk-step" onClick={() => setInjMin((v) => Math.max(1, v - 1))} disabled={injMin <= 1} aria-label="Fewer">−</button>
               <b>{injMin}</b>
               <button type="button" className="ldk-step" onClick={() => setInjMin((v) => Math.min(10, v + 1))} disabled={injMin >= 10} aria-label="More">+</button>
+              <span className="ldk-mode">
+                <button type="button" className={!injFewer ? "on" : ""} onClick={() => setInjFewer(false)}>or more</button>
+                <button type="button" className={injFewer ? "on" : ""} onClick={() => setInjFewer(true)}>or fewer</button>
+              </span>
               <span>Out / IR / PUP / Sus / NA</span>
               <label className="ldk-irtoggle">
                 <input type="checkbox" checked={injWithIr} onChange={(e) => setInjWithIr(e.target.checked)} /> count players already in IR spots
               </label>
+              {shown.length > 0 && (
+                <Link
+                  className="ldk-massir"
+                  href={`/manager/lineups?tab=ir&scope=ids&ids=${shown.map((l) => l.id).join(",")}`}
+                  title="Opens Mass IR with only these leagues: every eligible Out/IR player goes to an open IR spot, with a box to keep players on your bench, and one confirm before anything is sent"
+                >
+                  Move them to IR in these {shown.length} league{shown.length === 1 ? "" : "s"} (Mass IR) ›
+                </Link>
+              )}
             </div>
           )}
           <div className="ldk-list" ref={listRef}>
