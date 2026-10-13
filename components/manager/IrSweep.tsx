@@ -58,11 +58,31 @@ export default function IrSweep({
     for (const r of plan) for (const id of [...r.move, ...r.left.filter((x) => x.why !== "game started").map((x) => x.id)]) m.set(id, (m.get(id) ?? 0) + 1);
     return m;
   }, [plan]);
+  const rostered = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of leagues) for (const id of l.players) if (!l.reserve.includes(id)) m.set(id, (m.get(id) ?? 0) + 1);
+    return m;
+  }, [leagues]);
   const kOptions = useMemo(() => {
     const t = kq.trim().toLowerCase();
     if (!pmap || t.length < 2) return [];
-    return [...candidates.entries()].filter(([id]) => !keep.has(id) && pmap[id]?.n.toLowerCase().includes(t)).slice(0, 8);
-  }, [kq, candidates, keep, pmap]);
+    return [...rostered.entries()]
+      .filter(([id]) => !keep.has(id) && pmap[id]?.n.toLowerCase().includes(t))
+      .sort((a, b) => Number(candidates.has(b[0])) - Number(candidates.has(a[0])) || b[1] - a[1])
+      .slice(0, 8);
+  }, [kq, rostered, candidates, keep, pmap]);
+  const [keptNote, setKeptNote] = useState<string | null>(null);
+  const addKeep = (id: string) => {
+    if (!candidates.has(id)) {
+      setKeptNote(`${pmap?.[id]?.n ?? id} isn't one of the players this would move (${pmap?.[id]?.inj ?? "healthy"}) — he stays where he is anyway.`);
+      setKq("");
+      return;
+    }
+    const n = candidates.get(id) ?? 0;
+    setKeep((s0) => new Set(s0).add(id));
+    setKeptNote(`✓ ${pmap?.[id]?.n ?? id} stays on your bench — not moved in ${n} league${n === 1 ? "" : "s"}. Add another if you like.`);
+    setKq("");
+  };
   const name = (id: string) => pmap?.[id]?.n ?? id;
 
   const start = async () => {
@@ -144,33 +164,60 @@ export default function IrSweep({
         </span>
       </div>
       <div className="irs-keep">
-        <input className="input" placeholder="Keep someone on the bench (thinks he'll play)…" value={kq} onChange={(e) => setKq(e.target.value)} disabled={running} />
+        <label className="irs-label" htmlFor="irs-keep-q">Keep on bench (you think they&rsquo;ll play) — add as many as you want</label>
+        <input
+          id="irs-keep-q"
+          className="input"
+          placeholder={keep.size ? "Add another player…" : "Type a name, e.g. Montgomery"}
+          value={kq}
+          onChange={(e) => {
+            setKq(e.target.value);
+            setKeptNote(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && kOptions[0]) {
+              e.preventDefault();
+              addKeep(kOptions[0][0]);
+            }
+          }}
+          disabled={running}
+          autoComplete="off"
+        />
+        {kq.trim().length === 1 && <p className="irs-note">Keep typing…</p>}
+        {kq.trim().length >= 2 && kOptions.length === 0 && <p className="irs-note">No player on your rosters in these leagues matches &ldquo;{kq.trim()}&rdquo;.</p>}
         {kOptions.length > 0 && (
-          <div className="pf-opts">
-            {kOptions.map(([id, n]) => (
+          <div className="irs-opts" role="listbox" aria-label="Players to keep on the bench">
+            {kOptions.map(([id]) => {
+              const n = candidates.get(id) ?? 0;
+              return (
+                <button key={id} type="button" role="option" aria-selected={false} onClick={() => addKeep(id)}>
+                  <PlayerAvatar playerId={id} pos={pmap[id]?.p} size={22} />
+                  <span>{pmap[id]?.n}</span>
+                  <small>
+                    {pmap[id]?.p} · {injOf(id) ?? "healthy"} · {n ? `would go to IR in ${n} league${n === 1 ? "" : "s"}` : "not being moved anyway"}
+                  </small>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {keptNote && <p className={`irs-kept${keptNote.startsWith("✓") ? "" : " info"}`}>{keptNote}</p>}
+        {keep.size > 0 && (
+          <div className="irs-chips">
+            <b>Kept on bench ({keep.size}):</b>
+            {[...keep].map((id) => (
               <button
                 key={id}
                 type="button"
+                className="irs-chip"
+                title="Remove — he'll be moved to IR again"
                 onClick={() => {
-                  setKeep((s) => new Set(s).add(id));
-                  setKq("");
+                  setKeep((s0) => { const n = new Set(s0); n.delete(id); return n; });
+                  setKeptNote(null);
                 }}
+                disabled={running}
               >
-                <PlayerAvatar playerId={id} pos={pmap[id]?.p} size={22} />
-                <span>{pmap[id]?.n}</span>
-                <small>
-                  {pmap[id]?.p} · {injOf(id)} · {n} league{n === 1 ? "" : "s"}
-                </small>
-              </button>
-            ))}
-          </div>
-        )}
-        {keep.size > 0 && (
-          <div className="irs-chips">
-            Kept on bench:
-            {[...keep].map((id) => (
-              <button key={id} type="button" className="irs-chip" onClick={() => setKeep((s) => { const n = new Set(s); n.delete(id); return n; })} disabled={running}>
-                {name(id)} ×
+                {name(id)} <span aria-hidden>×</span>
               </button>
             ))}
           </div>

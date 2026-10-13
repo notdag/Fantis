@@ -349,6 +349,71 @@ export default function LineupDesk({
 
   const alertPlayers = alert.players.map((p) => [p.id, p] as const);
 
+  // The filter chips + Move-everyone-to-IR panel: in the sidebar on wide screens, above the lineup on phones (the sidebar is hidden under 900px).
+  const filterTools = (
+    <>
+    <div className="ldk-chips">
+      <button className={`chip-filter ${!onlyIssues && !onlyInj && !onlyRoom ? "on" : ""}`} onClick={() => { setOnlyIssues(false); setOnlyInj(false); setOnlyRoom(false); }}>All ({leagues.length})</button>
+      <button className={`chip-filter ${onlyIssues ? "on" : ""}`} onClick={() => { setOnlyIssues(true); setOnlyInj(false); setOnlyRoom(false); }}>Needs a fix ({issues.size})</button>
+      <button
+        className={`chip-filter ${onlyInj && injMin === 1 ? "on" : ""}`}
+        onClick={() => { setOnlyInj(true); setInjMin(1); setInjFewer(false); setOnlyIssues(false); setOnlyRoom(false); }}
+        title="Every league where at least one of your players is listed Out, IR, PUP, Suspended, NA, DNR or COVID (not Doubtful or Questionable)"
+      >
+        Any Out/IR ({liveState.loading ? "…" : anyInj})
+      </button>
+      <button
+        className={`chip-filter ${onlyInj && injMin !== 1 ? "on" : ""}`}
+        onClick={() => { setOnlyInj(true); setInjMin((v) => (v === 1 ? 3 : v)); setOnlyIssues(false); setOnlyRoom(false); }}
+        title="Leagues where at least this many of your players are listed Out, IR, PUP, Suspended, NA, DNR or COVID (not Doubtful or Questionable)"
+      >
+        {onlyInj && injMin !== 1 ? (injFewer ? `1–${injMin}` : `${injMin}+`) : "3+"} Out/IR ({liveState.loading ? "…" : onlyInj && injMin !== 1 ? injMatches : threeInj})
+      </button>
+      <button
+        className={`chip-filter ${onlyRoom ? "on" : ""}`}
+        onClick={() => { setOnlyRoom(true); setOnlyInj(false); setOnlyIssues(false); }}
+        title="Leagues where IR still has an open spot (e.g. 2 of 3 used) and an Out / IR / PUP / Sus / NA player on your roster could go into it"
+      >
+        IR not full ({liveState.loading ? "…" : roomLeagues.size})
+      </button>
+    </div>
+    {onlyInj && (
+      <div className="ldk-inj">
+        <span>At least</span>
+        <button type="button" className="ldk-step" onClick={() => setInjMin((v) => Math.max(1, v - 1))} disabled={injMin <= 1} aria-label="Fewer">−</button>
+        <b>{injMin}</b>
+        <button type="button" className="ldk-step" onClick={() => setInjMin((v) => Math.min(10, v + 1))} disabled={injMin >= 10} aria-label="More">+</button>
+        <span className="ldk-mode">
+          <button type="button" className={!injFewer ? "on" : ""} onClick={() => setInjFewer(false)}>or more</button>
+          <button type="button" className={injFewer ? "on" : ""} onClick={() => setInjFewer(true)}>or fewer</button>
+        </span>
+        <span>Out / IR / PUP / Sus / NA</span>
+        <label className="ldk-irtoggle">
+          <input type="checkbox" checked={injWithIr} onChange={(e) => setInjWithIr(e.target.checked)} /> count players already in IR spots
+        </label>
+        {shown.length > 0 && (
+          <Link
+            className="ldk-massir"
+            href={`/manager/lineups?tab=ir&scope=ids&ids=${shown.map((l) => l.id).join(",")}`}
+            title="Opens Mass IR with only these leagues: every eligible Out/IR player goes to an open IR spot, with a box to keep players on your bench, and one confirm before anything is sent"
+          >
+            Move them to IR in these {shown.length} league{shown.length === 1 ? "" : "s"} (Mass IR) ›
+          </Link>
+        )}
+      </div>
+    )}
+    {(onlyInj || onlyRoom) && !liveState.loading && (
+      <IrSweep
+        leagues={liveLeagues.filter((l) => shown.some((x) => x.id === l.id))}
+        pmap={pmap}
+        week={week}
+        locked={sweepLocked}
+        onDone={liveState.reload}
+      />
+    )}
+    </>
+  );
+
   return (
     <section className="sec">
       <div className={`gd ${liveState.loading ? "busy" : alertPlayers.length ? "warn" : "ok"}`}>
@@ -453,65 +518,7 @@ export default function LineupDesk({
             </div>
           )}
           <input className="input" placeholder={`Search ${player ? shown.length : leagues.length} leagues…`} value={q} onChange={(e) => setQ(e.target.value)} />
-          <div className="ldk-chips">
-            <button className={`chip-filter ${!onlyIssues && !onlyInj && !onlyRoom ? "on" : ""}`} onClick={() => { setOnlyIssues(false); setOnlyInj(false); setOnlyRoom(false); }}>All ({leagues.length})</button>
-            <button className={`chip-filter ${onlyIssues ? "on" : ""}`} onClick={() => { setOnlyIssues(true); setOnlyInj(false); setOnlyRoom(false); }}>Needs a fix ({issues.size})</button>
-            <button
-              className={`chip-filter ${onlyInj && injMin === 1 ? "on" : ""}`}
-              onClick={() => { setOnlyInj(true); setInjMin(1); setInjFewer(false); setOnlyIssues(false); setOnlyRoom(false); }}
-              title="Every league where at least one of your players is listed Out, IR, PUP, Suspended, NA, DNR or COVID (not Doubtful or Questionable)"
-            >
-              Any Out/IR ({liveState.loading ? "…" : anyInj})
-            </button>
-            <button
-              className={`chip-filter ${onlyInj && injMin !== 1 ? "on" : ""}`}
-              onClick={() => { setOnlyInj(true); setInjMin((v) => (v === 1 ? 3 : v)); setOnlyIssues(false); setOnlyRoom(false); }}
-              title="Leagues where at least this many of your players are listed Out, IR, PUP, Suspended, NA, DNR or COVID (not Doubtful or Questionable)"
-            >
-              {onlyInj && injMin !== 1 ? (injFewer ? `1–${injMin}` : `${injMin}+`) : "3+"} Out/IR ({liveState.loading ? "…" : onlyInj && injMin !== 1 ? injMatches : threeInj})
-            </button>
-            <button
-              className={`chip-filter ${onlyRoom ? "on" : ""}`}
-              onClick={() => { setOnlyRoom(true); setOnlyInj(false); setOnlyIssues(false); }}
-              title="Leagues where IR still has an open spot (e.g. 2 of 3 used) and an Out / IR / PUP / Sus / NA player on your roster could go into it"
-            >
-              IR not full ({liveState.loading ? "…" : roomLeagues.size})
-            </button>
-          </div>
-          {onlyInj && (
-            <div className="ldk-inj">
-              <span>At least</span>
-              <button type="button" className="ldk-step" onClick={() => setInjMin((v) => Math.max(1, v - 1))} disabled={injMin <= 1} aria-label="Fewer">−</button>
-              <b>{injMin}</b>
-              <button type="button" className="ldk-step" onClick={() => setInjMin((v) => Math.min(10, v + 1))} disabled={injMin >= 10} aria-label="More">+</button>
-              <span className="ldk-mode">
-                <button type="button" className={!injFewer ? "on" : ""} onClick={() => setInjFewer(false)}>or more</button>
-                <button type="button" className={injFewer ? "on" : ""} onClick={() => setInjFewer(true)}>or fewer</button>
-              </span>
-              <span>Out / IR / PUP / Sus / NA</span>
-              <label className="ldk-irtoggle">
-                <input type="checkbox" checked={injWithIr} onChange={(e) => setInjWithIr(e.target.checked)} /> count players already in IR spots
-              </label>
-              {shown.length > 0 && (
-                <Link
-                  className="ldk-massir"
-                  href={`/manager/lineups?tab=ir&scope=ids&ids=${shown.map((l) => l.id).join(",")}`}
-                  title="Opens Mass IR with only these leagues: every eligible Out/IR player goes to an open IR spot, with a box to keep players on your bench, and one confirm before anything is sent"
-                >
-                  Move them to IR in these {shown.length} league{shown.length === 1 ? "" : "s"} (Mass IR) ›
-                </Link>
-              )}
-            </div>
-          )}
-          {(onlyInj || onlyRoom) && !liveState.loading && (
-            <IrSweep
-              leagues={liveLeagues.filter((l) => shown.some((x) => x.id === l.id))}
-              pmap={pmap}
-              week={week}
-              locked={sweepLocked}
-              onDone={liveState.reload}
-            />
-          )}
+          {filterTools}
           <div className="ldk-list" ref={listRef}>
             {shown.map((l) => (
               <div key={l.id} className={`ld-item ${l.id === activeId ? "on" : ""} ${walk && !walk.done && walk.ids.indexOf(l.id) >= 0 && walk.ids.indexOf(l.id) < walk.i ? "walked" : ""}`} onClick={() => select(l.id)}>
@@ -555,6 +562,7 @@ export default function LineupDesk({
               <button type="button" className="pf-x" onClick={() => choosePlayer(null)} aria-label="Show all leagues">×</button>
             </div>
           )}
+          <div className="ldk-mobtools">{filterTools}</div>
           <select className="input ldk-mobile" value={activeId ?? ""} onChange={(e) => select(e.target.value)}>
             {nav.map((l) => (
               <option key={l.id} value={l.id}>{issues.has(l.id) ? "● " : ""}{l.name}</option>
