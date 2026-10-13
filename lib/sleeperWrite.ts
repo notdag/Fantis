@@ -233,6 +233,20 @@ export async function moveManyToIR(
   return { reserve: result.reserve };
 }
 
+// Add and remove IR players in ONE write (Move everyone to IR: Out players in, players who no longer qualify — e.g. healthy
+// — back to the bench). Live list read first; roster size goes down by (added − removed).
+export async function updateReserve(
+  token: string,
+  params: { leagueId: string; rosterId: number; add: string[]; remove: string[] }
+): Promise<MoveToIRResult> {
+  assertClientSide();
+  const current = await liveReserve(params.leagueId, params.rosterId);
+  const next = current.filter((id) => !params.remove.includes(id));
+  for (const id of params.add) if (!next.includes(id)) next.push(id);
+  const result = await setReserve(token, params.leagueId, params.rosterId, next);
+  return { reserve: result.reserve };
+}
+
 // IR swap in ONE call: `toIrId` goes onto IR and `activateId` comes off it. Because the reserve list is set wholesale,
 // both counts stay the same, so this works even when the IR and the active roster are both full (where doing it as
 // two separate moves would deadlock). The live list is read first, like the single moves above.

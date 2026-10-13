@@ -383,9 +383,9 @@ export default function LineupDesk({
       <button
         className={`chip-filter ${onlyRoom ? "on" : ""}`}
         onClick={() => { setOnlyRoom(true); setOnlyInj(false); setOnlyIssues(false); }}
-        title="Leagues where IR still has an open spot (e.g. 2 of 3 used) and an Out / IR / PUP / Sus / NA player on your roster could go into it"
+        title="Leagues where an Out / IR / PUP / Sus / NA player on your roster can go to IR without dropping anyone: an open IR spot (e.g. 2 of 3 used), or a spot held by someone who no longer qualifies (healthy / Questionable / Doubtful) who goes back to your bench"
       >
-        IR not full ({liveState.loading ? "…" : roomLeagues.size})
+        Room on IR ({liveState.loading ? "…" : roomLeagues.size})
       </button>
     </div>
     {onlyInj && (

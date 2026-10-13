@@ -687,15 +687,33 @@ function LineupBody({
   // and the active roster are both full. Offered only where the plain "→ IR" / "Activate" isn't possible.
   const irEligibleActive = (id: string) => !locked(id) && irAllowed(league.settings, pmap?.[id]?.inj);
   const activeIds = roster.players.filter((id) => !roster.reserve.includes(id));
-  // IR players who could come back for this one: anyone who no longer qualifies for IR first, then higher projection.
+  // Players sitting in IR who don't qualify any more (healthy / Questionable / Doubtful, e.g. Keenan Allen healthy on IR).
+  const staleOnIr = roster.reserve.filter((x) => !irAllowed(league.settings, pmap?.[x]?.inj));
+  // IR players who could come back for this one: when IR is full, anyone (no-longer-eligible first, then higher
+  // projection); when there's an open spot, only the no-longer-eligible ones (owner, 2026-10-13: "it didn't let me swap
+  // Keenan for Monty … when it's perfectly able to on the app").
   const swapInFor = (id: string) =>
-    !token || irOpen > 0 || !irEligibleActive(id)
+    !token || !irEligibleActive(id)
       ? []
-      : [...roster.reserve].sort(
-          (a, b) =>
-            Number(irAllowed(league.settings, pmap?.[a]?.inj)) - Number(irAllowed(league.settings, pmap?.[b]?.inj)) ||
-            projOf(b) - projOf(a)
-        );
+      : irOpen > 0
+        ? staleOnIr
+        : [...roster.reserve].sort(
+            (a, b) =>
+              Number(irAllowed(league.settings, pmap?.[a]?.inj)) - Number(irAllowed(league.settings, pmap?.[b]?.inj)) ||
+              projOf(b) - projOf(a)
+          );
+  // The IR controls for an active player: Move to IR (open spot) and/or ⇄ IR swap (a spot held by someone who no longer qualifies).
+  const irControls = (id: string) => {
+    const mv = canIR(id);
+    const sw = swapInFor(id).length > 0;
+    if (!mv && !sw) return null;
+    return (
+      <>
+        {mv && irButton(id, "in")}
+        {sw && swapButton(id)}
+      </>
+    );
+  };
   // Active players who could go to IR so this IR player can come back: lowest projection (out / bye) first.
   const swapOutFor = (irId: string) =>
     !token || activeCount < rosterSize || !roster.reserve.includes(irId)
@@ -1135,7 +1153,7 @@ function LineupBody({
               {isEmpty(id) ? (
                 <span className="sl-empty">Empty — tap to fill</span>
               ) : (
-                <span className="sl-cells" key={id}>{playerCells(id, isTarget ? deltaFor({ slot: j }) : null, canIR(id) ? irButton(id, "in") : swapInFor(id).length ? swapButton(id) : null)}</span>
+                <span className="sl-cells" key={id}>{playerCells(id, isTarget ? deltaFor({ slot: j }) : null, irControls(id))}</span>
               )}
             </div>
             {!isEmpty(id) && swapPanel(id)}
@@ -1160,7 +1178,7 @@ function LineupBody({
             <Fragment key={id}>
             <div className={`sl-row ${isSel ? "is-sel" : ""} ${isTarget ? "is-target" : ""} ${lk ? "is-locked" : ""} ${flash.has(id) ? "is-flash" : ""} ${focusPlayer && id === focusPlayer ? "is-focus" : ""}`} onClick={() => clickBench(id)}>
               <SlotBadge code="BN" state={isSel ? "selected" : isTarget ? "target" : lk ? "locked" : "idle"} onClick={() => clickBench(id)} title={lk ? "Game started — locked" : "Tap to start this player"} />
-              <span className="sl-cells" key={id}>{playerCells(id, isTarget ? deltaFor({ bench: id }) : null, canIR(id) ? irButton(id, "in") : swapInFor(id).length ? swapButton(id) : null)}</span>
+              <span className="sl-cells" key={id}>{playerCells(id, isTarget ? deltaFor({ bench: id }) : null, irControls(id))}</span>
             </div>
             {swapPanel(id)}
             </Fragment>
@@ -1170,7 +1188,7 @@ function LineupBody({
 
       {roster.reserve.length > 0 && (
         <>
-          <div className="sl-head"><span>INJURED RESERVE<small>{irSlots(league.settings) ? `${roster.reserve.length} of ${irSlots(league.settings)} IR spots used` : ""}{irSlots(league.settings) ? (irOpen > 0 ? ` · ${irOpen} open — tap "Move to IR" on an Out player` : " · IR full — use ⇄ IR swap") : ""}{activeCount >= rosterSize ? (activeIds.some(irEligibleActive) ? " · roster full: to bring someone back, use ⇄ IR swap on him" : " · roster full: make room to activate") : ""}</small></span></div>
+          <div className="sl-head"><span>INJURED RESERVE<small>{irSlots(league.settings) ? `${roster.reserve.length} of ${irSlots(league.settings)} IR spots used` : ""}{irSlots(league.settings) ? (irOpen > 0 ? ` · ${irOpen} open — tap "Move to IR" on an Out player` : " · IR full — use ⇄ IR swap") : ""}{staleOnIr.length ? ` · ${staleOnIr.map((x) => nm(x)).join(", ")} no longer qualif${staleOnIr.length === 1 ? "ies" : "y"} for IR — tap ⇄ IR swap on an Out player to bring ${staleOnIr.length === 1 ? "him" : "them"} back` : ""}{activeCount >= rosterSize ? (activeIds.some(irEligibleActive) ? " · roster full: to bring someone back, use ⇄ IR swap on him" : " · roster full: make room to activate") : ""}</small></span></div>
           <div className="sl-list">
             {roster.reserve.map((id) => (
               <Fragment key={id}>

@@ -10,7 +10,7 @@ import { useMemo, useRef, useState } from "react";
 import { planIrSweep, type SweepLeague } from "@/lib/irSweep";
 import { irSlots } from "@/lib/bulkPlan";
 import { fetchLiveLeague } from "@/lib/liveRosters";
-import { moveManyToIR, setStarters } from "@/lib/sleeperWrite";
+import { setStarters, updateReserve } from "@/lib/sleeperWrite";
 import { decodeJwtUnverified, getStoredToken, isExpired } from "@/lib/sleeperToken";
 import { logActivity } from "@/lib/bulkOps";
 import { bulkResultTone } from "@/lib/bulkRun";
@@ -54,6 +54,7 @@ export default function IrSweep({
   );
   const toMove = plan.filter((r) => r.move.length > 0);
   const players = toMove.reduce((s, r) => s + r.move.length, 0);
+  const swapCount = toMove.reduce((s, r) => s + r.swaps.length, 0);
   // Players left out because IR is full — across ALL your leagues, since the "IR not full" filter hides exactly those
   // leagues (owner: "why is coker not showing up"). Grouped by player, most leagues first.
   const blocked = useMemo(() => {
@@ -124,30 +125,37 @@ export default function IrSweep({
         try {
           const live = await fetchLiveLeague(r.leagueId, r.rosterId);
           if (!live) throw new Error("Couldn't find your roster on Sleeper");
-          const open = Math.max(0, irSlots(lg.settings) - live.reserve.length);
-          const take = r.move.filter((id) => live.players.includes(id) && !live.reserve.includes(id)).slice(0, open);
-          if (take.length === 0) {
-            set({ kind: "skipped", msg: open === 0 ? "IR is full now" : "already done / no longer on your roster" });
+          // Re-plan this league from Sleeper's live roster (same rules, same keep list) — never from the page-load copy.
+          const [fresh] = planIrSweep([{ ...lg, players: live.players, reserve: live.reserve, starters: live.starters }], injOf, { keep, locked });
+          const take = fresh ? fresh.move.filter((id) => r.move.includes(id)) : [];
+          const backs = fresh ? fresh.swaps.filter((x) => take.includes(x.toIr)).map((x) => x.back) : [];
+          // Never more players onto IR than there are spots after the swaps.
+          const room = Math.max(0, irSlots(lg.settings) - live.reserve.length) + backs.length;
+          const add = take.slice(0, room);
+          if (add.length === 0) {
+            set({ kind: "skipped", msg: fresh && fresh.open === 0 && fresh.swaps.length === 0 ? "IR is full now" : "already done / no longer on your roster" });
             continue;
           }
-          const starting = take.filter((id) => live.starters.includes(id));
+          const starting = add.filter((id) => live.starters.includes(id));
           if (starting.length) {
             await setStarters(tok, { leagueId: r.leagueId, rosterId: r.rosterId, starters: live.starters.map((id) => (starting.includes(id) ? "0" : id)), week });
           }
-          await moveManyToIR(tok, { leagueId: r.leagueId, rosterId: r.rosterId, playerIds: take });
+          // One write: Out players onto IR, players who no longer qualify back to the bench.
+          await updateReserve(tok, { leagueId: r.leagueId, rosterId: r.rosterId, add, remove: backs });
           const after = await fetchLiveLeague(r.leagueId, r.rosterId).catch(() => null);
-          const ok = after ? take.every((id) => after.reserve.includes(id)) : null;
-          const names = take.map(name).join(", ");
-          const note = `${names} → IR${starting.length ? ` (${starting.map(name).join(", ")} left the lineup — fill that slot)` : ""}${ok === null ? " · couldn't re-read to confirm" : ""}`;
+          const ok = after ? add.every((id) => after.reserve.includes(id)) && backs.every((id) => !after.reserve.includes(id)) : null;
+          const take2 = add;
+          const names = take2.map(name).join(", ");
+          const note = `${names} → IR${backs.length ? `; ${backs.map(name).join(", ")} back to your bench` : ""}${starting.length ? ` (${starting.map(name).join(", ")} left the lineup — fill that slot)` : ""}${ok === null ? " · couldn't re-read to confirm" : ""}`;
           if (ok === false) {
             failed++;
             set({ kind: "failed", msg: `Sleeper doesn't show ${names} on IR — check this league` });
           } else {
             done++;
-            moved += take.length;
+            moved += take2.length;
             set({ kind: "done", note });
           }
-          void logActivity(take.map((id) => ({ kind: "execute", tool: "lineup", status: ok === false ? "unverified" : "ok", leagueId: r.leagueId, leagueName: r.leagueName, playerId: id, playerName: name(id), action: "Move to IR (Move everyone to IR)" })));
+          void logActivity(take2.map((id) => ({ kind: "execute", tool: "lineup", status: ok === false ? "unverified" : "ok", leagueId: r.leagueId, leagueName: r.leagueName, playerId: id, playerName: name(id), action: "Move to IR (Move everyone to IR)" })));
         } catch (e) {
           failed++;
           const msg = e instanceof Error ? e.message : String(e);
@@ -173,7 +181,8 @@ export default function IrSweep({
       <div className="irs-head">
         <b>Move everyone to IR</b>
         <span>
-          {players} player{players === 1 ? "" : "s"} in {toMove.length} league{toMove.length === 1 ? "" : "s"} · open IR spots only, nobody dropped
+          {players} player{players === 1 ? "" : "s"} in {toMove.length} league{toMove.length === 1 ? "" : "s"}
+          {swapCount ? ` · ${swapCount} swap${swapCount === 1 ? "" : "s"} with a healthy player sitting in IR` : ""} · nobody dropped
         </span>
       </div>
       <div className="irs-keep">
@@ -276,7 +285,7 @@ export default function IrSweep({
       )}
       {confirming && (
         <BulkConfirm
-          title={`Move ${players} player${players === 1 ? "" : "s"} to IR in ${toMove.length} league${toMove.length === 1 ? "" : "s"} — open spots only, nobody dropped`}
+          title={`Move ${players} player${players === 1 ? "" : "s"} to IR in ${toMove.length} league${toMove.length === 1 ? "" : "s"}${swapCount ? ` (${swapCount} swap${swapCount === 1 ? "" : "s"} with healthy players on IR)` : ""} — nobody dropped`}
           summary={
             <>
               Each league is re-read from Sleeper first; a starter is taken out of the lineup before he goes to IR (fill that slot afterwards).
@@ -285,7 +294,13 @@ export default function IrSweep({
           }
           lines={toMove.map((r) => (
             <span key={r.leagueId}>
-              {r.leagueName}: {r.move.map((id) => `${name(id)} (${injOf(id)})${r.starting.includes(id) ? " — starting" : ""}`).join(", ")}
+              {r.leagueName}:{" "}
+              {r.move
+                .map((id) => {
+                  const sw = r.swaps.find((x) => x.toIr === id);
+                  return `${name(id)} (${injOf(id)})${r.starting.includes(id) ? " — starting" : ""}${sw ? ` ⇄ ${name(sw.back)} (${injOf(sw.back) ?? "healthy"}) back to bench` : ""}`;
+                })
+                .join(", ")}
             </span>
           ))}
           confirmLabel={`Move ${players} to IR`}
