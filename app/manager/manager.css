@@ -1678,3 +1678,8 @@ body:has(.cmdpal) .cclauncher { display: none !important; }
 .ldk-step:disabled{opacity:.4;cursor:default}
 .ldk-irtoggle{display:flex;align-items:center;gap:5px;width:100%;cursor:pointer}
 .ld-inj{display:block;font-style:normal;color:var(--red);font-weight:700;margin-top:1px}
+/* Set lineups: clearer "Move to IR" + open-IR hint in the list */
+.sl-irbtn.to-ir{color:#ffd6dc;border-color:color-mix(in srgb,#ff8fa3 55%,var(--line));background:color-mix(in srgb,#c0394f 18%,#121823)}
+.sl-irbtn.to-ir:hover{background:color-mix(in srgb,#c0394f 32%,#121823);color:#fff}
+.ld-iropen{color:var(--mint)}
+.ld-irfull{color:var(--muted);font-weight:600}

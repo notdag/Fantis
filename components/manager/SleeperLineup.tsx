@@ -662,7 +662,7 @@ function LineupBody({
   const irButton = (id: string, dir: "in" | "out") => (
     <button
       type="button"
-      className={`sl-irbtn ${armed === id ? "armed" : ""}`}
+      className={`sl-irbtn ${dir === "in" ? "to-ir" : ""} ${armed === id ? "armed" : ""}`}
       disabled={irBusy != null}
       onClick={(e) => {
         e.stopPropagation();
@@ -670,7 +670,7 @@ function LineupBody({
       }}
       title={dir === "in" ? "Move to IR (frees a roster spot)" : "Activate to your bench"}
     >
-      {irBusy === id ? "…" : armed === id ? "Confirm" : dir === "in" ? "→ IR" : "Activate"}
+      {irBusy === id ? "…" : armed === id ? "Confirm" : dir === "in" ? "Move to IR" : "Activate"}
     </button>
   );
 
@@ -1138,7 +1138,7 @@ function LineupBody({
 
       {roster.reserve.length > 0 && (
         <>
-          <div className="sl-head"><span>INJURED RESERVE<small>{irSlots(league.settings) ? `${roster.reserve.length} of ${irSlots(league.settings)} IR spots used` : ""}{activeCount >= rosterSize ? (activeIds.some(irEligibleActive) ? " · roster full — use ⇄ IR swap to bring someone back" : " · roster full — make room to activate") : ""}</small></span></div>
+          <div className="sl-head"><span>INJURED RESERVE<small>{irSlots(league.settings) ? `${roster.reserve.length} of ${irSlots(league.settings)} IR spots used` : ""}{irSlots(league.settings) ? (irOpen > 0 ? ` · ${irOpen} open — tap "Move to IR" on an Out player` : " · IR full — use ⇄ IR swap") : ""}{activeCount >= rosterSize ? (activeIds.some(irEligibleActive) ? " · roster full: to bring someone back, use ⇄ IR swap on him" : " · roster full: make room to activate") : ""}</small></span></div>
           <div className="sl-list">
             {roster.reserve.map((id) => (
               <Fragment key={id}>

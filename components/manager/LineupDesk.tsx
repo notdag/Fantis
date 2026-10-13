@@ -10,6 +10,7 @@
 // Enter accepts (saved to Sleeper), → skips, leagues already set are passed by themselves.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePlayerMap } from "@/lib/usePlayerMap";
+import { irSlots } from "@/lib/bulkPlan";
 import { BYE_WEEKS_2026 } from "@/lib/byeWeeks";
 import { buildStartingSlots } from "@/lib/rosterSlots";
 import SleeperLineup, { SleeperGlyph, loadWeekEnv, sleeperTeamUrl, type LineupLeagueInfo, type WalkInfo } from "./SleeperLineup";
@@ -183,6 +184,16 @@ export default function LineupDesk({
     [injured, injWithIr]
   );
   const injMatches = useMemo(() => leagues.filter((l) => injCount(l.id) >= injMin).length, [leagues, injCount, injMin]);
+  const anyInj = useMemo(() => leagues.filter((l) => injCount(l.id) >= 1).length, [leagues, injCount]);
+  const threeInj = useMemo(() => leagues.filter((l) => injCount(l.id) >= 3).length, [leagues, injCount]);
+  // Open IR spots per league (live), so "Move to IR" leagues stand out in the list.
+  const irOpenOf = useCallback(
+    (l: DeskLeague) => {
+      const lv = liveLeagues.find((x) => x.id === l.id) ?? l;
+      return Math.max(0, irSlots(l.settings) - lv.reserve.length);
+    },
+    [liveLeagues]
+  );
 
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -414,11 +425,18 @@ export default function LineupDesk({
             <button className={`chip-filter ${!onlyIssues && !onlyInj ? "on" : ""}`} onClick={() => { setOnlyIssues(false); setOnlyInj(false); }}>All ({leagues.length})</button>
             <button className={`chip-filter ${onlyIssues ? "on" : ""}`} onClick={() => { setOnlyIssues(true); setOnlyInj(false); }}>Needs a fix ({issues.size})</button>
             <button
-              className={`chip-filter ${onlyInj ? "on" : ""}`}
-              onClick={() => { setOnlyInj(true); setOnlyIssues(false); }}
+              className={`chip-filter ${onlyInj && injMin === 1 ? "on" : ""}`}
+              onClick={() => { setOnlyInj(true); setInjMin(1); setOnlyIssues(false); }}
+              title="Every league where at least one of your players is listed Out, IR, PUP, Suspended, NA, DNR or COVID (not Doubtful or Questionable)"
+            >
+              Any Out/IR ({liveState.loading ? "…" : anyInj})
+            </button>
+            <button
+              className={`chip-filter ${onlyInj && injMin !== 1 ? "on" : ""}`}
+              onClick={() => { setOnlyInj(true); setInjMin((v) => (v === 1 ? 3 : v)); setOnlyIssues(false); }}
               title="Leagues where at least this many of your players are listed Out, IR, PUP, Suspended, NA, DNR or COVID (not Doubtful or Questionable)"
             >
-              {injMin}+ injured ({liveState.loading ? "…" : injMatches})
+              {onlyInj && injMin !== 1 ? injMin : 3}+ Out/IR ({liveState.loading ? "…" : onlyInj && injMin !== 1 ? injMatches : threeInj})
             </button>
           </div>
           {onlyInj && (
@@ -451,6 +469,7 @@ export default function LineupDesk({
                       >
                         {injured.get(l.id)!.active.length} injured on roster
                         {injured.get(l.id)!.onIr.length ? ` · ${injured.get(l.id)!.onIr.length} in IR spot${injured.get(l.id)!.onIr.length === 1 ? "" : "s"}` : ""}
+                        {irOpenOf(l) > 0 ? <span className="ld-iropen"> · {irOpenOf(l)} IR open</span> : <span className="ld-irfull"> · IR full</span>}
                       </em>
                     ) : null}
                     {player && roleIn.has(l.id) ? <em className={`pf-role ${roleIn.get(l.id)}`}>{roleIn.get(l.id) === "start" ? "starting" : roleIn.get(l.id) === "ir" ? "on IR" : "bench"}</em> : null}
