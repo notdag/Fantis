@@ -409,6 +409,13 @@ export default function LineupDesk({
         week={week}
         locked={sweepLocked}
         onDone={liveState.reload}
+        allLeagues={liveLeagues}
+        onPickPlayer={(id) => {
+          setOnlyRoom(false);
+          setOnlyInj(false);
+          setOnlyIssues(false);
+          choosePlayer(id);
+        }}
       />
     )}
     </>

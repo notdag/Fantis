@@ -26,12 +26,17 @@ export default function IrSweep({
   week,
   locked,
   onDone,
+  allLeagues,
+  onPickPlayer,
 }: {
   leagues: SweepLeague[];
   pmap: PlayerMap | null;
   week: number;
   locked: (id: string) => boolean;
   onDone: () => void;
+  // Every league (not just the ones the list shows) — to name players who can't go anywhere because IR is full there.
+  allLeagues?: SweepLeague[];
+  onPickPlayer?: (id: string) => void;
 }) {
   const [keep, setKeep] = useState<Set<string>>(new Set());
   const [kq, setKq] = useState("");
@@ -49,8 +54,16 @@ export default function IrSweep({
   );
   const toMove = plan.filter((r) => r.move.length > 0);
   const players = toMove.reduce((s, r) => s + r.move.length, 0);
-  const irFull = plan.reduce((s, r) => s + r.left.filter((x) => x.why === "IR full").length, 0);
-  const irFullLeagues = plan.filter((r) => r.left.some((x) => x.why === "IR full")).length;
+  // Players left out because IR is full — across ALL your leagues, since the "IR not full" filter hides exactly those
+  // leagues (owner: "why is coker not showing up"). Grouped by player, most leagues first.
+  const blocked = useMemo(() => {
+    if (!pmap) return [];
+    const full = planIrSweep(allLeagues ?? leagues, (id) => pmap[id]?.inj ?? null, { keep, locked });
+    const m = new Map<string, number>();
+    for (const r of full) for (const x of r.left) if (x.why === "IR full") m.set(x.id, (m.get(x.id) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [allLeagues, leagues, pmap, keep, locked]);
+  const [showAllBlocked, setShowAllBlocked] = useState(false);
 
   // Keep-on-bench picker: only players who'd actually be moved (or are already kept).
   const candidates = useMemo(() => {
@@ -223,10 +236,32 @@ export default function IrSweep({
           </div>
         )}
       </div>
-      {irFull > 0 && (
-        <p className="irs-note">
-          {irFull} more can&rsquo;t go: IR is full in {irFullLeagues} league{irFullLeagues === 1 ? "" : "s"}. Use ⇄ IR swap on the lineup screen (or Mass IR) for those.
-        </p>
+      {blocked.length > 0 && (
+        <div className="irs-blocked">
+          <span className="irs-blocked-h">
+            Can&rsquo;t go to IR — IR is full ({blocked.reduce((s0, [, n]) => s0 + n, 0)} spots needed):
+          </span>
+          <div className="irs-blocked-list">
+            {(showAllBlocked ? blocked : blocked.slice(0, 8)).map(([id, n]) => (
+              <button
+                key={id}
+                type="button"
+                className="irs-bchip"
+                onClick={() => onPickPlayer?.(id)}
+                disabled={!onPickPlayer}
+                title={`Show ${name(id)}'s leagues — use ⇄ IR swap there, or release someone in Mass IR`}
+              >
+                {name(id)} <b>×{n}</b>
+              </button>
+            ))}
+            {blocked.length > 8 && (
+              <button type="button" className="irs-bmore" onClick={() => setShowAllBlocked((v) => !v)}>
+                {showAllBlocked ? "show fewer" : `+${blocked.length - 8} more`}
+              </button>
+            )}
+          </div>
+          <span className="irs-note">Tap a name to see his leagues; free a spot with ⇄ IR swap, or release someone in Mass IR.</span>
+        </div>
       )}
       {needToken && <p className="irs-note bad">Connect Sleeper first (the panel on the lineup screen), then press the button again.</p>}
       {!running && !confirming && (
