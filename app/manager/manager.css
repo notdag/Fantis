@@ -1689,3 +1689,26 @@ body:has(.cmdpal) .cclauncher { display: none !important; }
 .ldk-mode button:focus-visible{outline:2px solid var(--amber)}
 .ldk-massir{display:block;width:100%;margin-top:4px;padding:7px 10px;border-radius:9px;border:1px solid color-mix(in srgb,#ff8fa3 50%,var(--line));background:color-mix(in srgb,#c0394f 16%,var(--panel));color:#ffd6dc;font-weight:800;font-size:12.5px;text-decoration:none;text-align:center}
 .ldk-massir:hover{background:color-mix(in srgb,#c0394f 30%,var(--panel));color:#fff}
+/* Set lineups: Move everyone to IR */
+.irs{border:1px solid color-mix(in srgb,#ff8fa3 40%,var(--line));background:color-mix(in srgb,#c0394f 7%,var(--panel));border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;margin:2px 0 4px}
+.irs-head{display:flex;flex-direction:column;gap:1px}
+.irs-head b{color:var(--bone);font-size:13.5px}
+.irs-head span{color:var(--muted);font-size:11.5px}
+.irs-keep{position:relative;display:flex;flex-direction:column;gap:6px}
+.irs-keep .pf-opts{position:absolute;top:100%;left:0;right:0;z-index:20}
+.irs-chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:11.5px;color:var(--muted)}
+.irs-chip{border:1px solid var(--line);background:var(--panel);color:var(--bone);border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:700;cursor:pointer}
+.irs-chip:hover{border-color:var(--red);color:var(--red)}
+.irs-note{margin:0;font-size:11.5px;color:var(--muted)}
+.irs-note.bad{color:var(--red);font-weight:700}
+.irs-go{border:0;border-radius:9px;padding:9px 12px;background:#c0394f;color:#fff;font-weight:800;font-size:13px;cursor:pointer;transition:background .15s,transform .1s}
+.irs-go:hover:not(:disabled){background:#d4475e}
+.irs-go:active:not(:disabled){transform:translateY(1px)}
+.irs-go:disabled{opacity:.45;cursor:default}
+.irs-go:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.irs-sum{margin:0;font-size:12.5px;font-weight:800}
+.irs-res{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto;font-size:11.5px;color:var(--muted)}
+.irs-res li{padding:3px 0;border-top:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
+.irs-res li b{color:var(--bone);font-weight:700}
+.irs-res li.done{color:var(--mint)}
+.irs-res li.failed{color:var(--red)}

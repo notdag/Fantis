@@ -12,6 +12,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePlayerMap } from "@/lib/usePlayerMap";
 import { irSlots } from "@/lib/bulkPlan";
+import { planIrSweep } from "@/lib/irSweep";
+import IrSweep from "./IrSweep";
 import { BYE_WEEKS_2026 } from "@/lib/byeWeeks";
 import { buildStartingSlots } from "@/lib/rosterSlots";
 import SleeperLineup, { SleeperGlyph, loadWeekEnv, sleeperTeamUrl, type LineupLeagueInfo, type WalkInfo } from "./SleeperLineup";
@@ -75,6 +77,9 @@ export default function LineupDesk({
   // "or more" (default) or "or fewer" (owner: "leagues with only 3 or less OUT … make sure they are all in the IR").
   // "Or fewer" still needs at least one, so leagues with nobody hurt never show.
   const [injFewer, setInjFewer] = useState(false);
+  // "IR not full": leagues with an open IR spot AND someone who can go into it (owner: "a filter for 3 or less IR, and then
+  // move everyone to IR button").
+  const [onlyRoom, setOnlyRoom] = useState(false);
   // Player filter: only the leagues where this player is on your roster (starting, bench or IR).
   const [player, setPlayer] = useState<string | null>(initialPlayer);
   const [pQ, setPQ] = useState("");
@@ -206,6 +211,21 @@ export default function LineupDesk({
     [liveLeagues]
   );
 
+  // Who could go to an open IR spot right now, per league (same plan the "Move everyone to IR" button sends).
+  const sweepLocked = useCallback(
+    (id: string) => {
+      const t = pmap?.[id]?.t;
+      const k = t && kick ? kick[t] : undefined;
+      return !!k && Date.parse(k) <= now;
+    },
+    [pmap, kick, now]
+  );
+  const roomLeagues = useMemo(() => {
+    if (!pmap) return new Set<string>();
+    const plan = planIrSweep(liveLeagues, (id) => pmap[id]?.inj ?? null, { locked: sweepLocked });
+    return new Set(plan.filter((r) => r.move.length > 0).map((r) => r.leagueId));
+  }, [liveLeagues, pmap, sweepLocked]);
+
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     return leagues.filter(
@@ -213,9 +233,10 @@ export default function LineupDesk({
         (!t || l.name.toLowerCase().includes(t)) &&
         (!onlyIssues || issues.has(l.id)) &&
         (!onlyInj || injOk(l.id)) &&
+        (!onlyRoom || roomLeagues.has(l.id)) &&
         (!player || roleIn.has(l.id))
     );
-  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, player, roleIn]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, player, roleIn]);
 
   // Players you roster anywhere, for the "Filter by player" search (most leagues first).
   const exposure = useMemo(() => {
@@ -433,21 +454,28 @@ export default function LineupDesk({
           )}
           <input className="input" placeholder={`Search ${player ? shown.length : leagues.length} leagues…`} value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="ldk-chips">
-            <button className={`chip-filter ${!onlyIssues && !onlyInj ? "on" : ""}`} onClick={() => { setOnlyIssues(false); setOnlyInj(false); }}>All ({leagues.length})</button>
-            <button className={`chip-filter ${onlyIssues ? "on" : ""}`} onClick={() => { setOnlyIssues(true); setOnlyInj(false); }}>Needs a fix ({issues.size})</button>
+            <button className={`chip-filter ${!onlyIssues && !onlyInj && !onlyRoom ? "on" : ""}`} onClick={() => { setOnlyIssues(false); setOnlyInj(false); setOnlyRoom(false); }}>All ({leagues.length})</button>
+            <button className={`chip-filter ${onlyIssues ? "on" : ""}`} onClick={() => { setOnlyIssues(true); setOnlyInj(false); setOnlyRoom(false); }}>Needs a fix ({issues.size})</button>
             <button
               className={`chip-filter ${onlyInj && injMin === 1 ? "on" : ""}`}
-              onClick={() => { setOnlyInj(true); setInjMin(1); setInjFewer(false); setOnlyIssues(false); }}
+              onClick={() => { setOnlyInj(true); setInjMin(1); setInjFewer(false); setOnlyIssues(false); setOnlyRoom(false); }}
               title="Every league where at least one of your players is listed Out, IR, PUP, Suspended, NA, DNR or COVID (not Doubtful or Questionable)"
             >
               Any Out/IR ({liveState.loading ? "…" : anyInj})
             </button>
             <button
               className={`chip-filter ${onlyInj && injMin !== 1 ? "on" : ""}`}
-              onClick={() => { setOnlyInj(true); setInjMin((v) => (v === 1 ? 3 : v)); setOnlyIssues(false); }}
+              onClick={() => { setOnlyInj(true); setInjMin((v) => (v === 1 ? 3 : v)); setOnlyIssues(false); setOnlyRoom(false); }}
               title="Leagues where at least this many of your players are listed Out, IR, PUP, Suspended, NA, DNR or COVID (not Doubtful or Questionable)"
             >
               {onlyInj && injMin !== 1 ? (injFewer ? `1–${injMin}` : `${injMin}+`) : "3+"} Out/IR ({liveState.loading ? "…" : onlyInj && injMin !== 1 ? injMatches : threeInj})
+            </button>
+            <button
+              className={`chip-filter ${onlyRoom ? "on" : ""}`}
+              onClick={() => { setOnlyRoom(true); setOnlyInj(false); setOnlyIssues(false); }}
+              title="Leagues where IR still has an open spot (e.g. 2 of 3 used) and an Out / IR / PUP / Sus / NA player on your roster could go into it"
+            >
+              IR not full ({liveState.loading ? "…" : roomLeagues.size})
             </button>
           </div>
           {onlyInj && (
@@ -474,6 +502,15 @@ export default function LineupDesk({
                 </Link>
               )}
             </div>
+          )}
+          {(onlyInj || onlyRoom) && !liveState.loading && (
+            <IrSweep
+              leagues={liveLeagues.filter((l) => shown.some((x) => x.id === l.id))}
+              pmap={pmap}
+              week={week}
+              locked={sweepLocked}
+              onDone={liveState.reload}
+            />
           )}
           <div className="ldk-list" ref={listRef}>
             {shown.map((l) => (

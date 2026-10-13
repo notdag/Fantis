@@ -219,6 +219,20 @@ export async function activateFromIR(
   );
 }
 
+// Several players onto IR in ONE write (Set lineups' "Move everyone to IR"): the live list is read first and the new
+// players are appended, so two separate moves in the same league can never overwrite each other.
+export async function moveManyToIR(
+  token: string,
+  params: { leagueId: string; rosterId: number; playerIds: string[] }
+): Promise<MoveToIRResult> {
+  assertClientSide();
+  const current = await liveReserve(params.leagueId, params.rosterId);
+  const next = [...current];
+  for (const id of params.playerIds) if (!next.includes(id)) next.push(id);
+  const result = await setReserve(token, params.leagueId, params.rosterId, next);
+  return { reserve: result.reserve };
+}
+
 // IR swap in ONE call: `toIrId` goes onto IR and `activateId` comes off it. Because the reserve list is set wholesale,
 // both counts stay the same, so this works even when the IR and the active roster are both full (where doing it as
 // two separate moves would deadlock). The live list is read first, like the single moves above.
