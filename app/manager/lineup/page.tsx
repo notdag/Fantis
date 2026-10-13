@@ -4,6 +4,7 @@ import { currentProjectionWeek } from "@/lib/sleeper";
 import { getStateCached } from "@/lib/stateCache";
 import { isBestBall, rosterPositionsFromSettings, slimLeagueSettings } from "@/lib/manager";
 import LineupDesk, { type DeskLeague } from "@/components/manager/LineupDesk";
+import { sleeperLeagueOrder } from "@/lib/sleeperOrder";
 
 export const metadata: Metadata = {
   title: "Fantis — Set lineups",
@@ -63,20 +64,3 @@ export default async function SetLineupPage({ searchParams }: { searchParams: Pr
     />;
 }
 
-// League id → its position in the owner's Sleeper app (display_order), across accounts in order. Empty on any failure.
-async function sleeperLeagueOrder(accounts: string[], season: string): Promise<Map<string, number>> {
-  const order = new Map<string, number>();
-  await Promise.all(
-    accounts.map(async (acct, ai) => {
-      try {
-        const res = await fetch(`https://api.sleeper.app/v1/user/${acct}/leagues/nfl/${season}?_=${Date.now()}`, { cache: "no-store" });
-        if (!res.ok) return;
-        const list = (await res.json()) as { league_id: string; display_order?: number | null }[];
-        list.forEach((l, i) => order.set(l.league_id, ai * 100000 + (typeof l.display_order === "number" ? l.display_order : 1000 + i)));
-      } catch {
-        // keep A–Z
-      }
-    })
-  );
-  return order;
-}

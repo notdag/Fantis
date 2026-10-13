@@ -21,6 +21,7 @@ const PORTFOLIO_SLUGS = new Set([
   "teams",
   "lineup",
   "gameday",
+  "live",
   "record",
   "matchups",
   "byes",

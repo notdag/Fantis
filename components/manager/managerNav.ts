@@ -21,6 +21,7 @@ export const NAV_ENTRIES: NavEntry[] = [
     label: "League Manager",
     links: [
       { href: "/manager/gameday", label: "Game day checklist" },
+      { href: "/manager/live", label: "Live scores" },
       { href: "/manager/lineup", label: "Set lineups" },
       { href: "/manager/lineups", label: "Lineups & weekly planner" },
       { href: "/manager/open-spots", label: "Empty roster spots" },
