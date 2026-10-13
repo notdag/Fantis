@@ -77,6 +77,7 @@ export interface SleeperPlayerRaw {
 
 export interface SleeperState {
   week: number;
+  display_week?: number; // the week being played; week moves ahead on Monday (see lib/weekClock.ts)
   season: string;
   season_type: string; // "pre" | "regular" | "post"
   leg: number; // the round/week index transactions are filed under

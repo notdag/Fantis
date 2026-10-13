@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import LeagueTeam from "@/components/manager/LeagueTeam";
 import { getLeagueDetailData } from "@/lib/managerLeagueData";
 import { getStateCached } from "@/lib/stateCache";
-import { currentProjectionWeek } from "@/lib/sleeper";
+import { lineupWeek } from "@/lib/weekClock";
 
 export const metadata: Metadata = {
   title: "Fantis — My Team",
@@ -45,7 +45,7 @@ export default async function LeagueTeamPage({
       leagueRosters={data.leagueRosters}
       rosterPositions={rosterPositionsArr}
       season={state?.season ?? new Date().getFullYear().toString()}
-      week={state ? currentProjectionWeek(state) : 1}
+      week={lineupWeek(state)}
     />
   );
 }

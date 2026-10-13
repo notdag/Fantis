@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import LineupManager from "@/components/manager/LineupManager";
 import { db } from "@/lib/db";
-import { currentProjectionWeek } from "@/lib/sleeper";
+import { lineupWeek } from "@/lib/weekClock";
 import { getStateCached } from "@/lib/stateCache";
 import { rosterPositionsFromSettings, slimLeagueSettings, type ManagedLeague } from "@/lib/manager";
 import type { LineupLeague } from "@/components/manager/LineupManager";
@@ -53,7 +53,7 @@ export default async function LineupsPage() {
     alertCountByLeague.set(a.leagueId, (alertCountByLeague.get(a.leagueId) ?? 0) + 1);
   }
 
-  const currentWeek = state ? currentProjectionWeek(state) : 1;
+  const currentWeek = lineupWeek(state);
 
   const leagues: LineupLeague[] = leagueRows.map((lg) => {
     const league: ManagedLeague = {

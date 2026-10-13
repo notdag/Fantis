@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
-import { currentProjectionWeek } from "@/lib/sleeper";
+import { lineupWeek } from "@/lib/weekClock";
 import { getStateCached } from "@/lib/stateCache";
 import { isBestBall, rosterPositionsFromSettings, slimLeagueSettings } from "@/lib/manager";
 import LineupDesk, { type DeskLeague } from "@/components/manager/LineupDesk";
@@ -51,7 +51,7 @@ export default async function SetLineupPage({ searchParams }: { searchParams: Pr
       ties: r.ties,
     });
   }
-  const week = state ? currentProjectionWeek(state) : 1;
+  const week = lineupWeek(state);
   const season = state?.season ?? new Date().getFullYear().toString();
 
   // Same order as your Sleeper app (owner, 2026-10: "the order of my sleeper leagues … on my phone"). Sleeper returns each

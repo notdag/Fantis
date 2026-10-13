@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
-import { currentProjectionWeek } from "@/lib/sleeper";
+import { liveWeekNow } from "@/lib/weekClock";
 import { getStateCached } from "@/lib/stateCache";
 import { isBestBall } from "@/lib/manager";
 import { sleeperLeagueOrder } from "@/lib/sleeperOrder";
@@ -48,7 +48,7 @@ export default async function LivePage() {
       settings: { scoring_settings: (lg.settings as { scoring_settings?: unknown } | null)?.scoring_settings },
     });
   }
-  const week = state ? currentProjectionWeek(state) : 1;
+  const week = await liveWeekNow(state);
   const season = state?.season ?? new Date().getFullYear().toString();
   const order = await sleeperLeagueOrder([...new Set(leagueRows.map((l) => l.accountId).filter((x): x is string => !!x))], season);
   if (order.size > 0) leagues.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity) || a.name.localeCompare(b.name));

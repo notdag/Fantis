@@ -27,6 +27,8 @@ export interface DeskLeague extends LineupLeagueInfo {
 }
 
 const OUT = new Set(["Out", "IR", "PUP", "Sus", "NA", "DNR", "COV", "Doubtful"]);
+// "Injured" list filter (owner, 2026-10-12): every IR-type designation, NOT Doubtful / Questionable.
+const INJ = new Set(["Out", "IR", "PUP", "Sus", "NA", "DNR", "COV"]);
 const REFRESH_MS = 10 * 60 * 1000;
 
 // Thursday / Sunday / Monday in Pacific time — the days a lineup can break an hour before kickoff.
@@ -63,6 +65,11 @@ export default function LineupDesk({
   const { pmap, refresh, refreshing, updatedAt, newsAt } = usePlayerMap();
   const [q, setQ] = useState("");
   const [onlyIssues, setOnlyIssues] = useState(false);
+  // Injured filter: leagues with at least injMin players listed Out / IR / PUP / Sus / NA / DNR / COV on the active roster
+  // (players already in an IR spot only when injWithIr is on).
+  const [onlyInj, setOnlyInj] = useState(false);
+  const [injMin, setInjMin] = useState(3);
+  const [injWithIr, setInjWithIr] = useState(false);
   // Player filter: only the leagues where this player is on your roster (starting, bench or IR).
   const [player, setPlayer] = useState<string | null>(initialPlayer);
   const [pQ, setPQ] = useState("");
@@ -152,12 +159,41 @@ export default function LineupDesk({
     return m;
   }, [player, liveLeagues]);
 
+  // Injured players per league (live rosters once loaded): who's listed Out/IR/etc. on the active roster, and on IR spots.
+  const injured = useMemo(() => {
+    const m = new Map<string, { active: string[]; onIr: string[] }>();
+    if (!pmap) return m;
+    for (const l of liveLeagues) {
+      const active: string[] = [];
+      const onIr: string[] = [];
+      for (const id of l.players) {
+        const inj = pmap[id]?.inj;
+        if (!inj || !INJ.has(inj)) continue;
+        (l.reserve.includes(id) ? onIr : active).push(id);
+      }
+      m.set(l.id, { active, onIr });
+    }
+    return m;
+  }, [liveLeagues, pmap]);
+  const injCount = useCallback(
+    (id: string) => {
+      const x = injured.get(id);
+      return x ? x.active.length + (injWithIr ? x.onIr.length : 0) : 0;
+    },
+    [injured, injWithIr]
+  );
+  const injMatches = useMemo(() => leagues.filter((l) => injCount(l.id) >= injMin).length, [leagues, injCount, injMin]);
+
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     return leagues.filter(
-      (l) => (!t || l.name.toLowerCase().includes(t)) && (!onlyIssues || issues.has(l.id)) && (!player || roleIn.has(l.id))
+      (l) =>
+        (!t || l.name.toLowerCase().includes(t)) &&
+        (!onlyIssues || issues.has(l.id)) &&
+        (!onlyInj || injCount(l.id) >= injMin) &&
+        (!player || roleIn.has(l.id))
     );
-  }, [leagues, q, onlyIssues, issues, player, roleIn]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injCount, injMin, player, roleIn]);
 
   // Players you roster anywhere, for the "Filter by player" search (most leagues first).
   const exposure = useMemo(() => {
@@ -375,9 +411,28 @@ export default function LineupDesk({
           )}
           <input className="input" placeholder={`Search ${player ? shown.length : leagues.length} leagues…`} value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="ldk-chips">
-            <button className={`chip-filter ${!onlyIssues ? "on" : ""}`} onClick={() => setOnlyIssues(false)}>All ({leagues.length})</button>
-            <button className={`chip-filter ${onlyIssues ? "on" : ""}`} onClick={() => setOnlyIssues(true)}>Needs a fix ({issues.size})</button>
+            <button className={`chip-filter ${!onlyIssues && !onlyInj ? "on" : ""}`} onClick={() => { setOnlyIssues(false); setOnlyInj(false); }}>All ({leagues.length})</button>
+            <button className={`chip-filter ${onlyIssues ? "on" : ""}`} onClick={() => { setOnlyIssues(true); setOnlyInj(false); }}>Needs a fix ({issues.size})</button>
+            <button
+              className={`chip-filter ${onlyInj ? "on" : ""}`}
+              onClick={() => { setOnlyInj(true); setOnlyIssues(false); }}
+              title="Leagues where at least this many of your players are listed Out, IR, PUP, Suspended, NA, DNR or COVID (not Doubtful or Questionable)"
+            >
+              {injMin}+ injured ({liveState.loading ? "…" : injMatches})
+            </button>
           </div>
+          {onlyInj && (
+            <div className="ldk-inj">
+              <span>At least</span>
+              <button type="button" className="ldk-step" onClick={() => setInjMin((v) => Math.max(1, v - 1))} disabled={injMin <= 1} aria-label="Fewer">−</button>
+              <b>{injMin}</b>
+              <button type="button" className="ldk-step" onClick={() => setInjMin((v) => Math.min(10, v + 1))} disabled={injMin >= 10} aria-label="More">+</button>
+              <span>Out / IR / PUP / Sus / NA</span>
+              <label className="ldk-irtoggle">
+                <input type="checkbox" checked={injWithIr} onChange={(e) => setInjWithIr(e.target.checked)} /> count players already in IR spots
+              </label>
+            </div>
+          )}
           <div className="ldk-list" ref={listRef}>
             {shown.map((l) => (
               <div key={l.id} className={`ld-item ${l.id === activeId ? "on" : ""} ${walk && !walk.done && walk.ids.indexOf(l.id) >= 0 && walk.ids.indexOf(l.id) < walk.i ? "walked" : ""}`} onClick={() => select(l.id)}>
@@ -387,6 +442,17 @@ export default function LineupDesk({
                   <small>
                     {l.wins != null ? `${l.wins}-${l.losses}${l.ties ? `-${l.ties}` : ""}` : ""}
                     {issues.has(l.id) ? ` · ${issues.get(l.id)} to fix` : ""}
+                    {onlyInj && injured.get(l.id) ? (
+                      <em
+                        className="ld-inj"
+                        title={[...(injured.get(l.id)!.active), ...(injWithIr ? injured.get(l.id)!.onIr : [])]
+                          .map((id) => `${pmap?.[id]?.n ?? id} (${pmap?.[id]?.inj}${injured.get(l.id)!.onIr.includes(id) ? ", in IR spot" : ""})`)
+                          .join("\n")}
+                      >
+                        {injured.get(l.id)!.active.length} injured on roster
+                        {injured.get(l.id)!.onIr.length ? ` · ${injured.get(l.id)!.onIr.length} in IR spot${injured.get(l.id)!.onIr.length === 1 ? "" : "s"}` : ""}
+                      </em>
+                    ) : null}
                     {player && roleIn.has(l.id) ? <em className={`pf-role ${roleIn.get(l.id)}`}>{roleIn.get(l.id) === "start" ? "starting" : roleIn.get(l.id) === "ir" ? "on IR" : "bench"}</em> : null}
                   </small>
                 </span>

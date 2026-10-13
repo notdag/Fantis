@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
-import { currentProjectionWeek } from "@/lib/sleeper";
+import { lineupWeek } from "@/lib/weekClock";
 import { getStateCached } from "@/lib/stateCache";
 import { isBestBall, rosterPositionsFromSettings, slimLeagueSettings } from "@/lib/manager";
 import GameDay, { type GameDayInput } from "@/components/manager/GameDay";
@@ -39,7 +39,7 @@ export default async function GameDayPage() {
       settings: slimLeagueSettings(lg.settings), // waiver schedule keys
     });
   }
-  const week = state ? currentProjectionWeek(state) : 1;
+  const week = lineupWeek(state);
   const season = state?.season ?? new Date().getFullYear().toString();
   return <GameDay leagues={leagues} week={week} season={season} />;
 }
