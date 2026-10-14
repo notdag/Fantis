@@ -1743,3 +1743,47 @@ body:has(.cmdpal) .cclauncher { display: none !important; }
 .irs-head{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:1px;cursor:pointer;width:100%}
 .irs-head:focus-visible{outline:2px solid var(--amber);outline-offset:2px;border-radius:6px}
 .irs.closed{padding:8px 12px}
+
+/* Waivers → Waiver plan */
+.wp-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.wp-head b{display:block;font-size:17px;color:var(--bone)}
+.wp-head span{font-size:12.5px;color:var(--muted)}
+.wp-go{background:var(--amber);color:#1a1300;border-color:var(--amber);font-weight:800;padding:9px 16px}
+.wp-go:disabled{opacity:.45}
+.wp-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0 12px}
+.wp-sp{flex:1}
+.wp-bidall{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:12.5px}
+.wp-bidall .input{width:56px;padding:5px 7px}
+.wp-q{width:200px}
+.wp-sum{margin:6px 0 10px;font-weight:800;font-size:13px}
+.wp-table{border-top:1px solid var(--line)}
+.wp-row{display:grid;grid-template-columns:22px minmax(150px,1.2fr) minmax(220px,2fr) minmax(170px,1.5fr) 74px 64px 110px;gap:10px;align-items:center;padding:9px 6px;border-bottom:1px solid var(--line)}
+.wp-row.on{background:color-mix(in srgb,var(--amber) 5%,transparent)}
+.wp-row.dim{opacity:.62}
+.wp-th{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700;padding-top:6px;padding-bottom:6px}
+.wp-row input[type=checkbox]{width:16px;height:16px;accent-color:var(--amber)}
+.wp-lg{display:flex;flex-direction:column;min-width:0}
+.wp-lg a{color:var(--bone);font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-decoration:none}
+.wp-lg a:hover{color:var(--amber)}
+.wp-lg small{color:var(--muted);font-size:11px}
+.wp-lg em{font-style:normal;color:var(--amber)}
+.wp-add{display:grid;grid-template-columns:28px 1fr;column-gap:8px;align-items:center;min-width:0}
+.wp-add select,.wp-drop select{width:100%;padding:5px 7px;font-size:12.5px}
+.wp-add small{grid-column:2;color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wp-add small i{font-style:normal;font-weight:700;padding:0 5px;border-radius:5px}
+.wp-bid{display:flex;align-items:center;gap:3px;color:var(--muted)}
+.wp-bid .input{width:52px;padding:5px 6px;font-variant-numeric:tabular-nums}
+.wp-bid small{font-size:11px}
+.wp-gain{font-weight:800;font-variant-numeric:tabular-nums;color:var(--muted)}
+.wp-gain.up{color:var(--mint)}
+.wp-gain small{font-weight:600;font-size:10.5px;color:var(--muted)}
+.wp-foot{margin-top:12px}
+@media (max-width:1100px){
+  .wp-row{grid-template-columns:22px 1fr 1fr;row-gap:6px}
+  .wp-th{display:none}
+  .wp-lg{grid-column:2/-1}
+  .wp-add,.wp-drop{grid-column:2/-1}
+  .wp-bid{grid-column:2}
+  .wp-gain{grid-column:3}
+  .wp-row>:last-child{grid-column:2/-1}
+}

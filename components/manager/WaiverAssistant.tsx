@@ -1,6 +1,7 @@
 "use client";
 
 import WaiverBoard from "./WaiverBoard";
+import WaiverPlan from "./WaiverPlan";
 import { ScopeBanner, useSelectionScope } from "./SelectionScope";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -112,9 +113,10 @@ export default function WaiverAssistant({
   // in-progress state (search targets, bid edits, a scan already run)
   // survives switching tabs. A ?leagueId= deep link starts on Mass Add —
   // the actual "execute a waiver" tool — instead of the default landing tab.
-  type WaiverTab = "board" | "trending" | "claims" | "add" | "lookup" | "history";
-  const [tab, setTab] = useState<WaiverTab>(soloLeagueId ? "add" : "board");
-  const [visited, setVisited] = useState<Set<WaiverTab>>(new Set<WaiverTab>([soloLeagueId ? "add" : "board"]));
+  // "plan" (2026-10-13) = every league's claim worked out on one screen, placed with one confirm — the default landing tab.
+  type WaiverTab = "plan" | "board" | "trending" | "claims" | "add" | "lookup" | "history";
+  const [tab, setTab] = useState<WaiverTab>(soloLeagueId ? "add" : "plan");
+  const [visited, setVisited] = useState<Set<WaiverTab>>(new Set<WaiverTab>([soloLeagueId ? "add" : "plan"]));
   const go = (t: WaiverTab) => {
     setTab(t);
     setVisited((prev) => (prev.has(t) ? prev : new Set(prev).add(t)));
@@ -572,6 +574,9 @@ export default function WaiverAssistant({
 
       <section className="sec" style={{ paddingBottom: 0 }}>
         <div className="field" style={{ marginBottom: 0 }}>
+          <button className={`chip-filter ${tab === "plan" ? "on" : ""}`} onClick={() => go("plan")}>
+            Waiver plan
+          </button>
           <button className={`chip-filter ${tab === "board" ? "on" : ""}`} onClick={() => go("board")}>
             Best available
           </button>
@@ -593,6 +598,24 @@ export default function WaiverAssistant({
         </div>
       </section>
 
+      {visited.has("plan") && (
+        <div hidden={tab !== "plan"}>
+          <WaiverPlan
+            leagues={leagues}
+            faab={faabLeagues}
+            settingsBy={multiAddSettingsByLeague}
+            pmap={pmap}
+            faabStats={faabStats}
+            token={multiAddToken}
+            claimsByLeague={claimsByLeague}
+            claimsScanned={claimsScanned}
+            claimsScanning={claimsScanning}
+            onScanClaims={() => void scanClaims()}
+            priority={prefs.priority}
+            onDone={() => void scanClaims()}
+          />
+        </div>
+      )}
       {visited.has("board") && (
         <div hidden={tab !== "board"}>
           <WaiverBoard leagues={leagues} faab={faabLeagues} pmap={pmap} />

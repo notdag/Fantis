@@ -4,8 +4,8 @@ import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { PlayerMap } from "@/lib/types";
 import { getTrendingAdds, playerPhotoUrl } from "@/lib/sleeper";
-import { rosFor, useRosWeeks, type Ros } from "@/lib/restOfSeason";
-import { buildStartingSlots, eligiblePositions } from "@/lib/rosterSlots";
+import { rosFor, useRosWeeks } from "@/lib/restOfSeason";
+import { rankFreeAgents } from "@/lib/waiverPicks";
 import type { FaabLeague, WaiverLeague } from "./WaiverAssistant";
 
 // Waiver Command overview (StatChasers-style): for every league, the best player still available, the weakest player
@@ -20,13 +20,6 @@ import type { FaabLeague, WaiverLeague } from "./WaiverAssistant";
 const POS = ["ALL", "QB", "RB", "WR", "TE"] as const;
 const LONG_OUT = new Set(["IR", "PUP", "Sus", "NA", "DNR"]);
 type SortBy = "ros" | "week" | "trend";
-interface Pick {
-  id: string;
-  p: string;
-  r: Ros;
-  up: { gain: number; over: string | null } | null;
-  m: number;
-}
 const fmtK = (n: number) => (n >= 1000 ? `${Math.round(n / 100) / 10}k` : String(n));
 const POS_COLOR: Record<string, string> = { QB: "#5FDA9C", RB: "#59B4E8", WR: "#F0808A", TE: "#F0B876" };
 
@@ -80,54 +73,16 @@ export default function WaiverBoard({ leagues, faab, pmap }: { leagues: WaiverLe
     if (!pool || !pmap || !ros) return [];
     return leagues.map((l) => {
       const settings = { scoring_settings: l.scoring ?? undefined };
-      const taken = new Set(l.allRosteredPlayers);
       const active = l.players.filter((id) => !l.reserve.includes(id));
-      const bench = active.filter((id) => !l.starters.includes(id) && pmap[id]);
       const R = rosFor(ros, settings, [...pool, ...active]);
-      // Lineup upgrade: how much a free agent beats the weakest of YOUR starters he could replace (same rest-of-season
-      // measure). In a 1-QB league a backup QB can only replace your QB, so he rarely qualifies; in superflex he can.
-      const slotCodes = l.rosterPositions ? buildStartingSlots(l.rosterPositions).map((x) => x.code) : [];
-      // Same yardstick on both sides: per remaining week (Rest of season / Most added) or this week only (This week).
-      const val = (r: Ros | undefined) => (!r ? 0 : sortBy === "week" ? r.thisWeek : r.perWeek);
-      const starterPw = slotCodes.map((code, i) => ({ code, pw: val(R.get(l.starters[i])) }));
-      const upgradeOf = (p: string, pw: number) => {
-        let floor: number | null = null;
-        let over: string | null = null;
-        slotCodes.forEach((code, i) => {
-          if (!eligiblePositions(code).includes(p)) return;
-          if (floor === null || starterPw[i].pw < floor) {
-            floor = starterPw[i].pw;
-            over = l.starters[i] ?? null;
-          }
-        });
-        return floor === null ? null : { gain: pw - floor, over };
-      };
-      const qbSlots = slotCodes.filter((c) => eligiblePositions(c).includes("QB")).length;
-      const cands: Pick[] = [];
-      for (const id of pool) {
-        if (taken.has(id)) continue;
-        const p = pmap[id].p;
-        if (pos !== "ALL" && p !== pos) continue;
-        const r = R.get(id);
-        if (!r || r.total <= 0.5) continue; // no real rest-of-season projection (e.g. out for the season)
-        const up = upgradeOf(p, val(r));
-        const isUp = !!up && up.gain > 0.05;
-        // Real lineup upgrades first; otherwise bench depth — where a backup QB only counts in superflex leagues.
-        const qbPenalty = pos === "ALL" && p === "QB" && qbSlots <= 1 ? 1e6 : 0;
-        const m =
-          sortBy === "trend"
-            ? (isUp ? 1e7 : 0) + (trend.get(id) ?? 0) - qbPenalty
-            : isUp
-              ? 1e7 + up!.gain
-              : val(r) - qbPenalty;
-        cands.push({ id, p, r, up: isUp ? up : null, m });
-      }
-      // Top 3 for this league (best first; ties go to the higher rest-of-season number).
-      const picks = cands.sort((a, b) => b.m - a.m || b.r.perWeek - a.r.perWeek).slice(0, 3);
+      // Shared with the Waiver plan (lib/waiverPicks.ts) so both always pick the same player.
+      const { picks, open, bench } = rankFreeAgents(
+        { players: l.players, starters: l.starters, reserve: l.reserve, rosterSize: l.rosterSize, rosterPositions: l.rosterPositions, rostered: l.allRosteredPlayers },
+        { pool, posOf: (id) => pmap[id]?.p, R, sortBy, pos, trend }
+      );
       const best = picks[0] ?? null;
-      const open = l.rosterSize > 0 ? l.rosterSize - active.length : 0;
       // Suggested drop: your weakest bench player by rest-of-season points (never a starter or someone on IR).
-      const drop = open > 0 ? null : [...bench].sort((a, b) => (R.get(a)?.perWeek ?? 0) - (R.get(b)?.perWeek ?? 0))[0] ?? null;
+      const drop = open > 0 ? null : bench.find((id) => pmap[id]) ?? null;
       const dropR = drop ? R.get(drop) : undefined;
       const diff = best ? best.r.perWeek - (dropR?.perWeek ?? 0) : null;
       const f = faabBy.get(l.leagueId);
