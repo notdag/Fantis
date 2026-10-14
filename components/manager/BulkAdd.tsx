@@ -257,7 +257,7 @@ export default function BulkAdd({
   };
   const finished = (r: MultiAddRow) => status[r.key]?.kind === "done";
   const runnable = (r: MultiAddRow) => !finished(r) && (!r.full || !!dropFor(r));
-  const selectedRows = rows.filter((r) => !deselected.has(r.key) && runnable(r));
+  const tickedRows = rows.filter((r) => !deselected.has(r.key) && runnable(r));
 
   const toggle = (key: string) =>
     setDeselected((prev) => {
@@ -281,6 +281,13 @@ export default function BulkAdd({
     if (!q) return out;
     return out.filter((r) => r.leagueName.toLowerCase().includes(q) || nameOf(pmap, r.targetId).toLowerCase().includes(q));
   }, [rows, rowFilter, pmap, noClaimsOnly, claimsByLeague]);
+  // What gets SENT: with a filter on (search or "Empty spot, no waivers queued"), only the ticked rows you can see. A filter
+  // used to change only the view while the button still sent every ticked row (owner, 2026-10-13: "i filter for only teams with
+  // empty spot and it still shows add 158 across 158 leagues").
+  const filterOn = !!rowFilter.trim() || (noClaimsOnly && !!claimsByLeague);
+  const visibleKeys = useMemo(() => new Set(visibleRows.map((r) => r.key)), [visibleRows]);
+  const selectedRows = filterOn ? tickedRows.filter((r) => visibleKeys.has(r.key)) : tickedRows;
+  const hiddenTicked = tickedRows.length - selectedRows.length;
 
   const selectVisible = () =>
     setDeselected((prev) => {
@@ -595,6 +602,11 @@ export default function BulkAdd({
                 )}
               </div>
               {rowFilter && <p className="hint" style={{ margin: "0 0 8px" }}>{visibleRows.length} of {rows.length} rows match &ldquo;{rowFilter}&rdquo;</p>}
+              {hiddenTicked > 0 && (
+                <p className="hint" style={{ margin: "0 0 8px" }}>
+                  Only the {selectedRows.length} ticked row{selectedRows.length === 1 ? "" : "s"} shown by the filter will be sent — {hiddenTicked} other ticked row{hiddenTicked === 1 ? " is" : "s are"} hidden and won&rsquo;t be.
+                </p>
+              )}
               {!token && <p className="hint" style={{ color: "var(--red)" }}>Connect write access above first.</p>}
 
               {confirming && (

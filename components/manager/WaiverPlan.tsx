@@ -192,7 +192,11 @@ export default function WaiverPlan({
     const t = q.trim().toLowerCase();
     return r.leagueName.toLowerCase().includes(t) || r.picks.some((p) => pmap?.[p.id]?.n.toLowerCase().includes(t));
   });
-  const selected = rows.filter(isOn);
+  // With a search on, only the ticked rows you can see are placed (never hidden ones).
+  const shownKeys = new Set(shown.map((r) => r.leagueId));
+  const ticked = rows.filter(isOn);
+  const selected = q.trim() ? ticked.filter((r) => shownKeys.has(r.leagueId)) : ticked;
+  const hiddenTicked = ticked.length - selected.length;
   const totalBid = selected.reduce((s, r) => s + (r.faab ? bidOf(r) : 0), 0);
   const noUpgrade = rows.filter((r) => !isUpgrade(r)).length;
   const withPending = rows.filter((r) => r.pending.length > 0).length;
@@ -350,6 +354,9 @@ export default function WaiverPlan({
           onConfirm={() => void start()}
           onCancel={() => setConfirming(false)}
         />
+      )}
+      {hiddenTicked > 0 && (
+        <p className="hint">Only the {selected.length} ticked league{selected.length === 1 ? "" : "s"} matching your search will be placed — {hiddenTicked} other ticked row{hiddenTicked === 1 ? " is" : "s are"} hidden and won&rsquo;t be.</p>
       )}
       {summary && <p className="wp-sum" style={{ color: summary.color }}>{summary.text}</p>}
 
