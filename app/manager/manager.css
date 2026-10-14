@@ -1737,3 +1737,9 @@ body:has(.cmdpal) .cclauncher { display: none !important; }
 .sl-walk-auto{font-size:12.5px;font-weight:800;color:var(--amber)}
 .walk-failed{color:var(--red);font-weight:700}
 .walk-fails{width:100%;margin:6px 0 0;padding-left:18px;font-size:12px;color:var(--muted)}
+/* Set lineups sidebar: the league list always keeps room (it was squeezed to 0px under the Move-everyone panel) */
+.ldk-side{overflow-y:auto}
+.ldk-list{min-height:min(320px,45vh);flex-shrink:0}
+.irs-head{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:1px;cursor:pointer;width:100%}
+.irs-head:focus-visible{outline:2px solid var(--amber);outline-offset:2px;border-radius:6px}
+.irs.closed{padding:8px 12px}

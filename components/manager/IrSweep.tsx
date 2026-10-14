@@ -45,6 +45,9 @@ export default function IrSweep({
   const [status, setStatus] = useState<Record<string, LeagueStatus>>({});
   const [summary, setSummary] = useState<{ text: string; color: string } | null>(null);
   const [needToken, setNeedToken] = useState(false);
+  // Collapsed to one line by default so the league list under it stays visible (owner: "it only tells me to move them
+  // but doesn't show the league"). Opens by itself while a run is going or when it has results.
+  const [expanded, setExpanded] = useState(false);
   const abort = useRef(false);
 
   const injOf = (id: string) => pmap?.[id]?.inj ?? null;
@@ -176,15 +179,19 @@ export default function IrSweep({
   };
 
   if (!pmap) return null;
+  const open = expanded || running || confirming || !!summary;
   return (
-    <div className="irs">
-      <div className="irs-head">
-        <b>Move everyone to IR</b>
+    <div className={`irs${open ? "" : " closed"}`}>
+      <button type="button" className="irs-head" onClick={() => setExpanded((v) => !v)} aria-expanded={open}>
+        <b>Move everyone to IR {open ? "▴" : "▾"}</b>
         <span>
           {players} player{players === 1 ? "" : "s"} in {toMove.length} league{toMove.length === 1 ? "" : "s"}
           {swapCount ? ` · ${swapCount} swap${swapCount === 1 ? "" : "s"} with a healthy player sitting in IR` : ""} · nobody dropped
+          {!open ? " · tap to open" : ""}
         </span>
-      </div>
+      </button>
+      {open && (
+        <>
       <div className="irs-keep">
         <label className="irs-label" htmlFor="irs-keep-q">Keep on bench (you think they&rsquo;ll play) — add as many as you want</label>
         <input
@@ -323,6 +330,8 @@ export default function IrSweep({
               );
             })}
         </ul>
+      )}
+        </>
       )}
     </div>
   );
