@@ -11,6 +11,7 @@ import Link from "next/link";
 // Enter accepts (saved to Sleeper), → skips, leagues already set are passed by themselves.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePlayerMap } from "@/lib/usePlayerMap";
+import { kickoffSlot } from "@/lib/kickoffSlot";
 import { irSlots } from "@/lib/bulkPlan";
 import { planIrSweep } from "@/lib/irSweep";
 import IrSweep from "./IrSweep";
@@ -54,20 +55,39 @@ interface Walk {
   auto: boolean; // Auto-fix: every league accepted by itself
 }
 
+type Role = "start" | "bench" | "ir";
+
+// Per-league tags for the player filter: one player → "starting"/"bench"/"on IR"; several → "✓ all N starting" or the
+// ones who aren't ("Nacua bench · Kupp on IR").
+function RoleTags({ rows, name, multi }: { rows: [string, Role][]; name: (id: string) => string; multi: boolean }) {
+  const label = (r: Role) => (r === "start" ? "starting" : r === "ir" ? "on IR" : "bench");
+  const last = (id: string) => name(id).split(" ").slice(-1)[0];
+  if (!multi) return <em className={`pf-role ${rows[0][1]}`}>{label(rows[0][1])}</em>;
+  const off = rows.filter(([, r]) => r !== "start");
+  if (off.length === 0) return <em className="pf-role start">✓ {rows.length === 1 ? `${last(rows[0][0])} starting` : `all ${rows.length} starting`}</em>;
+  return (
+    <>
+      {off.map(([id, r]) => (
+        <em key={id} className={`pf-role ${r}`}>{last(id)} {label(r)}</em>
+      ))}
+    </>
+  );
+}
+
 export default function LineupDesk({
   leagues,
   week,
   season,
   initialId,
   initialWalk = null,
-  initialPlayer = null,
+  initialPlayers = [],
 }: {
   leagues: DeskLeague[];
   week: number;
   season: string;
   initialId: string | null;
   initialWalk?: "alerts" | "all" | null;
-  initialPlayer?: string | null; // ?player=<id>: show only the leagues where you have this player
+  initialPlayers?: string[]; // ?player=<id>,<id>: show only the leagues where you have any of these players
 }) {
   const { pmap, refresh, refreshing, updatedAt, newsAt } = usePlayerMap();
   const [q, setQ] = useState("");
@@ -83,13 +103,17 @@ export default function LineupDesk({
   // "IR not full": leagues with an open IR spot AND someone who can go into it (owner: "a filter for 3 or less IR, and then
   // move everyone to IR button").
   const [onlyRoom, setOnlyRoom] = useState(false);
-  // Player filter: only the leagues where this player is on your roster (starting, bench or IR).
-  const [player, setPlayer] = useState<string | null>(initialPlayer);
+  // Player filter: only the leagues where at least one of these players is on your roster (starting, bench or IR).
+  // Several at once (owner: "filter for multiple players … confirm they are all starting for thurs games").
+  const [players, setPlayers] = useState<string[]>(initialPlayers);
+  const player = players.length > 0; // a player filter is on
+  // "Not starting": only leagues where one of the picked players is on your bench instead of starting.
+  const [pNotStart, setPNotStart] = useState(false);
   const [pQ, setPQ] = useState("");
   const [activeId, setActiveId] = useState<string | null>(() => {
     if (initialId && leagues.some((l) => l.id === initialId)) return initialId;
-    if (initialPlayer) {
-      const first = leagues.find((l) => l.players.includes(initialPlayer));
+    if (initialPlayers.length) {
+      const first = leagues.find((l) => initialPlayers.some((p) => l.players.includes(p)));
       if (first) return first.id;
     }
     return leagues[0]?.id ?? null;
@@ -160,17 +184,31 @@ export default function LineupDesk({
     return cantPlayStarters(liveLeagues, pmap, week, kick, now, (id) => liveIssues[id] === 0);
   }, [liveLeagues, pmap, week, kick, now, liveIssues, liveState.loading]);
 
-  // Where the filtered player sits in each league (live lineups once loaded).
+  // Where each filtered player sits in each league (live lineups once loaded): league → [player, role] in pick order.
   const roleIn = useMemo(() => {
-    const m = new Map<string, "start" | "bench" | "ir">();
-    if (!player) return m;
+    const m = new Map<string, [string, Role][]>();
+    if (!players.length) return m;
     for (const l of liveLeagues) {
-      if (!l.players.includes(player)) continue;
       const n = buildStartingSlots(l.rosterPositions).length;
-      m.set(l.id, l.reserve.includes(player) ? "ir" : l.starters.slice(0, n).includes(player) ? "start" : "bench");
+      const st = l.starters.slice(0, n);
+      const rows: [string, Role][] = [];
+      for (const p of players) {
+        if (!l.players.includes(p)) continue;
+        rows.push([p, l.reserve.includes(p) ? "ir" : st.includes(p) ? "start" : "bench"]);
+      }
+      if (rows.length) m.set(l.id, rows);
     }
     return m;
-  }, [player, liveLeagues]);
+  }, [players, liveLeagues]);
+  // Benched (healthy or not) — players sitting in an IR spot are not counted: they can't start anyway.
+  const notStarting = useCallback((id: string) => !!roleIn.get(id)?.some(([, r]) => r === "bench"), [roleIn]);
+  const notStartingCount = useMemo(() => [...roleIn.keys()].filter(notStarting).length, [roleIn, notStarting]);
+  // Per picked player: how many leagues he's starting / on the bench / on IR.
+  const perPlayer = useMemo(() => {
+    const m = new Map<string, Record<Role, number>>(players.map((p) => [p, { start: 0, bench: 0, ir: 0 }]));
+    roleIn.forEach((rows) => rows.forEach(([p, r]) => { const c = m.get(p); if (c) c[r]++; }));
+    return m;
+  }, [players, roleIn]);
 
   // Injured players per league (live rosters once loaded): who's listed Out/IR/etc. on the active roster, and on IR spots.
   const injured = useMemo(() => {
@@ -237,9 +275,9 @@ export default function LineupDesk({
         (!onlyIssues || issues.has(l.id)) &&
         (!onlyInj || injOk(l.id)) &&
         (!onlyRoom || roomLeagues.has(l.id)) &&
-        (!player || roleIn.has(l.id))
+        (!player || (roleIn.has(l.id) && (!pNotStart || notStarting(l.id))))
     );
-  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, player, roleIn]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, player, roleIn, pNotStart, notStarting]);
 
   // Players you roster anywhere, for the "Filter by player" search (most leagues first).
   const exposure = useMemo(() => {
@@ -251,27 +289,47 @@ export default function LineupDesk({
     const t = pQ.trim().toLowerCase();
     if (!pmap || t.length < 2) return [];
     return [...exposure.entries()]
-      .filter(([id]) => pmap[id]?.n.toLowerCase().includes(t))
+      .filter(([id]) => !players.includes(id) && pmap[id]?.n.toLowerCase().includes(t))
       .sort((a, b) => b[1] - a[1])
       .slice(0, 8);
-  }, [pQ, pmap, exposure]);
+  }, [pQ, pmap, exposure, players]);
+  // Everyone you roster whose game is on Thursday this week (Pacific time) and hasn't kicked off yet.
+  const thursdayIds = useMemo(() => {
+    if (!pmap || !kick) return [];
+    return [...exposure.entries()]
+      .filter(([id]) => {
+        const t = pmap[id]?.t;
+        const k = t ? kick[t] : undefined;
+        return !!k && kickoffSlot(k) === "THU" && Date.parse(k) > now;
+      })
+      .sort((a, b) => b[1] - a[1])
+      .map(([id]) => id);
+  }, [pmap, kick, exposure, now]);
+  const thursdayOn = thursdayIds.length > 0 && players.length === thursdayIds.length && thursdayIds.every((id) => players.includes(id));
 
-  const playerRef = useRef<string | null>(initialPlayer);
+  const playerRef = useRef<string[]>(initialPlayers);
   const select = useCallback((id: string) => {
     setActiveId(id);
     // Update the address bar only (shareable / survives reload) — no server round-trip per league.
     const p = playerRef.current;
-    window.history.replaceState(null, "", `${window.location.pathname}?${p ? `player=${encodeURIComponent(p)}&` : ""}league=${id}`);
+    window.history.replaceState(null, "", `${window.location.pathname}?${p.length ? `player=${p.map(encodeURIComponent).join(",")}&` : ""}league=${id}`);
   }, []);
-  const choosePlayer = (id: string | null) => {
-    playerRef.current = id;
-    setPlayer(id);
+  // Replace the picked players; jumps to the first league holding one of them (unless the open league already has one).
+  const setPicked = (ids: string[]) => {
+    playerRef.current = ids;
+    setPlayers(ids);
     setPQ("");
-    if (id) {
-      const first = liveLeagues.find((l) => l.players.includes(id));
-      if (first) select(first.id);
-    } else if (activeId) select(activeId);
+    if (ids.length === 0) setPNotStart(false);
+    const cur = liveLeagues.find((l) => l.id === activeId);
+    if (ids.length && !(cur && ids.some((p) => cur.players.includes(p)))) {
+      const first = liveLeagues.find((l) => ids.some((p) => l.players.includes(p)));
+      if (first) return select(first.id);
+    }
+    if (activeId) select(activeId);
   };
+  const choosePlayer = (id: string | null) => setPicked(id ? [id] : []);
+  const addPlayers = (ids: string[]) => setPicked([...players, ...ids.filter((id) => !players.includes(id))].slice(0, 60));
+  const removePlayer = (id: string) => setPicked(players.filter((p) => p !== id));
 
   const nav = shown.length ? shown : leagues;
   const idx = nav.findIndex((l) => l.id === activeId);
@@ -527,51 +585,78 @@ export default function LineupDesk({
               <option value="tiers">My tiers + projection</option>
             </select>
           </div>
-          {player ? (
-            <div className="pf">
-              <PlayerAvatar playerId={player} pos={pmap?.[player]?.p} size={36} />
-              <div className="pf-txt">
-                <b>{pmap?.[player]?.n ?? player}</b>
-                <small>
-                  {pmap?.[player]?.p} · {pmap?.[player]?.t || "FA"}
-                  {pmap?.[player]?.inj ? <em> · {pmap[player].inj}</em> : null}
-                  {(() => {
-                    const k = pmap?.[player]?.t && kick ? kick[pmap[player].t] : undefined;
-                    return k ? ` · ${formatPacific(new Date(k))}${Date.parse(k) > now ? ` (in ${formatCountdown(Date.parse(k) - now)})` : " · started"}` : "";
-                  })()}
-                </small>
-                <span className="pf-counts">
-                  {(() => {
-                    const c = { start: 0, bench: 0, ir: 0 };
-                    roleIn.forEach((r) => c[r]++);
-                    return (
-                      <>
-                        <i className="st">Starting {c.start}</i>
-                        <i>Bench {c.bench}</i>
-                        {c.ir > 0 && <i>IR {c.ir}</i>}
-                      </>
-                    );
-                  })()}
-                </span>
+          {thursdayIds.length > 0 && (
+            <button
+              type="button"
+              className={`chip-filter pf-thu ${thursdayOn ? "on" : ""}`}
+              onClick={() => setPicked(thursdayOn ? [] : thursdayIds)}
+              title={"Every player you roster in a Thursday game that hasn't started:\n" + thursdayIds.map((id) => pmap?.[id]?.n ?? id).join("\n")}
+            >
+              Thursday games · {thursdayIds.length} player{thursdayIds.length === 1 ? "" : "s"}
+            </button>
+          )}
+          {player && (
+            <div className="pf pf-multi">
+              <div className="pf-mhead">
+                <b>{players.length} player{players.length === 1 ? "" : "s"} · {roleIn.size} league{roleIn.size === 1 ? "" : "s"}</b>
+                <button type="button" className="link" onClick={() => setPicked([])}>Clear all</button>
               </div>
-              <button type="button" className="pf-x" onClick={() => choosePlayer(null)} aria-label="Show all leagues" title="Show all leagues">×</button>
-            </div>
-          ) : (
-            <div className="pf-search">
-              <input className="input" placeholder="Filter by player…" value={pQ} onChange={(e) => setPQ(e.target.value)} aria-label="Filter leagues by player" />
-              {pOptions.length > 0 && (
-                <div className="pf-opts">
-                  {pOptions.map(([id, n]) => (
-                    <button key={id} type="button" onClick={() => choosePlayer(id)}>
-                      <PlayerAvatar playerId={id} pos={pmap?.[id]?.p} size={22} />
-                      <span>{pmap?.[id]?.n}</span>
-                      <small>{pmap?.[id]?.p}{pmap?.[id]?.inj ? ` · ${pmap[id].inj}` : ""} · {n} league{n === 1 ? "" : "s"}</small>
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div className="pf-plist">
+                {players.map((id) => {
+                  const c = perPlayer.get(id) ?? { start: 0, bench: 0, ir: 0 };
+                  const t = pmap?.[id]?.t;
+                  const k = t && kick ? kick[t] : undefined;
+                  return (
+                    <div key={id} className="pf-prow">
+                      <PlayerAvatar playerId={id} pos={pmap?.[id]?.p} size={28} />
+                      <div className="pf-txt">
+                        <b>{pmap?.[id]?.n ?? id}</b>
+                        <small>
+                          {pmap?.[id]?.p} · {t || "FA"}
+                          {pmap?.[id]?.inj ? <em> · {pmap[id].inj}</em> : null}
+                          {k ? ` · ${formatPacific(new Date(k))}${Date.parse(k) > now ? ` (in ${formatCountdown(Date.parse(k) - now)})` : " · started"}` : ""}
+                        </small>
+                        <span className="pf-counts">
+                          <i className="st">Starting {c.start}</i>
+                          <i className={c.bench ? "bn" : ""}>Bench {c.bench}</i>
+                          {c.ir > 0 && <i>IR {c.ir}</i>}
+                        </span>
+                      </div>
+                      <button type="button" className="pf-x" onClick={() => removePlayer(id)} aria-label={`Remove ${pmap?.[id]?.n ?? id}`} title="Remove">×</button>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="pf-mode">
+                <button type="button" className={`chip-filter ${!pNotStart ? "on" : ""}`} onClick={() => setPNotStart(false)}>
+                  All their leagues ({roleIn.size})
+                </button>
+                <button
+                  type="button"
+                  className={`chip-filter ${pNotStart ? "on" : ""}`}
+                  onClick={() => setPNotStart(true)}
+                  title="Only leagues where one of these players is on your bench instead of starting (IR spots not counted)"
+                >
+                  Not starting ({notStartingCount})
+                </button>
+              </div>
+              {!liveState.loading && notStartingCount === 0 && roleIn.size > 0 && <p className="pf-allok">✓ Starting in every league you have them</p>}
             </div>
           )}
+          <div className="pf-search">
+            <input className="input" placeholder={player ? "Add another player…" : "Filter by player…"} value={pQ} onChange={(e) => setPQ(e.target.value)} aria-label="Filter leagues by player" />
+            {pOptions.length > 0 && (
+              <div className="pf-opts">
+                {pOptions.map(([id, n]) => (
+                  <button key={id} type="button" onClick={() => addPlayers([id])}>
+                    <PlayerAvatar playerId={id} pos={pmap?.[id]?.p} size={22} />
+                    <span>{pmap?.[id]?.n}</span>
+                    <small>{pmap?.[id]?.p}{pmap?.[id]?.inj ? ` · ${pmap[id].inj}` : ""} · {n} league{n === 1 ? "" : "s"}</small>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <input className="input" placeholder={`Search ${player ? shown.length : leagues.length} leagues…`} value={q} onChange={(e) => setQ(e.target.value)} />
           {filterTools}
           <div className="ldk-list" ref={listRef}>
@@ -595,7 +680,7 @@ export default function LineupDesk({
                         {irOpenOf(l) > 0 ? <span className="ld-iropen"> · {irOpenOf(l)} IR open</span> : <span className="ld-irfull"> · IR full</span>}
                       </em>
                     ) : null}
-                    {player && roleIn.has(l.id) ? <em className={`pf-role ${roleIn.get(l.id)}`}>{roleIn.get(l.id) === "start" ? "starting" : roleIn.get(l.id) === "ir" ? "on IR" : "bench"}</em> : null}
+                    {player && roleIn.has(l.id) ? <RoleTags rows={roleIn.get(l.id)!} name={(id) => pmap?.[id]?.n ?? id} multi={players.length > 1} /> : null}
                   </small>
                 </span>
                 <a className="ld-out" href={sleeperTeamUrl(l.id)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Open in Sleeper">
@@ -609,12 +694,12 @@ export default function LineupDesk({
         <div className="ldk-main">
           {player && (
             <div className="pf-mobile">
-              <PlayerAvatar playerId={player} pos={pmap?.[player]?.p} size={26} />
+              <PlayerAvatar playerId={players[0]} pos={pmap?.[players[0]]?.p} size={26} />
               <span>
-                <b>{pmap?.[player]?.n ?? player}</b> · {shown.length} league{shown.length === 1 ? "" : "s"}
-                {pmap?.[player]?.inj ? <em> · {pmap[player].inj}</em> : null}
+                <b>{players.length === 1 ? pmap?.[players[0]]?.n ?? players[0] : `${players.length} players`}</b> · {shown.length} league{shown.length === 1 ? "" : "s"}
+                {pNotStart ? " not starting" : notStartingCount ? <em> · {notStartingCount} not starting</em> : " · all starting"}
               </span>
-              <button type="button" className="pf-x" onClick={() => choosePlayer(null)} aria-label="Show all leagues">×</button>
+              <button type="button" className="pf-x" onClick={() => setPicked([])} aria-label="Show all leagues">×</button>
             </div>
           )}
           <div className="ldk-mobtools">{filterTools}</div>
@@ -634,7 +719,7 @@ export default function LineupDesk({
               onIssues={reportIssues}
               onRefreshAll={liveState.reload}
               walk={walkInfo}
-              focusPlayer={player}
+              focusPlayers={players}
               position={idx >= 0 ? `${idx + 1} of ${nav.length}` : undefined}
             />
           )}

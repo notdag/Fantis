@@ -60,7 +60,7 @@ export default async function SetLineupPage({ searchParams }: { searchParams: Pr
   const order = await sleeperLeagueOrder([...new Set(leagueRows.map((l) => l.accountId).filter((x): x is string => !!x))], season);
   if (order.size > 0) leagues.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity) || a.name.localeCompare(b.name));
   return <LineupDesk leagues={leagues} week={week} season={season} initialId={initialId ?? null} initialWalk={walk === "alerts" || walk === "all" ? walk : null}
-      initialPlayer={player && /^[A-Z0-9]{1,12}$/.test(player) ? player : null}
+      initialPlayers={(player ?? "").split(",").filter((p) => /^[A-Z0-9]{1,12}$/.test(p)).slice(0, 30)}
     />;
 }
 
