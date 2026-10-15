@@ -109,6 +109,8 @@ export default function LineupDesk({
   const player = players.length > 0; // a player filter is on
   // "Not starting": only leagues where one of the picked players is on your bench instead of starting.
   const [pNotStart, setPNotStart] = useState(false);
+  // One picked player tapped: only his leagues (and, with "Not starting", only where HE is on the bench).
+  const [pFocus, setPFocus] = useState<string | null>(null);
   const [pQ, setPQ] = useState("");
   const [activeId, setActiveId] = useState<string | null>(() => {
     if (initialId && leagues.some((l) => l.id === initialId)) return initialId;
@@ -275,9 +277,12 @@ export default function LineupDesk({
         (!onlyIssues || issues.has(l.id)) &&
         (!onlyInj || injOk(l.id)) &&
         (!onlyRoom || roomLeagues.has(l.id)) &&
-        (!player || (roleIn.has(l.id) && (!pNotStart || notStarting(l.id))))
+        (!player ||
+          (pFocus
+            ? !!roleIn.get(l.id)?.some(([p, r]) => p === pFocus && (!pNotStart || r === "bench"))
+            : roleIn.has(l.id) && (!pNotStart || notStarting(l.id))))
     );
-  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, player, roleIn, pNotStart, notStarting]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, player, roleIn, pNotStart, notStarting, pFocus]);
 
   // Players you roster anywhere, for the "Filter by player" search (most leagues first).
   const exposure = useMemo(() => {
@@ -320,6 +325,7 @@ export default function LineupDesk({
     setPlayers(ids);
     setPQ("");
     if (ids.length === 0) setPNotStart(false);
+    if (pFocus && !ids.includes(pFocus)) setPFocus(null);
     const cur = liveLeagues.find((l) => l.id === activeId);
     if (ids.length && !(cur && ids.some((p) => cur.players.includes(p)))) {
       const first = liveLeagues.find((l) => ids.some((p) => l.players.includes(p)));
@@ -490,6 +496,99 @@ export default function LineupDesk({
     </>
   );
 
+  // Player filter panel: in the sidebar on desktop, above the lineup on phones (the sidebar is hidden under 900px).
+  const playerTools = (
+    <>
+          {thursdayIds.length > 0 && (
+            <button
+              type="button"
+              className={`chip-filter pf-thu ${thursdayOn ? "on" : ""}`}
+              onClick={() => setPicked(thursdayOn ? [] : thursdayIds)}
+              title={"Every player you roster in a Thursday game that hasn't started:\n" + thursdayIds.map((id) => pmap?.[id]?.n ?? id).join("\n")}
+            >
+              Thursday games · {thursdayIds.length} player{thursdayIds.length === 1 ? "" : "s"}
+            </button>
+          )}
+          {player && (
+            <div className="pf pf-multi">
+              <div className="pf-mhead">
+                <b>{players.length} player{players.length === 1 ? "" : "s"} · {roleIn.size} league{roleIn.size === 1 ? "" : "s"}</b>
+                <button type="button" className="link" onClick={() => setPicked([])}>Clear all</button>
+              </div>
+              <div className="pf-plist">
+                {players.map((id) => {
+                  const c = perPlayer.get(id) ?? { start: 0, bench: 0, ir: 0 };
+                  const t = pmap?.[id]?.t;
+                  const k = t && kick ? kick[t] : undefined;
+                  return (
+                    <div
+                      key={id}
+                      className={`pf-prow ${pFocus === id ? "on" : ""}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setPFocus(pFocus === id ? null : id)}
+                      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setPFocus(pFocus === id ? null : id))}
+                      title={pFocus === id ? "Showing only his leagues — click to show all picked players again" : "Show only his leagues"}
+                    >
+                      <PlayerAvatar playerId={id} pos={pmap?.[id]?.p} size={28} />
+                      <div className="pf-txt">
+                        <b>{pmap?.[id]?.n ?? id}</b>
+                        <small>
+                          {pmap?.[id]?.p} · {t || "FA"}
+                          {pmap?.[id]?.inj ? <em> · {pmap[id].inj}</em> : null}
+                          {k ? ` · ${formatPacific(new Date(k))}${Date.parse(k) > now ? ` (in ${formatCountdown(Date.parse(k) - now)})` : " · started"}` : ""}
+                        </small>
+                        <span className="pf-counts">
+                          <i className="st">Starting {c.start}</i>
+                          <i className={c.bench ? "bn" : ""}>Bench {c.bench}</i>
+                          {c.ir > 0 && <i>IR {c.ir}</i>}
+                        </span>
+                      </div>
+                      <button type="button" className="pf-x" onClick={(e) => { e.stopPropagation(); removePlayer(id); }} aria-label={`Remove ${pmap?.[id]?.n ?? id}`} title="Remove">×</button>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="pf-mode">
+                <button type="button" className={`chip-filter ${!pNotStart ? "on" : ""}`} onClick={() => setPNotStart(false)}>
+                  All their leagues ({roleIn.size})
+                </button>
+                <button
+                  type="button"
+                  className={`chip-filter ${pNotStart ? "on" : ""}`}
+                  onClick={() => setPNotStart(true)}
+                  title="Only leagues where one of these players is on your bench instead of starting (IR spots not counted)"
+                >
+                  Not starting ({notStartingCount})
+                </button>
+              </div>
+              {pFocus && (
+                <p className="pf-focusnote">
+                  Only {pmap?.[pFocus]?.n ?? pFocus}&rsquo;s {shown.length} league{shown.length === 1 ? "" : "s"}
+                  {pNotStart ? " where he's on your bench" : ""} ·{" "}
+                  <button type="button" className="link" onClick={() => setPFocus(null)}>show all {players.length}</button>
+                </p>
+              )}
+              {!liveState.loading && notStartingCount === 0 && roleIn.size > 0 && <p className="pf-allok">✓ Starting in every league you have them</p>}
+            </div>
+          )}
+          <div className="pf-search">
+            <input className="input" placeholder={player ? "Add another player…" : "Filter by player…"} value={pQ} onChange={(e) => setPQ(e.target.value)} aria-label="Filter leagues by player" />
+            {pOptions.length > 0 && (
+              <div className="pf-opts">
+                {pOptions.map(([id, n]) => (
+                  <button key={id} type="button" onClick={() => addPlayers([id])}>
+                    <PlayerAvatar playerId={id} pos={pmap?.[id]?.p} size={22} />
+                    <span>{pmap?.[id]?.n}</span>
+                    <small>{pmap?.[id]?.p}{pmap?.[id]?.inj ? ` · ${pmap[id].inj}` : ""} · {n} league{n === 1 ? "" : "s"}</small>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+    </>
+  );
+
   return (
     <section className="sec">
       <div className={`gd ${liveState.loading ? "busy" : alertPlayers.length ? "warn" : "ok"}`}>
@@ -585,78 +684,7 @@ export default function LineupDesk({
               <option value="tiers">My tiers + projection</option>
             </select>
           </div>
-          {thursdayIds.length > 0 && (
-            <button
-              type="button"
-              className={`chip-filter pf-thu ${thursdayOn ? "on" : ""}`}
-              onClick={() => setPicked(thursdayOn ? [] : thursdayIds)}
-              title={"Every player you roster in a Thursday game that hasn't started:\n" + thursdayIds.map((id) => pmap?.[id]?.n ?? id).join("\n")}
-            >
-              Thursday games · {thursdayIds.length} player{thursdayIds.length === 1 ? "" : "s"}
-            </button>
-          )}
-          {player && (
-            <div className="pf pf-multi">
-              <div className="pf-mhead">
-                <b>{players.length} player{players.length === 1 ? "" : "s"} · {roleIn.size} league{roleIn.size === 1 ? "" : "s"}</b>
-                <button type="button" className="link" onClick={() => setPicked([])}>Clear all</button>
-              </div>
-              <div className="pf-plist">
-                {players.map((id) => {
-                  const c = perPlayer.get(id) ?? { start: 0, bench: 0, ir: 0 };
-                  const t = pmap?.[id]?.t;
-                  const k = t && kick ? kick[t] : undefined;
-                  return (
-                    <div key={id} className="pf-prow">
-                      <PlayerAvatar playerId={id} pos={pmap?.[id]?.p} size={28} />
-                      <div className="pf-txt">
-                        <b>{pmap?.[id]?.n ?? id}</b>
-                        <small>
-                          {pmap?.[id]?.p} · {t || "FA"}
-                          {pmap?.[id]?.inj ? <em> · {pmap[id].inj}</em> : null}
-                          {k ? ` · ${formatPacific(new Date(k))}${Date.parse(k) > now ? ` (in ${formatCountdown(Date.parse(k) - now)})` : " · started"}` : ""}
-                        </small>
-                        <span className="pf-counts">
-                          <i className="st">Starting {c.start}</i>
-                          <i className={c.bench ? "bn" : ""}>Bench {c.bench}</i>
-                          {c.ir > 0 && <i>IR {c.ir}</i>}
-                        </span>
-                      </div>
-                      <button type="button" className="pf-x" onClick={() => removePlayer(id)} aria-label={`Remove ${pmap?.[id]?.n ?? id}`} title="Remove">×</button>
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="pf-mode">
-                <button type="button" className={`chip-filter ${!pNotStart ? "on" : ""}`} onClick={() => setPNotStart(false)}>
-                  All their leagues ({roleIn.size})
-                </button>
-                <button
-                  type="button"
-                  className={`chip-filter ${pNotStart ? "on" : ""}`}
-                  onClick={() => setPNotStart(true)}
-                  title="Only leagues where one of these players is on your bench instead of starting (IR spots not counted)"
-                >
-                  Not starting ({notStartingCount})
-                </button>
-              </div>
-              {!liveState.loading && notStartingCount === 0 && roleIn.size > 0 && <p className="pf-allok">✓ Starting in every league you have them</p>}
-            </div>
-          )}
-          <div className="pf-search">
-            <input className="input" placeholder={player ? "Add another player…" : "Filter by player…"} value={pQ} onChange={(e) => setPQ(e.target.value)} aria-label="Filter leagues by player" />
-            {pOptions.length > 0 && (
-              <div className="pf-opts">
-                {pOptions.map(([id, n]) => (
-                  <button key={id} type="button" onClick={() => addPlayers([id])}>
-                    <PlayerAvatar playerId={id} pos={pmap?.[id]?.p} size={22} />
-                    <span>{pmap?.[id]?.n}</span>
-                    <small>{pmap?.[id]?.p}{pmap?.[id]?.inj ? ` · ${pmap[id].inj}` : ""} · {n} league{n === 1 ? "" : "s"}</small>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          {playerTools}
           <input className="input" placeholder={`Search ${player ? shown.length : leagues.length} leagues…`} value={q} onChange={(e) => setQ(e.target.value)} />
           {filterTools}
           <div className="ldk-list" ref={listRef}>
@@ -692,17 +720,10 @@ export default function LineupDesk({
           </div>
         </aside>
         <div className="ldk-main">
-          {player && (
-            <div className="pf-mobile">
-              <PlayerAvatar playerId={players[0]} pos={pmap?.[players[0]]?.p} size={26} />
-              <span>
-                <b>{players.length === 1 ? pmap?.[players[0]]?.n ?? players[0] : `${players.length} players`}</b> · {shown.length} league{shown.length === 1 ? "" : "s"}
-                {pNotStart ? " not starting" : notStartingCount ? <em> · {notStartingCount} not starting</em> : " · all starting"}
-              </span>
-              <button type="button" className="pf-x" onClick={() => setPicked([])} aria-label="Show all leagues">×</button>
-            </div>
-          )}
-          <div className="ldk-mobtools">{filterTools}</div>
+          <div className="ldk-mobtools">
+            {playerTools}
+            {filterTools}
+          </div>
           <select className="input ldk-mobile" value={activeId ?? ""} onChange={(e) => select(e.target.value)}>
             {nav.map((l) => (
               <option key={l.id} value={l.id}>{issues.has(l.id) ? "● " : ""}{l.name}</option>
