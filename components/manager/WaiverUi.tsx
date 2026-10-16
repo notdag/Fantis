@@ -292,3 +292,50 @@ export function SwapArrow() {
     </svg>
   );
 }
+
+// A compact player chip (photo, name, one short line under it) for dense rows such as lineup swaps.
+export function MiniPlayer({ id, pmap, sub, empty = "Empty slot" }: { id: string | null; pmap: PlayerMap | null; sub?: React.ReactNode; empty?: string }) {
+  const e = id ? pmap?.[id] : undefined;
+  return (
+    <span className={`wpc-mini${id ? "" : " none"}`}>
+      {id ? <PlayerAvatar playerId={id} pos={e?.p} size={28} /> : <span className="wpc-mininone" aria-hidden>—</span>}
+      <span className="wpc-minitxt">
+        <b>{id ? e?.n ?? id : empty}</b>
+        {sub != null && <small>{sub}</small>}
+      </span>
+    </span>
+  );
+}
+
+// One lineup change: slot badge · who leaves the slot → who takes it · why.
+export function SwapLine({
+  slot,
+  outId,
+  inId,
+  pmap,
+  outSub,
+  inSub,
+  why,
+  whyTone,
+}: {
+  slot: string;
+  outId: string | null;
+  inId: string | null;
+  pmap: PlayerMap | null;
+  outSub?: React.ReactNode;
+  inSub?: React.ReactNode;
+  why?: React.ReactNode;
+  whyTone?: "up" | "hurt" | "down" | "";
+}) {
+  return (
+    <div className="wpc-sw">
+      <span className="wpc-slot">{slot}</span>
+      <MiniPlayer id={outId} pmap={pmap} sub={outSub} />
+      <svg className="wpc-swarrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-label="replaced by">
+        <path d="M5 12h14M13 6l6 6-6 6" />
+      </svg>
+      <MiniPlayer id={inId} pmap={pmap} sub={inSub} />
+      {why ? <span className={`wpc-why sm ${whyTone ?? ""}`}>{why}</span> : <span />}
+    </div>
+  );
+}

@@ -3319,3 +3319,15 @@ Shared presentation pieces in **`components/manager/WaiverUi.tsx`** (no data, no
 ### Cleanup: prototypes removed (2026-10-16; owner picked "5")
 
 Deleted `app/proto/*` and `components/proto/*` (the A–G redesign prototypes); the one stylesheet still in use moved to `components/manager/weekCommand.css`. `master` has no commits of its own, so `git merge --ff-only command-center-2` on master brings it level with production.
+
+### Manager UI audit: Optimize + Mass Drop as cards, live Matchup tab, one-line Sleeper connect bar, Rosters grid (2026-10-16; owner: "make sure all the pages incorporate the new UI … impeccable audit … good for desktop users")
+
+Audited every /manager page at 1440×900 on real data (temporary copies, deleted). Fixed:
+- **Optimize** (`BulkOptimize.tsx`): each league is a `.wpc` card — #number first, "N changes" pill, one `SwapLine` per change (slot badge · player out → player in, both with photo and "POS · #rank · pts", a reason pill: higher projection / ranked higher / slot move / replacing an unavailable player), the gain big with current → best, Choose players and status in the foot. The nested 640px scroll box is gone (page scroll only). New shared `MiniPlayer` / `SwapLine` in `WaiverUi.tsx` (`.wpc-sw` styles).
+- **Mass Drop** (`BulkDrop.tsx`): cards — Drop card (red) ⇄ "Goes to waivers" or the add/claim card, Starting / Bench / On IR and ★ Priority pills.
+- **League Matchup tab** (`MatchupDetail.tsx`): showed "Empty slot" for every starter after the week rolled over (the stored row was synced before Sleeper had the new week's lineups). It now reads that week's matchup live from Sleeper (public, cache-busted `getMatchups`) for starters and points, keeps stored projections only for players still in the same slot, and says "Live from Sleeper" / "From the last sync".
+- **Sleeper connect** (`ConnectWriteAccess.tsx`): when not connected it's a one-line amber bar ("Sleeper not connected … Connect Sleeper") instead of a 300px instructions card above every tool; the how-to opens on click (`startOpen` for Set lineups, which already wraps it in its own toggle).
+- **League Rosters** (`LeagueRosters.tsx`): teams side by side in a grid on desktop (`.rosgrid`), your team first and outlined.
+- **Lineups & weekly planner → Lineups list**: league number first, sorted by alerts then league number.
+- League names in every card wrap to two lines instead of cutting off.
+Not changed (noted): Matchups (More) is still the synced snapshot — Live scores is the live version; Injuries / Byes list one row per player-per-league (out of the menu); Trades & claims / Activity need the Sleeper login / admin cookie to show rows, so they weren't seen. tsc clean; lint = the pre-existing BulkOptimize memo findings and ConnectWriteAccess setState-in-effect.

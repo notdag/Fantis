@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { getMatchups } from "@/lib/sleeper";
+import type { SleeperMatchupRow } from "@/lib/types";
 import { posChipStyle } from "@/lib/players";
 import { buildStartingSlots } from "@/lib/rosterSlots";
 import { usePlayerMap } from "@/lib/usePlayerMap";
@@ -70,6 +73,8 @@ export default function MatchupDetail({
   leagueId,
   leagueName,
   week,
+  myRosterId,
+  opponentRosterId,
   myPoints,
   myStarters,
   myStartersPoints,
@@ -86,6 +91,8 @@ export default function MatchupDetail({
   leagueId: string;
   leagueName: string;
   week: number;
+  myRosterId: number;
+  opponentRosterId: number | null;
   myPoints: number;
   myStarters: string[];
   myStartersPoints: number[];
@@ -101,8 +108,49 @@ export default function MatchupDetail({
 }) {
   const { pmap, loading: pmapLoading, error: pmapError, retry: retryPmap } = usePlayerMap();
 
+  // The stored row is from the last full sync — right after the week rolls over it can still be empty. Read this week's
+  // matchup straight from Sleeper (public, read-only) and use its starters/points; stored projections are kept only for
+  // players who are still in the same slot.
+  const [live, setLive] = useState<{ me: SleeperMatchupRow; opp: SleeperMatchupRow | null } | null>(null);
+  const [liveState, setLiveState] = useState<"loading" | "live" | "stored">("loading");
+  useEffect(() => {
+    let off = false;
+    getMatchups(leagueId, week)
+      .then((rows) => {
+        if (off) return;
+        const all = (rows ?? []) as unknown as SleeperMatchupRow[];
+        const me = all.find((r) => r.roster_id === myRosterId);
+        if (!me) return setLiveState("stored");
+        const opp =
+          (me.matchup_id != null ? all.find((r) => r.matchup_id === me.matchup_id && r.roster_id !== myRosterId) : undefined) ??
+          (opponentRosterId != null ? all.find((r) => r.roster_id === opponentRosterId) : undefined) ??
+          null;
+        setLive({ me, opp });
+        setLiveState("live");
+      })
+      .catch(() => !off && setLiveState("stored"));
+    return () => {
+      off = true;
+    };
+  }, [leagueId, week, myRosterId, opponentRosterId]);
+  const keepProj = (stored: string[], proj: number[], now: string[]): (number | undefined)[] => now.map((id, i) => (stored[i] === id ? proj[i] : undefined));
+  const ms = live ? live.me.starters ?? [] : myStarters;
+  const mine = {
+    starters: ms,
+    points: live ? live.me.starters_points ?? [] : myStartersPoints,
+    proj: live ? keepProj(myStarters, myStartersProjPoints, ms) : myStartersProjPoints,
+    total: live ? live.me.points ?? myPoints : myPoints,
+  };
+  const os = live?.opp ? live.opp.starters ?? [] : opponentStarters;
+  const theirs = {
+    starters: os,
+    points: live?.opp ? live.opp.starters_points ?? [] : opponentStartersPoints,
+    proj: live?.opp ? keepProj(opponentStarters, opponentStartersProjPoints, os) : opponentStartersProjPoints,
+    total: live?.opp ? live.opp.points ?? opponentPoints : opponentPoints,
+  };
+
   const slots = buildStartingSlots(rosterPositions);
-  const leading = opponentPoints != null ? myPoints - opponentPoints : null;
+  const leading = theirs.total != null ? mine.total - theirs.total : null;
 
   return (
     <>
@@ -111,6 +159,7 @@ export default function MatchupDetail({
           <div className="mgraccentbar" />
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
             <h1>Week {week} matchup</h1>
+            <span className="portmeta">{liveState === "live" ? "Live from Sleeper" : liveState === "loading" ? "Reading Sleeper…" : "From the last sync"}</span>
             <Link href={`/manager/${leagueId}`} className="link">
               ← {leagueName}
             </Link>
@@ -121,7 +170,7 @@ export default function MatchupDetail({
           <div style={{ textAlign: "center" }}>
             <div className="tname" style={{ fontSize: 15 }}>You</div>
             <div style={{ fontSize: 32, fontWeight: 800, color: leading != null && leading > 0 ? "var(--mint)" : "var(--bone)" }}>
-              {myPoints.toFixed(1)}
+              {mine.total.toFixed(1)}
             </div>
             {myProjPoints != null && (
               <div className="hint" style={{ margin: 0 }}>proj {myProjPoints.toFixed(1)}</div>
@@ -131,7 +180,7 @@ export default function MatchupDetail({
           <div style={{ textAlign: "center" }}>
             <div className="tname" style={{ fontSize: 15 }}>{opponentTeamName ?? "Opponent"}</div>
             <div style={{ fontSize: 32, fontWeight: 800, color: leading != null && leading < 0 ? "var(--mint)" : "var(--bone)" }}>
-              {opponentPoints != null ? opponentPoints.toFixed(1) : "—"}
+              {theirs.total != null ? theirs.total.toFixed(1) : "—"}
             </div>
             {opponentProjPoints != null && (
               <div className="hint" style={{ margin: 0 }}>proj {opponentProjPoints.toFixed(1)}</div>
@@ -161,17 +210,17 @@ export default function MatchupDetail({
                 {slots.map((slot, i) => (
                   <div className="mgrrow static" key={slot.key}>
                     <Side
-                      playerId={myStarters[i]}
-                      points={myStartersPoints[i]}
-                      projected={myStartersProjPoints[i]}
+                      playerId={mine.starters[i]}
+                      points={mine.points[i]}
+                      projected={mine.proj[i]}
                       pmap={pmap}
                       align="left"
                     />
                     <span className="portmeta" style={{ minWidth: 44, textAlign: "center" }}>{slot.code}</span>
                     <Side
-                      playerId={opponentStarters[i]}
-                      points={opponentStartersPoints[i]}
-                      projected={opponentStartersProjPoints[i]}
+                      playerId={theirs.starters[i]}
+                      points={theirs.points[i]}
+                      projected={theirs.proj[i]}
                       pmap={pmap}
                       align="right"
                     />

@@ -57,6 +57,8 @@ export default async function MatchupPage({
       leagueId={league.id}
       leagueName={league.name}
       week={matchup.week}
+      myRosterId={matchup.myRosterId}
+      opponentRosterId={matchup.opponentRosterId}
       myPoints={matchup.myPoints}
       myStarters={matchup.myStarters}
       myStartersPoints={matchup.myStartersPoints}

@@ -1130,7 +1130,7 @@ function LineupBody({
       {!token && (
         <details className="sl-connect">
           <summary>Connect Sleeper to save lineups from here (moves stay on this screen until then)</summary>
-          <ConnectWriteAccess onTokenReady={setToken} />
+          <ConnectWriteAccess onTokenReady={setToken} startOpen />
         </details>
       )}
 

@@ -5,12 +5,10 @@ import { bulkResultTone, type BulkTask, type TaskStatus } from "@/lib/bulkRun";
 import { runBulkOps, opsSummaryExtra } from "@/lib/bulkOps";
 import { fetchLiveLeague, preflightRosters } from "@/lib/liveRosters";
 import { addDropFreeAgent, claimWaiver } from "@/lib/sleeperWrite";
-import { posChipStyle } from "@/lib/players";
 import type { PlayerMap } from "@/lib/types";
 import type { PlayerPrefs } from "@/lib/playerPrefs";
 import type { LineupLeague } from "./LineupManager";
-import { PlayerAvatar } from "./Avatar";
-import { DataTable, TableRow, TableHeaderRow } from "./DataRow";
+import { CardCheck, LeagueHead, PlayerCard, SwapArrow } from "./WaiverUi";
 import { BulkConfirm, StatusCell } from "./BulkConfirm";
 import { useRefreshLeagues } from "./useRefreshLeagues";
 
@@ -391,39 +389,45 @@ export default function BulkDrop({
               {summary}
             </p>
           )}
-          <div className="mgrtable-scroll">
-            <DataTable>
-              <TableHeaderRow>
-                <span style={{ width: 22 }} />
-                <span style={{ flex: 1 }}>Player · League</span>
-                <span style={{ minWidth: 110 }}>Where</span>
-                <span style={{ minWidth: 90 }}>Result</span>
-              </TableHeaderRow>
-              {visible.map((r) => {
-                const e = pmap?.[r.playerId];
-                return (
-                  <TableRow key={r.key} style={finished(r) ? { opacity: 0.6 } : undefined}>
-                    <input
-                      type="checkbox"
-                      checked={isPicked(r) && !finished(r)}
-                      disabled={running || finished(r)}
-                      onChange={(ev) => setPicked((p) => ({ ...p, [r.key]: ev.target.checked }))}
-                    />
-                    <PlayerAvatar playerId={r.playerId} pos={e?.p} size={24} />
-                    <span className="tname" style={{ flex: 1 }}>
-                      {e?.n ?? r.playerId}
-                      {e?.p && <span className="pos" style={{ ...posChipStyle(e.p), marginLeft: 6 }}>{e.p}</span>}
-                      {r.priority && <span className="portmeta" style={{ marginLeft: 6, color: "var(--amber)" }}>★ Priority</span>}
-                      <span className="portmeta" style={{ display: "block", fontWeight: 400 }}>{r.leagueName}</span>
-                    </span>
-                    <span className="portmeta" style={{ minWidth: 110, color: r.where === "starting" ? "var(--amber)" : undefined }}>
-                      {r.where === "starting" ? "starting" : r.where === "IR" ? "on IR" : "bench"}
-                    </span>
-                    <StatusCell status={status[r.key]} />
-                  </TableRow>
-                );
-              })}
-            </DataTable>
+          <div className="wpc-list">
+            {visible.map((r) => {
+              const on = isPicked(r) && !finished(r);
+              return (
+                <article key={r.key} className={`wpc${on ? " on" : ""}${finished(r) ? " dim" : ""}`}>
+                  <CardCheck
+                    on={on}
+                    disabled={running || finished(r)}
+                    onToggle={() => setPicked((p) => ({ ...p, [r.key]: !on }))}
+                    label={`Drop ${nameOf(r.playerId)} in ${r.leagueName}`}
+                  />
+                  <LeagueHead
+                    name={r.leagueName}
+                    href={`/manager/${r.leagueId}/team`}
+                    tags={[
+                      r.where === "starting"
+                        ? { text: "Starting", tone: "pend" as const, title: "He's in your lineup this week" }
+                        : { text: r.where === "IR" ? "On IR" : "Bench" },
+                      ...(r.priority ? [{ text: "★ Priority", tone: "bad" as const, title: "On your Priority list" }] : []),
+                    ]}
+                  />
+                  <div className="wpc-swap">
+                    <PlayerCard id={r.playerId} pmap={pmap} verb={replaceWith && claimOnly ? "Drop if claim wins" : "Drop"} variant="drop" />
+                    <SwapArrow />
+                    {replaceWith ? (
+                      <PlayerCard id={replaceWith} pmap={pmap} verb={claimOnly ? "Claim" : "Add"} variant="add" />
+                    ) : (
+                      <PlayerCard id={null} pmap={pmap} verb="Released" variant="open" title="Goes to waivers" sub="other teams can claim him" />
+                    )}
+                  </div>
+                  <div className="wpc-side" />
+                  {status[r.key] && (
+                    <div className="wpc-foot">
+                      <span className="wpc-status"><StatusCell status={status[r.key]} /></span>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </div>
         </>
       )}

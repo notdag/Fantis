@@ -70,7 +70,7 @@ function LeagueRow({
   if (!roster) {
     return (
       <TableRow>
-        <span className="tname" style={{ flex: 1 }}>{item.league.name}</span>
+        <span className="tname wpc-lgline" style={{ flex: 1 }}>{numFirst(item.league.name)}</span>
         <span className="hint" style={{ margin: 0 }}>No roster synced yet.</span>
       </TableRow>
     );
@@ -238,6 +238,18 @@ function LeagueRow({
   );
 }
 
+// "#181" leads the name, so 200 near-identical league names are easy to tell apart.
+const leagueNum = (name: string) => Number(name.match(/#\s?(\d{1,4})/)?.[1] ?? 9999);
+function numFirst(name: string) {
+  const m = name.match(/#\s?(\d{1,4})/);
+  if (!m) return name;
+  return (
+    <>
+      <b className="fos-num">#{m[1]}</b> {name.replace(m[0], "").replace(/\s{2,}/g, " ").trim()}
+    </>
+  );
+}
+
 export default function LineupManager({
   leagues: everyLeague,
   currentWeek: serverWeek,
@@ -349,7 +361,10 @@ export default function LineupManager({
     };
   }, []);
 
-  const needsAttention = useMemo(() => leagues.filter((l) => l.alertCount > 0), [leagues]);
+  const needsAttention = useMemo(
+    () => leagues.filter((l) => l.alertCount > 0).sort((a, b) => b.alertCount - a.alertCount || leagueNum(a.league.name) - leagueNum(b.league.name)),
+    [leagues]
+  );
   const rest = useMemo(() => leagues.filter((l) => l.alertCount === 0), [leagues]);
 
   return (

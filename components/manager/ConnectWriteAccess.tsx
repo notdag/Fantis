@@ -30,10 +30,13 @@ function formatExpiry(expiresAt: number): string {
 export default function ConnectWriteAccess({
   onTokenReady,
   compact = false,
+  startOpen = false,
 }: {
   onTokenReady: (token: string | null) => void;
   // When connected, show a small status pill (for a page's top-right corner) instead of the full card.
   compact?: boolean;
+  // Show the how-to right away (when the caller already wraps this in its own "Connect" toggle).
+  startOpen?: boolean;
 }) {
   const [mounted, setMounted] = useState(false);
   const [tokenInput, setTokenInput] = useState("");
@@ -42,6 +45,8 @@ export default function ConnectWriteAccess({
 
   const bookmarkletRef = useRef<HTMLAnchorElement>(null);
   const [copied, setCopied] = useState(false);
+  // Not connected: a one-line bar by default so the tool below stays above the fold; the how-to opens on click.
+  const [showHow, setShowHow] = useState(startOpen);
 
   useEffect(() => {
     setMounted(true);
@@ -158,8 +163,24 @@ export default function ConnectWriteAccess({
     );
   }
 
+  if (!showHow)
+    return (
+      <div className="wa-connbar">
+        <i aria-hidden />
+        <span>
+          <b>Sleeper not connected</b> — you can look around; sending changes needs your Sleeper login (kept in this browser only).
+        </span>
+        <button type="button" className="btn sm" onClick={() => setShowHow(true)}>
+          Connect Sleeper
+        </button>
+      </div>
+    );
+
   return (
     <div className="card sync" style={{ marginBottom: 16 }}>
+      <button type="button" className="link" style={{ float: "right" }} onClick={() => setShowHow(false)}>
+        Hide
+      </button>
       <p className="hint" style={{ margin: 0 }}>
         Setting lineups and IR moves here requires a real Sleeper login session, since Sleeper has
         no public write API — this is the same session sleeper.com itself uses. This is your live

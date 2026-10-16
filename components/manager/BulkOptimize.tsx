@@ -20,7 +20,7 @@ import { scoringKey } from "@/lib/scoringKey";
 import type { PlayerPrefs } from "@/lib/playerPrefs";
 import type { LineupLeague } from "./LineupManager";
 import { StatCard, StatCardGrid } from "./StatCard";
-import { DataTable, TableRow, TableHeaderRow } from "./DataRow";
+import { CardCheck, LeagueHead, SwapLine } from "./WaiverUi";
 import { BulkConfirm, StatusCell } from "./BulkConfirm";
 import { useRefreshLeagues } from "./useRefreshLeagues";
 import { useCuratedRanks } from "./useCuratedRanks";
@@ -653,6 +653,16 @@ export default function BulkOptimize({
     }
     return "higher projection";
   };
+  const swapItems = (r: Row) =>
+    view(r).changes.map((c, _i, all) => {
+      const moved = !!c.in && all.some((o) => o.out === c.in);
+      const why = view(r).edited ? "your pick" : moved ? "slot move" : reason(r, c);
+      const tone: "up" | "hurt" | "down" | "" =
+        why === "replacing an unavailable player" || why === "never start" ? "hurt" : why === "slot move" || why === "your pick" ? "" : "up";
+      return { c, why, tone, moved };
+    });
+  const subOf = (r: Row, id: string | null) =>
+    id ? `${pmap?.[id]?.p ?? ""} · ${rankLabel(id)} · ${r.proj(id).toFixed(1)} pts${flag(id)}` : undefined;
   const swapText = (r: Row) =>
     view(r).changes.map((c, _i, all) => {
       // A player who leaves one slot and shows up in another is a slot shuffle (e.g. RB ↔ FLEX), not a bench/start change.
@@ -1334,46 +1344,63 @@ export default function BulkOptimize({
               )}
               {summary && <p className="hint" style={{ color: "var(--bone)" }}>{summary}</p>}
 
-              <div style={{ maxHeight: 640, overflowY: "auto" }}>
-                <DataTable>
-                  <TableHeaderRow>
-                    <span style={{ width: 22 }} />
-                    <span style={{ flex: 1 }}>League · swaps</span>
-                    <span style={{ minWidth: 130 }}>Projected</span>
-                    <span style={{ minWidth: 90 }}>Result</span>
-                  </TableHeaderRow>
-                  {rows.map((r) => (
-                    <TableRow key={r.key} style={finished(r) ? { opacity: 0.6 } : undefined}>
-                      <input
-                        type="checkbox"
-                        checked={!deselected.has(r.key) && !finished(r)}
+              <div className="wpc-list">
+                {rows.map((r) => {
+                  const v = view(r);
+                  const on = !deselected.has(r.key) && !finished(r);
+                  const multi = selectedWeek === "all" || selectedWeek === "ahead";
+                  const locks = r.week === currentWeek ? lockedNotes(r) : [];
+                  return (
+                    <article key={r.key} className={`wpc${on ? " on" : ""}${finished(r) ? " dim" : ""}`}>
+                      <CardCheck
+                        on={on}
                         disabled={finished(r) || running}
-                        onChange={() => toggle(r.key)}
+                        onToggle={() => toggle(r.key)}
+                        label={`Set the lineup in ${r.leagueName}${multi ? ` for week ${r.week}` : ""}`}
                       />
-                      <span className="tname" style={{ flex: 1 }}>
-                        {selectedWeek === "all" || selectedWeek === "ahead" ? `Week ${r.week} · ${r.leagueName}` : r.leagueName}
-                        {swapText(r).map((t, i) => (
-                          <span key={i} className="portmeta" style={{ display: "block", fontWeight: 400 }}>{t}</span>
+                      <div>
+                        {multi && <span className="wpc-wk">WEEK {r.week}</span>}
+                        <LeagueHead
+                          name={r.leagueName}
+                          href={`/manager/lineup?league=${r.leagueId}`}
+                          tags={[
+                            { text: `${v.changes.length} change${v.changes.length === 1 ? "" : "s"}` },
+                            ...(v.edited ? [{ text: "edited by you", tone: "pend" as const }] : []),
+                          ]}
+                        />
+                      </div>
+                      <div className="wpc-swaps">
+                        {swapItems(r).map(({ c, why, tone }, i) => (
+                          <SwapLine
+                            key={i}
+                            slot={c.slotCode}
+                            outId={c.out}
+                            inId={c.in}
+                            pmap={pmap}
+                            outSub={subOf(r, c.out)}
+                            inSub={subOf(r, c.in)}
+                            why={why}
+                            whyTone={tone}
+                          />
                         ))}
-                        {r.week === currentWeek &&
-                          lockedNotes(r).map((t, i) => (
-                            <span key={"lk" + i} className="portmeta" style={{ display: "block", fontWeight: 400, color: "var(--amber)" }}>🔒 {t}</span>
-                          ))}
-                        {view(r).changes.length === 0 && (
-                          <span className="portmeta" style={{ display: "block", fontWeight: 400 }}>No changes — matches what&rsquo;s on Sleeper now.</span>
-                        )}
+                        {v.changes.length === 0 && <div className="wpc-sw none">No changes — matches what&rsquo;s on Sleeper now.</div>}
+                      </div>
+                      <div className="wpc-side">
+                        <div className={`wpc-gain${v.gain > 0.05 ? " up" : v.gain < -0.05 ? " down" : ""}`}>
+                          <b>{v.gain >= 0 ? "+" : ""}{v.gain.toFixed(1)}</b>
+                          <small>{v.currentPoints.toFixed(1)} → {v.optimalPoints.toFixed(1)}</small>
+                        </div>
+                      </div>
+                      <div className="wpc-foot col">
+                        {locks.map((t, i) => (
+                          <span key={"lk" + i} className="wpc-note lock">🔒 {t}</span>
+                        ))}
                         {renderEditor(r)}
-                      </span>
-                      <span className="portmeta" style={{ minWidth: 130 }}>
-                        {view(r).currentPoints.toFixed(1)} → {view(r).optimalPoints.toFixed(1)}{" "}
-                        <span style={{ color: view(r).gain < -0.05 ? "var(--amber)" : "var(--mint)" }}>
-                          {view(r).gain >= 0 ? "+" : ""}{view(r).gain.toFixed(1)}
-                        </span>
-                      </span>
-                      <StatusCell status={status[r.key]} />
-                    </TableRow>
-                  ))}
-                </DataTable>
+                        {status[r.key] && <span className="wpc-status"><StatusCell status={status[r.key]} /></span>}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             </>
           )}

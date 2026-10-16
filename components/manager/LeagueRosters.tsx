@@ -49,7 +49,8 @@ export default function LeagueRosters({
     return rows.slice(0, 10);
   }, [pmap, seasonTotals, leagueRosters, OFFENSE_POS]);
 
-  const orderedTeams = useMemo(() => sortByStanding(leagueRosters), [leagueRosters]);
+  // Your team first, then the rest by standing.
+  const orderedTeams = useMemo(() => { const s = sortByStanding(leagueRosters); return [...s.filter((t) => t.rosterId === myRosterId), ...s.filter((t) => t.rosterId !== myRosterId)]; }, [leagueRosters, myRosterId]);
   const myTeamName = leagueRosters.find((r) => r.rosterId === myRosterId)?.teamName ?? null;
 
   return (
@@ -72,14 +73,15 @@ export default function LeagueRosters({
           <p className="hint">No rosters synced yet for this league.</p>
         </section>
       ) : (
-        orderedTeams.map((team) => {
+        <div className="rosgrid">
+        {orderedTeams.map((team) => {
           const players = [...team.players].sort((a, b) => {
             const pa = pmap?.[a]?.p ?? "";
             const pb = pmap?.[b]?.p ?? "";
             return (POS_ORDER[pa] ?? 9) - (POS_ORDER[pb] ?? 9);
           });
           return (
-            <section className="sec" key={team.rosterId}>
+            <section className={`sec rosteam${team.rosterId === myRosterId ? " mine" : ""}`} key={team.rosterId}>
               <SectionHead
                 title={
                   <>
@@ -130,7 +132,8 @@ export default function LeagueRosters({
               </DataTable>
             </section>
           );
-        })
+        })}
+        </div>
       )}
 
       {bestAvailable.length > 0 && (
