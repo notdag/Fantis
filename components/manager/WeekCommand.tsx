@@ -20,7 +20,7 @@ import { getWeekKickoffs } from "@/lib/espnGames";
 import { kickoffSlot, type KickoffSlot } from "@/lib/kickoffSlot";
 import { playerPhotoUrl } from "@/lib/sleeper";
 import { formatPacific } from "@/lib/waiverSchedule";
-import "@/components/proto/combo.css";
+import "./weekCommand.css";
 import ExposureMap from "./ExposureMap";
 import WinChances from "./WinChances";
 import { winProb } from "@/lib/winProb";

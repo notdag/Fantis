@@ -1,5 +1,5 @@
-// Design prototypes (/proto/*) — one server-side read of already-synced data (no Sleeper calls) shaped for the two
-// redesign prototypes. Read-only; nothing here writes anywhere.
+// Command Center home data — one server-side read of already-synced data (no Sleeper calls) shaped for the
+// Week, Triage and Portfolio views. Read-only; nothing here writes anywhere.
 import { db } from "@/lib/db";
 import { isBestBall, rosterPositionsFromSettings, waiverBudget } from "@/lib/manager";
 import { irSlots } from "@/lib/bulkPlan";
