@@ -58,6 +58,19 @@ interface Walk {
 }
 
 type Role = "start" | "bench" | "ir";
+
+// Most leagues share a long prefix ("Fantic Redraft League … #181 $25 Draft"); the number is what tells them apart, so it
+// leads and the rest is allowed to truncate.
+function LeagueName({ name }: { name: string }) {
+  const m = name.match(/#\s?(\d{1,4})/);
+  if (!m) return <span className="ld-nm">{name}</span>;
+  const rest = name.replace(m[0], "").replace(/\s{2,}/g, " ").trim();
+  return (
+    <span className="ld-nm" title={name}>
+      <b className="ld-num">#{m[1]}</b> {rest}
+    </span>
+  );
+}
 const START_MAX = 12;
 const FILTERS_KEY = "fantis_setlineups_filters_v1";
 const GROUPS_KEY = "fantis_player_groups_v1";
@@ -855,7 +868,7 @@ export default function LineupDesk({
               <div key={l.id} className={`ld-item ${l.id === activeId ? "on" : ""} ${walk && !walk.done && walk.ids.indexOf(l.id) >= 0 && walk.ids.indexOf(l.id) < walk.i ? "walked" : ""}`} onClick={() => { select(l.id); rememberLeague(l.id); }}>
                 <span className={`ld-dot ${issues.has(l.id) ? "bad" : ""}`} title={issues.has(l.id) ? `${issues.get(l.id)} starter(s) out / bye / empty` : "Lineup looks set"} />
                 <span className="ld-n">
-                  {l.name}
+                  <LeagueName name={l.name} />
                   <small>
                     {l.wins != null ? `${l.wins}-${l.losses}${l.ties ? `-${l.ties}` : ""}` : ""}
                     {issues.has(l.id) ? ` · ${issues.get(l.id)} to fix` : ""}

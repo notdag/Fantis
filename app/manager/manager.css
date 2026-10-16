@@ -1872,3 +1872,22 @@ body:has(.cmdpal) .cclauncher { display: none !important; }
 .cbs-lgnav a:hover{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 45%,var(--line));background:#121823}
 .cbs-lgnav a:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
 .cbs-lgnav span{padding:0 4px;font-variant-numeric:tabular-nums}
+
+/* Desktop polish (2026-10-15): readable league list, sidebar that keeps its list, clickable home numbers */
+@media (min-width:1200px){.ldk{grid-template-columns:340px minmax(0,1fr)}}
+.ldk-side>.ldk-list{flex:1 1 auto;min-height:min(300px,40vh)}
+.ld-nm{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ld-num{display:inline-block;min-width:38px;font-weight:800;color:var(--bone);font-variant-numeric:tabular-nums}
+.ld-item:not(.on) .ld-nm{color:color-mix(in srgb,var(--bone) 86%,var(--muted))}
+.ld-item.on .ld-num{color:var(--amber)}
+.cb-stat{all:unset;box-sizing:border-box;cursor:pointer;flex:1 1 150px;display:flex;flex-direction:column;padding:12px 14px;margin-right:4px;border-right:1px solid var(--line2,#1c1f27);transition:background .15s}
+.cb-stat:last-child{border-right:0}
+.cb-stat .k{font-size:11.5px;color:var(--tx3,#939aa6);font-weight:600;transition:color .15s}
+.cb-stat .v{margin-top:3px;font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--bone)}
+.cb-stat .v.warn{color:var(--amber)}
+.cb-stat:hover{background:#121823}
+.cb-stat:hover .k{color:var(--amber)}
+.cb-stat:focus-visible{outline:2px solid var(--amber);outline-offset:-2px}
+@media (max-width:760px){.cb .cb-strip-links{display:grid;grid-template-columns:1fr 1fr}.cb-stat{border-right:0;border-bottom:1px solid var(--line2,#1c1f27);margin:0}}
+.cb-col.locked{opacity:.55}
+.cb-col.locked header p{color:var(--dim)}

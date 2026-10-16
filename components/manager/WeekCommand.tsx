@@ -48,6 +48,8 @@ const COLS: { id: Col; label: string; sub: string }[] = [
   { id: "MON", label: "Monday", sub: "Locks last" },
 ];
 const COL_ORDER = COLS.map((c) => c.id);
+// "Fix the lineup" opens that league on Set lineups, with the player highlighted when there is one.
+const lineupHref = (leagueId: string, playerId: string | null) => `/manager/lineup?${playerId ? `player=${encodeURIComponent(playerId)}&` : ""}league=${leagueId}`;
 const KIND: Record<Kind, string> = {
   empty: "Empty starting slot",
   injured: "Injured starter",
@@ -115,11 +117,11 @@ export default function WeekCommand({ data, portfolioExtra }: { data: ProtoData;
       const kind: Kind = a.type === "injured_starter" ? "injured" : a.type === "bye_starter" ? "bye" : a.type === "empty_slot" ? "empty" : "other";
       if (kind === "empty") seenEmpty.add(l.id);
       const lk = kind === "other" ? { col: "WAIVERS" as Col, at: null } : lockOf(a.playerId);
-      out.push({ key: a.id, kind, col: lk.col, at: lk.at, league: l, playerId: a.playerId, title: a.message, fix: kind === "other" ? { label: "Open league", href: `/manager/${l.id}` } : { label: "Fix the lineup", href: "/manager/lineups" } });
+      out.push({ key: a.id, kind, col: lk.col, at: lk.at, league: l, playerId: a.playerId, title: a.message, fix: kind === "other" ? { label: "Open league", href: `/manager/${l.id}` } : { label: "Fix the lineup", href: lineupHref(l.id, a.playerId) } });
     }
     for (const l of active) {
       if (l.emptySlots > 0 && !seenEmpty.has(l.id))
-        out.push({ key: `e${l.id}`, kind: "empty", col: nextCol ?? "THU", at: nextLock?.toISOString() ?? null, league: l, playerId: null, title: `${l.emptySlots} empty starting slot${l.emptySlots > 1 ? "s" : ""}`, fix: { label: "Fix the lineup", href: "/manager/lineups" } });
+        out.push({ key: `e${l.id}`, kind: "empty", col: nextCol ?? "THU", at: nextLock?.toISOString() ?? null, league: l, playerId: null, title: `${l.emptySlots} empty starting slot${l.emptySlots > 1 ? "s" : ""}`, fix: { label: "Fix the lineup", href: lineupHref(l.id, null) } });
       if (l.openSpots < 0) out.push({ key: `o${l.id}`, kind: "over", col: "WAIVERS", at: l.waiverAt, league: l, playerId: null, title: `Roster is ${-l.openSpots} over the limit`, fix: { label: "Open league", href: `/manager/${l.id}` } });
       if (l.openSpots > 0) out.push({ key: `s${l.id}`, kind: "open", col: "WAIVERS", at: l.waiverAt, league: l, playerId: null, title: `${l.openSpots} open roster spot${l.openSpots > 1 ? "s" : ""}`, fix: { label: "Fill the spot", href: "/manager/open-spots" } });
     }
@@ -263,14 +265,15 @@ export default function WeekCommand({ data, portfolioExtra }: { data: ProtoData;
           </div>
         </div>
 
-        <dl className="cb-strip">
-          <div><dt>Lineup fixes</dt><dd className={lineupCount ? "warn" : ""}>{lineupCount}</dd></div>
-          <div><dt>Next lock</dt><dd>{nextLock ? formatPacific(nextLock) : "—"}</dd></div>
-          <div><dt>Open roster spots</dt><dd>{openCount}</dd></div>
-          <div><dt>Season record</dt><dd>{rec[0]}–{rec[1]}</dd></div>
-          <div><dt>Plans to review</dt><dd>{data.plansWaiting}</dd></div>
-          <div><dt>Expected wins</dt><dd>{expectedWins == null ? "—" : expectedWins.toFixed(1)}</dd></div>
-        </dl>
+        {/* Every number opens the place where you act on it. */}
+        <div className="cb-strip cb-strip-links">
+          <Link className="cb-stat" href="/manager/gameday" title="Open the Game day checklist"><span className="k">Lineup fixes</span><span className={lineupCount ? "v warn" : "v"}>{lineupCount}</span></Link>
+          <Link className="cb-stat" href="/manager/lineup" title="Open Set lineups"><span className="k">Next lock</span><span className="v">{nextLock ? formatPacific(nextLock) : "—"}</span></Link>
+          <Link className="cb-stat" href="/manager/open-spots" title="Open Empty roster spots"><span className="k">Open roster spots</span><span className="v">{openCount}</span></Link>
+          <Link className="cb-stat" href="/manager/record" title="Open Weekly record"><span className="k">Season record</span><span className="v">{rec[0]}–{rec[1]}</span></Link>
+          <Link className="cb-stat" href="/manager/review" title="Open the Review queue"><span className="k">Plans to review</span><span className="v">{data.plansWaiting}</span></Link>
+          <button type="button" className="cb-stat" onClick={() => (setView("matchups"), setSheet(false))} title="Show win chances for every league"><span className="k">Expected wins</span><span className="v">{expectedWins == null ? "—" : expectedWins.toFixed(1)}</span></button>
+        </div>
 
         {view === "week" && (!kick || !pmap) && (
           <div className="cb-board" aria-busy="true" aria-label="Loading game times">
@@ -287,13 +290,16 @@ export default function WeekCommand({ data, portfolioExtra }: { data: ProtoData;
             {COLS.map((c) => {
               const list = queue.filter((i) => i.col === c.id && i.kind !== "open");
               const opens = c.id === "WAIVERS" ? queue.filter((i) => i.kind === "open") : [];
-              if (c.id === "WKND" && list.length === 0) return null;
+              // A window whose games have all kicked off is locked — nothing can change there any more.
+              const times = c.id === "WAIVERS" ? [] : Object.values(kick).filter((iso) => toCol(kickoffSlot(iso)) === c.id).map(Date.parse);
+              const locked = times.length > 0 && times.every((t) => t <= now);
+              if ((c.id === "WKND" || locked) && list.length === 0) return null;
               return (
-                <section key={c.id} className={`cb-col${nextCol === c.id ? " next" : ""}`} aria-label={c.label}>
+                <section key={c.id} className={`cb-col${nextCol === c.id ? " next" : ""}${locked ? " locked" : ""}`} aria-label={c.label}>
                   <header>
                     <h3>{c.label}</h3>
                     <span>{list.length + opens.length}</span>
-                    <p>{nextCol === c.id ? "Next to lock" : c.sub}</p>
+                    <p>{locked ? "Locked — games started" : nextCol === c.id ? "Next to lock" : c.sub}</p>
                   </header>
                   {opens.length > 0 && (
                     <button className="cb-tile" onClick={() => openItem(opens[0])}>
