@@ -46,6 +46,7 @@ interface Row {
   live: boolean;
   // Score any player as the add in this league (null = rostered there, claimed already, or no real projection).
   evalPick: (id: string) => WaiverPick | null;
+  bestAt: (pos: string) => WaiverPick[]; // this league's best free agents at one position (for the Add menu's position switch)
 }
 
 const inner = (settings: unknown): Record<string, unknown> => {
@@ -121,6 +122,12 @@ export default function WaiverPlan({
         if (!cache.has(id)) cache.set(id, picks.find((x) => x.id === id) ?? rankFreeAgents(lgIn, { ...opts, pool: [id], top: 1 }).picks[0] ?? null);
         return cache.get(id) ?? null;
       };
+      const byPos = new Map<string, WaiverPick[]>();
+      const bestAt = (pos: string): WaiverPick[] => {
+        if (!byPos.has(pos))
+          byPos.set(pos, rankFreeAgents(lgIn, { ...opts, pool: pool.filter((id) => pmap[id]?.p === pos), top: 12 }).picks);
+        return byPos.get(pos)!;
+      };
       const s = inner(settingsBy.get(l.leagueId));
       const f = faabBy.get(l.leagueId);
       out.push({
@@ -142,6 +149,7 @@ export default function WaiverPlan({
         perWeek: (id: string) => R.get(id)?.perWeek ?? 0,
         live: !!lv,
         evalPick,
+        bestAt,
       });
     }
     return out;
@@ -159,6 +167,8 @@ export default function WaiverPlan({
   const [dropOpen, setDropOpen] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState<string | null>(null);
   const [addQ, setAddQ] = useState("");
+  // Position switch inside the Add menu ("" = best overall). Kept while you move between leagues.
+  const [addPos, setAddPos] = useState("");
   useEffect(() => {
     if (!addOpen) return;
     const onDown = (e: MouseEvent) => {
@@ -332,6 +342,7 @@ export default function WaiverPlan({
     const out: WaiverPick[] = [];
     for (const id of pool) {
       if (!pmap[id]?.n.toLowerCase().includes(t)) continue;
+      if (addPos && pmap[id]?.p !== addPos) continue;
       const pk = r.evalPick(id);
       if (pk) out.push(pk);
       if (out.length >= 40) break;
@@ -631,7 +642,14 @@ export default function WaiverPlan({
                         </svg>
                         <input autoFocus placeholder="Search anyone free in this league…" value={addQ} onChange={(e) => setAddQ(e.target.value)} />
                       </label>
-                      {(addQ.trim().length >= 2 ? searchIn(r, addQ) : r.picks.slice(0, 12)).map((x) => {
+                      <div className="wpc-seg sm wpc-posseg" role="group" aria-label="Position">
+                        {["", "QB", "RB", "WR", "TE"].map((pos) => (
+                          <button key={pos || "all"} type="button" className={addPos === pos ? "on" : ""} aria-pressed={addPos === pos} onClick={() => setAddPos(pos)}>
+                            {pos || "All"}
+                          </button>
+                        ))}
+                      </div>
+                      {(addQ.trim().length >= 2 ? searchIn(r, addQ) : addPos ? r.bestAt(addPos) : r.picks.slice(0, 12)).map((x) => {
                         const e = pmap[x.id];
                         return (
                           <button key={x.id} role="option" aria-selected={x.id === p.id} className={x.id === p.id ? "on" : ""} onClick={() => (chooseAdd(r, x.id), setAddOpen(null))}>
@@ -649,7 +667,12 @@ export default function WaiverPlan({
                         );
                       })}
                       {addQ.trim().length >= 2 && searchIn(r, addQ).length === 0 && <p className="wpc-menuempty">Nobody by that name is free here.</p>}
-                      {addQ.trim().length < 2 && <p className="wpc-menuhint">Best {Math.min(12, r.picks.length)} for this league · type to search everyone free</p>}
+                      {addQ.trim().length < 2 && addPos && r.bestAt(addPos).length === 0 && <p className="wpc-menuempty">No free {addPos} with a projection here.</p>}
+                      {addQ.trim().length < 2 && (
+                        <p className="wpc-menuhint">
+                          {addPos ? `Best free ${addPos}s in this league` : `Best ${Math.min(12, r.picks.length)} for this league`} · type to search everyone free
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
