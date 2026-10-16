@@ -2211,3 +2211,11 @@ button.wpc-player:focus-visible{outline:2px solid var(--amber);outline-offset:2p
 button.wb-claim{cursor:pointer;font:inherit}
 button.wb-claim:disabled{opacity:.45;cursor:default}
 .wpc.flash{box-shadow:0 0 0 2px var(--amber);transition:box-shadow .3s}
+
+/* Free agent vs waiver claim tag */
+.wpc-wt{display:inline-block;vertical-align:1px;margin-left:4px;padding:1px 6px;border-radius:999px;font-size:9.5px;font-weight:800;letter-spacing:.04em;line-height:1.4;border:1px solid}
+.wpc-wt.fa{color:var(--mint);border-color:color-mix(in srgb,var(--mint) 45%,transparent);background:color-mix(in srgb,var(--mint) 10%,transparent)}
+.wpc-wt.claim{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 45%,transparent);background:color-mix(in srgb,var(--amber) 10%,transparent)}
+.wpc-pinfo b .wpc-wt,.wpc-menutxt b .wpc-wt,.wbc .wpc-pinfo b .wpc-wt{display:inline-block;gap:0;font-size:9.5px;font-weight:800;overflow:visible;white-space:nowrap}
+.wpc-pinfo b .wpc-wt.fa,.wpc-menutxt b .wpc-wt.fa{color:var(--mint)}
+.wpc-pinfo b .wpc-wt.claim,.wpc-menutxt b .wpc-wt.claim{color:var(--amber)}

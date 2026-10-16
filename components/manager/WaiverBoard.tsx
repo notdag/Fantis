@@ -8,7 +8,8 @@ import { rosFor, useRosWeeks } from "@/lib/restOfSeason";
 import { rankFreeAgents } from "@/lib/waiverPicks";
 import type { FaabLeague, WaiverLeague } from "./WaiverAssistant";
 import { posChipStyle } from "@/lib/players";
-import { LeagueHead, PickerCard, PlayerCard } from "./WaiverUi";
+import { LeagueHead, PickerCard, PlayerCard, WaiverTag } from "./WaiverUi";
+import type { WaiverInfo } from "@/lib/useWaiverStatus";
 
 // What "Claim" hands to the Waiver plan: this league, the player you picked and who you'd drop ("" = no drop).
 export interface BoardClaim {
@@ -48,7 +49,9 @@ export default function WaiverBoard({
   faab,
   pmap,
   onClaim,
+  waiverOf,
 }: {
+  waiverOf?: (leagueId: string, playerId: string) => WaiverInfo;
   leagues: WaiverLeague[];
   faab: FaabLeague[];
   pmap: PlayerMap | null;
@@ -217,6 +220,7 @@ export default function WaiverBoard({
                       id={pk.id}
                       pmap={pmap}
                       rank={i + 1}
+                      tag={<WaiverTag info={waiverOf?.(lid, pk.id)} />}
                       verb={chosen?.id === pk.id ? (i === 0 ? "Best · claim" : "Claim") : i === 0 ? "Best" : undefined}
                       variant={chosen?.id === pk.id ? "add" : "plain"}
                       pts={sortBy === "week" ? pk.r.thisWeek : pk.r.perWeek}

@@ -24,6 +24,8 @@ import type { Claim } from "@/lib/inbox";
 import type { FaabLeague, WaiverLeague } from "./WaiverAssistant";
 import { BulkConfirm, StatusCell } from "./BulkConfirm";
 import { PlayerAvatar } from "./Avatar";
+import { WaiverTag } from "./WaiverUi";
+import type { WaiverInfo } from "@/lib/useWaiverStatus";
 
 const LONG_OUT = new Set(["IR", "PUP", "Sus", "NA", "DNR"]);
 const MIN_GAINS = [0, 0.5, 1, 2] as const;
@@ -68,7 +70,9 @@ export default function WaiverPlan({
   priority,
   onDone,
   preset,
+  waiverOf,
 }: {
+  waiverOf?: (leagueId: string, playerId: string) => WaiverInfo;
   leagues: WaiverLeague[];
   faab: FaabLeague[];
   settingsBy: Map<string, unknown>;
@@ -651,7 +655,7 @@ export default function WaiverPlan({
                     <span className="wpc-verb">Add</span>
                     <PlayerAvatar playerId={p.id} pos={p.p} size={40} />
                     <div className="wpc-pinfo">
-                      <b>{name(p.id)}</b>
+                      <b>{name(p.id)} <WaiverTag info={waiverOf?.(r.leagueId, p.id)} /></b>
                       <span>
                         <i className="pos" style={posChipStyle(p.p)}>{p.p}</i> {pe?.t}
                         {pe?.inj ? <em> {pe.inj}</em> : null}
@@ -683,7 +687,7 @@ export default function WaiverPlan({
                           <button key={x.id} role="option" aria-selected={x.id === p.id} className={x.id === p.id ? "on" : ""} onClick={() => (chooseAdd(r, x.id), setAddOpen(null))}>
                             <PlayerAvatar playerId={x.id} pos={x.p} size={28} />
                             <span className="wpc-menutxt">
-                              <b>{e?.n ?? x.id}</b>
+                              <b>{e?.n ?? x.id} <WaiverTag info={waiverOf?.(r.leagueId, x.id)} /></b>
                               <small>
                                 {x.p} · {e?.t}
                                 {e?.inj ? <em> · {e.inj}</em> : null}

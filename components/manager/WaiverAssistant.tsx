@@ -1,6 +1,7 @@
 "use client";
 
 import WaiverBoard, { type BoardClaim } from "./WaiverBoard";
+import { useWaiverStatus } from "@/lib/useWaiverStatus";
 import WaiverPlan from "./WaiverPlan";
 import { ScopeBanner, useSelectionScope } from "./SelectionScope";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -343,6 +344,14 @@ export default function WaiverAssistant({
   const [execSummaryColor, setExecSummaryColor] = useState("var(--bone)");
   const execAbort = useRef({ aborted: false });
   const multiAddSettingsByLeague = useMemo(() => new Map(multiAddLeagues.map((l) => [l.league.id, l.league.settings])), [multiAddLeagues]);
+  // Free agent vs waiver claim per league (live recent drops vs each league's waiver window) — shown on the Waiver plan and Best available.
+  const waiverLeagueIds = useMemo(() => leagues.map((l) => l.leagueId), [leagues]);
+  const { statusOf: waiverOf } = useWaiverStatus(waiverLeagueIds, (id) => {
+    const st = multiAddSettingsByLeague.get(id);
+    const inner = st && typeof st === "object" ? (st as Record<string, unknown>).settings : null;
+    const v = inner && typeof inner === "object" ? (inner as Record<string, unknown>).waiver_clear_days : null;
+    return typeof v === "number" ? v : null;
+  });
 
   const searchResults = useMemo(() => {
     if (!pmap) return [];
@@ -608,6 +617,7 @@ export default function WaiverAssistant({
             priority={prefs.priority}
             onDone={() => void scanClaims()}
             preset={boardClaim}
+            waiverOf={waiverOf}
           />
         </div>
       )}
@@ -617,6 +627,7 @@ export default function WaiverAssistant({
             leagues={leagues}
             faab={faabLeagues}
             pmap={pmap}
+            waiverOf={waiverOf}
             onClaim={(c) => {
               setBoardClaim((p) => ({ ...c, seq: (p?.seq ?? 0) + 1 }));
               go("plan");

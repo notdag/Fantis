@@ -8,6 +8,18 @@ import { useEffect, useRef, useState } from "react";
 import type { PlayerMap } from "@/lib/types";
 import { posChipStyle } from "@/lib/players";
 import { PlayerAvatar } from "./Avatar";
+import type { WaiverInfo } from "@/lib/useWaiverStatus";
+
+// "FA" (instant add) or "Claim" (on waivers) next to a player's name. Nothing while the league's transactions are loading
+// or couldn't be read.
+export function WaiverTag({ info }: { info?: WaiverInfo | null }) {
+  if (!info || info.kind === "unknown") return null;
+  return info.kind === "fa" ? (
+    <span className="wpc-wt fa" title="Free agent: added instantly, no claim needed">FA</span>
+  ) : (
+    <span className="wpc-wt claim" title={`On waivers: needs a claim (clears in about ${info.hoursLeft}h)`}>Claim</span>
+  );
+}
 
 export function LeagueHead({
   name,
@@ -61,6 +73,7 @@ export function PlayerCard({
   disabled,
   expanded,
   rank,
+  tag,
 }: {
   id: string | null;
   pmap: PlayerMap | null;
@@ -74,6 +87,7 @@ export function PlayerCard({
   disabled?: boolean;
   expanded?: boolean;
   rank?: number;
+  tag?: React.ReactNode; // shown after the name (e.g. <WaiverTag>)
 }) {
   const e = id ? pmap?.[id] : undefined;
   const body = (
@@ -82,7 +96,7 @@ export function PlayerCard({
       {rank != null && <span className="wpc-rank">{rank}</span>}
       {id && <PlayerAvatar playerId={id} pos={e?.p} size={40} />}
       <div className="wpc-pinfo">
-        <b>{id ? e?.n ?? id : title}</b>
+        <b>{id ? e?.n ?? id : title}{tag ? <> {tag}</> : null}</b>
         <span>
           {sub ??
             (id ? (
@@ -122,6 +136,7 @@ export interface PickOption {
   hint?: React.ReactNode;
   pts?: number | null;
   tone?: "up" | "bad";
+  tag?: React.ReactNode;
 }
 
 // A player card that opens an in-page list to choose from (closes on pick, outside click or Escape).
@@ -213,7 +228,7 @@ export function PickerCard({
               >
                 {o.id ? <PlayerAvatar playerId={o.id} pos={e?.p} size={28} /> : <span className="wpc-menunone">—</span>}
                 <span className="wpc-menutxt">
-                  <b>{o.id ? e?.n ?? o.id : o.label}</b>
+                  <b>{o.id ? e?.n ?? o.id : o.label}{o.tag ? <> {o.tag}</> : null}</b>
                   <small>
                     {o.id ? (
                       <>
