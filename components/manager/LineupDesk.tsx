@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePlayerMap } from "@/lib/usePlayerMap";
 import { kickoffSlot } from "@/lib/kickoffSlot";
+import { rememberLeague } from "@/lib/recentLeagues";
 import { irSlots } from "@/lib/bulkPlan";
 import { planIrSweep } from "@/lib/irSweep";
 import IrSweep from "./IrSweep";
@@ -689,7 +690,7 @@ export default function LineupDesk({
           {filterTools}
           <div className="ldk-list" ref={listRef}>
             {shown.map((l) => (
-              <div key={l.id} className={`ld-item ${l.id === activeId ? "on" : ""} ${walk && !walk.done && walk.ids.indexOf(l.id) >= 0 && walk.ids.indexOf(l.id) < walk.i ? "walked" : ""}`} onClick={() => select(l.id)}>
+              <div key={l.id} className={`ld-item ${l.id === activeId ? "on" : ""} ${walk && !walk.done && walk.ids.indexOf(l.id) >= 0 && walk.ids.indexOf(l.id) < walk.i ? "walked" : ""}`} onClick={() => { select(l.id); rememberLeague(l.id); }}>
                 <span className={`ld-dot ${issues.has(l.id) ? "bad" : ""}`} title={issues.has(l.id) ? `${issues.get(l.id)} starter(s) out / bye / empty` : "Lineup looks set"} />
                 <span className="ld-n">
                   {l.name}

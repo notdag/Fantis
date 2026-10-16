@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { isActive } from "./managerNav";
 import { extractLeagueContext, leagueSubHref } from "./leagueSubRoutes";
-import { IconHome, IconUsers, IconCalendar, IconCheck, IconMenu } from "./MgrIcons";
+import { IconHome, IconUsers, IconCalendar, IconCheck, IconMenu, IconFlag } from "./MgrIcons";
 
 // Mobile-only bottom bar (<768px, see manager.css) for the 4 most-reached
 // destinations — the drawer (opened via "More") still has everything else,
@@ -31,6 +31,10 @@ export default function BottomNavBar({ onOpenMore }: { onOpenMore: () => void })
       <Link href={thirdItem.href} className={`mgrbottomnavitem ${thirdItem.active ? "on" : ""}`}>
         {ctx ? <IconCalendar width={20} height={20} /> : <IconCheck width={20} height={20} />}
         <span>{thirdItem.label}</span>
+      </Link>
+      <Link href="/manager/waiver" className={`mgrbottomnavitem ${isActive(pathname, "/manager/waiver") ? "on" : ""}`}>
+        <IconFlag width={20} height={20} />
+        <span>Waivers</span>
       </Link>
       <button type="button" className="mgrbottomnavitem" onClick={onOpenMore}>
         <IconMenu width={20} height={20} />

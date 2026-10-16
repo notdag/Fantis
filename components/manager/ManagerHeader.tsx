@@ -6,6 +6,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { NAV_ENTRIES, MORE_PAGES } from "./managerNav";
 import { LEAGUE_SUB_ROUTES, extractLeagueContext, leagueSubHref } from "./leagueSubRoutes";
 import { formatRelative } from "@/lib/manager";
+import { useRecentLeagues } from "@/lib/recentLeagues";
 
 function portfolioPageLabel(pathname: string): string {
   for (const entry of NAV_ENTRIES) {
@@ -62,6 +63,12 @@ function LeagueSwitcher({
       .slice(0, 20);
   }, [leagues, currentLeagueId, query]);
 
+  const recentIds = useRecentLeagues();
+  const recent = useMemo(() => {
+    if (query.trim()) return [];
+    const byId = new Map(leagues.map((l) => [l.id, l]));
+    return recentIds.filter((id) => id !== currentLeagueId).map((id) => byId.get(id)).filter((l): l is { id: string; name: string } => !!l).slice(0, 5);
+  }, [recentIds, leagues, currentLeagueId, query]);
   const current = leagues.find((lg) => lg.id === currentLeagueId);
   const tag = current ? (current.name.match(/#\s?(\d{1,4})/)?.[1] ? `#${current.name.match(/#\s?(\d{1,4})/)![1]}` : current.name.slice(0, 2).toUpperCase()) : null;
 
@@ -85,6 +92,17 @@ function LeagueSwitcher({
             onChange={(e) => setQuery(e.target.value)}
           />
           <div className="mgrswitcherlist">
+            {recent.length > 0 && (
+              <>
+                <div className="cbs-pophead">Recent</div>
+                {recent.map((lg) => (
+                  <Link key={`r${lg.id}`} href={leagueSubHref(lg.id, section)} className="mgrtabmenuitem">
+                    {lg.name}
+                  </Link>
+                ))}
+                <div className="cbs-pophead">All leagues</div>
+              </>
+            )}
             {results.length === 0 ? (
               <div className="hint" style={{ padding: "8px 12px", margin: 0 }}>
                 No leagues found.

@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { NAV_ENTRIES, isActive, type IconKey, type NavEntry } from "./managerNav";
+import { NAV_ENTRIES, QUICK_LINKS, GO_KEYS, isActive, type IconKey, type NavEntry } from "./managerNav";
+import { useRouter } from "next/navigation";
+import { rememberLeague } from "@/lib/recentLeagues";
 import { LEAGUE_SUB_ROUTES, extractLeagueContext, leagueSubHref } from "./leagueSubRoutes";
 import ManagerHeader, { PageTitle } from "./ManagerHeader";
 import LeagueSubNavigation from "./LeagueSubNavigation";
@@ -213,12 +215,25 @@ function TopNav({ pathname, compact, onPicked }: { pathname: string; compact: bo
   }, [open]);
   return (
     <nav className="cbs-nav" ref={ref} aria-label="Main" onMouseLeave={() => setOpen(null)}>
-      {NAV_ENTRIES.map((e) => {
+      {NAV_ENTRIES.map((e, i) => {
         if (e.kind === "link") {
           return (
-            <Link key={e.href} href={e.href} className={`cbs-navbtn ${isActive(pathname, e.href) ? "on" : ""}`}>
-              <NavLabel label={e.label} />
-            </Link>
+            <span key={e.href} style={{ display: "contents" }}>
+              <Link href={e.href} className={`cbs-navbtn ${isActive(pathname, e.href) ? "on" : ""}`}>
+                <NavLabel label={e.label} />
+              </Link>
+              {/* Most-used pages straight after Command Center, one click away */}
+              {i === 0 && (
+                <>
+                  {QUICK_LINKS.map((q) => (
+                    <Link key={q.href} href={q.href} className={`cbs-navbtn cbs-quick ${isActive(pathname, q.href) ? "on" : ""}`} title={`${q.label} — shortcut: g then ${q.key}`}>
+                      <NavLabel label={q.label} />
+                    </Link>
+                  ))}
+                  <span className="cbs-navsep" aria-hidden />
+                </>
+              )}
+            </span>
           );
         }
         const active = e.links.some((l) => isActive(pathname, l.href));
@@ -239,7 +254,10 @@ function TopNav({ pathname, compact, onPicked }: { pathname: string; compact: bo
               <div className="cbs-menu">
                 {e.links.map((l) => (
                   <Link key={l.href} href={l.href} className={isActive(pathname, l.href) ? "on" : ""} onClick={() => { setOpen(null); onPicked?.(); }}>
-                    <NavLabel label={l.label} />
+                    <span className="cbs-menutxt">
+                      <NavLabel label={l.label} />
+                      {l.blurb && <small>{l.blurb}</small>}
+                    </span>
                   </Link>
                 ))}
               </div>
@@ -266,6 +284,56 @@ function TopNav({ pathname, compact, onPicked }: { pathname: string; compact: bo
   );
 }
 
+// Small round button that appears once you've scrolled a long page; takes you back to the top.
+function BackToTop() {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const on = () => setShow(window.scrollY > 900);
+    on();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, []);
+  if (!show) return null;
+  return (
+    <button
+      type="button"
+      className="cbs-totop"
+      onClick={() => window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })}
+      aria-label="Back to top"
+      title="Back to top"
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M12 19V5M5 12l7-7 7 7" />
+      </svg>
+    </button>
+  );
+}
+
+function ShortcutHelp({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="modalbg" onClick={onClose}>
+      <div className="cbs-keys" role="dialog" aria-label="Keyboard shortcuts" onClick={(e) => e.stopPropagation()}>
+        <div className="cbs-keyshead">
+          <b>Keyboard shortcuts</b>
+          <button type="button" className="pf-x" onClick={onClose} aria-label="Close">×</button>
+        </div>
+        <p className="cbs-keysnote">Press <kbd>g</kbd> then a letter to jump to a page.</p>
+        <ul>
+          {GO_KEYS.map((k) => (
+            <li key={k.key}>
+              <span><kbd>g</kbd> <kbd>{k.key}</kbd></span>
+              {k.label}
+            </li>
+          ))}
+          <li><span><kbd>/</kbd> or <kbd>⌘K</kbd></span>Search leagues and players</li>
+          <li><span><kbd>?</kbd></span>Show this list</li>
+          <li><span><kbd>←</kbd> <kbd>→</kbd></span>Previous / next league on Set lineups</li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 export default function ManagerShell({
   children,
   leagues,
@@ -280,6 +348,50 @@ export default function ManagerShell({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const compact = useCompact();
   const [menuOpen, setMenuOpen] = useState(false);
+
+  const router = useRouter();
+  const [helpOpen, setHelpOpen] = useState(false);
+  // Keyboard: "g" then a key jumps to a page, "/" opens search, "?" lists the shortcuts. Ignored while typing in a box.
+  useEffect(() => {
+    let gAt = 0;
+    const typing = (t: EventTarget | null) => {
+      const el = t as HTMLElement | null;
+      return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
+      if (e.key === "Escape") return setHelpOpen(false);
+      if (e.key === "?") {
+        e.preventDefault();
+        return setHelpOpen((v) => !v);
+      }
+      if (e.key === "/") {
+        e.preventDefault();
+        return setPaletteOpen(true);
+      }
+      if (e.key === "g") {
+        gAt = Date.now();
+        return;
+      }
+      if (Date.now() - gAt < 1500) {
+        gAt = 0;
+        const hit = GO_KEYS.find((k) => k.key === e.key.toLowerCase());
+        if (hit) {
+          e.preventDefault();
+          setHelpOpen(false);
+          router.push(hit.href);
+        }
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [router]);
+
+  // Remember leagues you open, so the league switcher can list them first.
+  useEffect(() => {
+    const ctx = extractLeagueContext(pathname);
+    if (ctx) rememberLeague(ctx.leagueId);
+  }, [pathname]);
 
   // Global Cmd/Ctrl+K — works from anywhere under /manager since ManagerShell
   // wraps every page. CommandPalette itself is only mounted while open (see
@@ -353,6 +465,8 @@ export default function ManagerShell({
         {children}
       </div>
       <BottomNavBar onOpenMore={() => setDrawerOpen(true)} />
+      <BackToTop />
+      {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
       {paletteOpen && <CommandPalette leagues={leagues} onClose={() => setPaletteOpen(false)} />}
     </div>
   );
