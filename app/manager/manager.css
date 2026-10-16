@@ -2046,3 +2046,115 @@ button.wpc-player:focus-visible{outline:2px solid var(--amber);outline-offset:2p
 .wpc-note.ok{color:var(--mint)}
 @media (max-width:640px){.wpc-menu.wide{min-width:0}.wpc-allacts{margin-left:0}}
 .wpc-why.down{color:#ff8a8a;border-color:color-mix(in srgb,#ff5d5d 40%,var(--line));background:color-mix(in srgb,#ff5d5d 8%,transparent)}
+
+/* Shared card pieces (WaiverUi.tsx) used by Mass add, Best available, Pending claims, Single lookup, Mass IR */
+.wpc-check.is-on{background:var(--amber);border-color:var(--amber);color:#1a1300}
+.wpc-lgname{display:block;color:var(--bone);font-weight:700;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wpc-lgname b{color:var(--amber);font-weight:800;margin-right:2px}
+.wpc-lgname span{color:color-mix(in srgb,var(--bone) 80%,var(--muted))}
+.wpc-tags .t-bad{color:#ff8a8a;border-color:color-mix(in srgb,#ff5d5d 40%,var(--line))}
+.wpc-bidcol{display:flex;flex-direction:column;align-items:center;gap:3px}
+.wpc-left{font-size:10.5px;font-weight:700;color:var(--dim)}
+.wpc-left.bad{color:#ff8a8a}
+.wpc-menubad{color:#ff8a8a;font-weight:700}
+.wpc-rank{position:absolute;top:-8px;right:10px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;display:grid;place-items:center;font-size:10.5px;font-weight:800;background:#1b2230;border:1px solid var(--line);color:var(--muted)}
+.wpc-player.ir{border-color:color-mix(in srgb,#ff5d5d 35%,var(--line));background:linear-gradient(90deg,color-mix(in srgb,#ff5d5d 7%,#0e131b),#0e131b 70%)}
+.wpc-player.ir .wpc-verb{color:#ff8a8a}
+.wpc-plus{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;border:1px solid color-mix(in srgb,var(--mint) 45%,var(--line));color:var(--mint);font-weight:800}
+.wpc-target{display:inline-flex;align-items:center;gap:7px;padding:3px 6px 3px 3px;border-radius:999px;border:1px solid color-mix(in srgb,var(--amber) 45%,var(--line));background:color-mix(in srgb,var(--amber) 9%,var(--panel))}
+.wpc-target b{font-size:12.5px;color:var(--bone)}
+.wpc-target .pos{font-style:normal;font-size:10px}
+.wpc-target button{all:unset;cursor:pointer;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;color:var(--muted);font-weight:800}
+.wpc-target button:hover{background:#121823;color:var(--bone)}
+.wpc-target button:focus-visible{outline:2px solid var(--amber)}
+.wpc-grid{border-collapse:separate;border-spacing:0;font-size:12.5px;min-width:100%;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}
+.wpc-grid th{padding:8px 12px;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);text-align:center;border-bottom:1px solid var(--line);background:#0e131b}
+.wpc-grid th:first-child,.wpc-grid td:first-child{text-align:left}
+.wpc-grid td{padding:7px 12px;border-bottom:1px solid var(--line-soft,#1c1f27);text-align:center;color:var(--bone);font-weight:600}
+.wpc-grid tr:last-child td{border-bottom:0}
+.wpc-grid tr:hover td{background:#121823}
+.wpc-list .wpc .wpc-side:empty{display:none}
+.wpc-swap.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:1100px){.wpc-swap.three{grid-template-columns:1fr}}
+
+/* Best available as cards */
+.wpc.wbc{grid-template-columns:minmax(160px,200px) minmax(0,1fr) minmax(190px,230px) auto;grid-template-areas:"lg picks drop side";column-gap:14px}
+.wbc .wpc-lg{grid-area:lg}
+.wbc-picks{grid-area:picks;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;min-width:0}
+.wbc-drop{grid-area:drop;min-width:0}
+.wbc-side{grid-area:side;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.wbc-acts{display:flex;gap:6px}
+.wbc .wpc-player{padding:8px 9px;gap:8px}
+.wbc .wpc-pinfo b{font-size:13px}
+.wbc .wpc-pinfo span{font-size:11px}
+.wbc .wpc-pts b{font-size:15px}
+.wbc-up{color:var(--mint);font-weight:700}
+.wbc-adds{color:var(--amber);font-weight:700}
+@media (max-width:1300px){.wpc.wbc{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"lg side" "picks picks" "drop drop"}.wbc-drop{max-width:320px}}
+@media (max-width:760px){.wbc-picks{grid-template-columns:1fr}.wbc-drop{max-width:none}}
+
+/* Pending claims / Trending / Single lookup cards */
+.wpc-bidshow{display:flex;flex-direction:column;align-items:flex-end;line-height:1}
+.wpc-bidshow b{font-size:20px;font-weight:800;color:var(--amber);font-variant-numeric:tabular-nums}
+.wpc-bidshow small{margin-top:3px;font-size:9.5px;font-weight:700;color:var(--dim)}
+.wpc-tlist{display:flex;flex-direction:column;gap:6px}
+.wpc-tlist>button,.wpc-tlist>div{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel)}
+.wpc-tlist>button{cursor:pointer;transition:all .15s}
+.wpc-tlist>button:hover{border-color:color-mix(in srgb,var(--mint) 45%,var(--line));background:#121823}
+.wpc-tlist>button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.wpc-tlist .pos{font-style:normal}
+.wpc-tlist em{font-style:normal;color:#ff8a8a;font-weight:700}
+.wpc-tnum{width:18px;text-align:center;font-weight:800;color:var(--dim);font-variant-numeric:tabular-nums}
+.wpc-tcount{font-size:12px;font-weight:800;color:var(--muted);font-variant-numeric:tabular-nums}
+.wpc-allopts.one{grid-template-columns:1fr;max-width:440px;margin-top:8px}
+.wpc-allopts em{font-style:normal;color:#ff8a8a;font-weight:700}
+.wpc-lgcol{grid-area:lg;min-width:0;display:flex;flex-direction:column;gap:6px}
+.wpc-lgcol .wpc-lg{grid-area:auto}
+.wpc-toggles{display:flex;gap:8px;flex-wrap:wrap;font-size:11px;font-weight:700;color:var(--dim)}
+.wpc-toggles button{all:unset;cursor:pointer;color:var(--muted)}
+.wpc-toggles button:hover{color:var(--bone)}
+.wpc-toggles button.pend{color:var(--amber)}
+.wpc-toggles button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.wpc-foot.col{flex-direction:column;align-items:stretch}
+.wpc-claims{display:flex;flex-wrap:wrap;gap:6px}
+.wpc-claim{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 3px;border-radius:999px;border:1px solid color-mix(in srgb,var(--amber) 35%,var(--line));background:color-mix(in srgb,var(--amber) 6%,#0e131b);font-size:12px}
+.wpc-claim b{color:var(--bone)}
+.wpc-claim small{color:var(--muted)}
+.wpc-claim .amt{color:var(--amber);font-weight:800}
+.wpc-claim .st{font-style:italic;color:var(--dim)}
+.wpc-roster{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;padding:10px 12px;border-radius:12px;background:#0e131b;border:1px solid var(--line)}
+.wpc-roster h5{margin:0 0 6px;font-size:10.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--dim)}
+.wpc-roster h5 small{color:var(--muted)}
+.wpc-rp{display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:12.5px;font-weight:600;color:var(--bone)}
+.wpc-rp .pos{font-style:normal;font-size:9.5px}
+.wpc-rp em{font-style:normal;color:#ff8a8a;font-weight:700;font-size:11px}
+.wpc-none{color:var(--dim)}
+.wpc-showtaken{all:unset;cursor:pointer;display:inline-block;margin:0 0 10px;padding:5px 12px;border-radius:999px;border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--muted)}
+.wpc-showtaken:hover{color:var(--bone);border-color:#3a4454}
+.wpc-showtaken:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.wpc-list .wpc-side{min-width:190px;justify-content:flex-end}
+@media (max-width:640px){.wpc-list .wpc-side{min-width:0}}
+
+/* Mass IR cards */
+.wpc-irpick{display:flex;flex-direction:column;gap:6px;min-width:0}
+.wpc-seg.sm{align-self:flex-start}
+.wpc-seg.sm button{padding:4px 10px;font-size:11.5px}
+.wpc-seg.sm button:first-child{border-left:0}
+.wpc-seg button:disabled{opacity:.5;cursor:default}
+/* Empty roster spots: each league as a card */
+.fos-list{gap:8px}
+.fos-league,.fos-league.closed{padding:12px 16px;border:1px solid var(--line);border-radius:14px;background:var(--panel);transition:border-color .15s,background .15s}
+.fos-league:last-child{border-bottom:1px solid var(--line)}
+.fos-league.closed:hover{border-color:#323a46;background:#151b26}
+.fos-league.open{padding:16px 18px;border-color:color-mix(in srgb,var(--amber) 45%,var(--line));background:linear-gradient(180deg,color-mix(in srgb,var(--amber) 4%,var(--panel)),var(--panel) 120px)}
+.fos-num{color:var(--amber);font-weight:800;margin-right:2px}
+.fos-name{font-size:15px}
+
+/* Pending claims (Empty roster spots) */
+.wpc.nochk{grid-template-columns:minmax(170px,230px) minmax(0,1fr) auto;grid-template-areas:"lg swap side" "foot foot foot"}
+.wpc-acts{display:flex;gap:6px;margin-left:auto}
+.wpc-msg{font-size:12px;font-weight:700}
+.wpc-msg.ok{color:var(--mint)}
+.wpc-msg.bad{color:#ff8a8a}
+@media (max-width:1100px){.wpc.nochk{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"lg side" "swap swap" "foot foot"}}
+@media (max-width:640px){.wpc.nochk{grid-template-columns:minmax(0,1fr);grid-template-areas:"lg" "swap" "side" "foot"}}

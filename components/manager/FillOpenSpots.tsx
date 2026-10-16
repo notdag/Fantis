@@ -790,7 +790,17 @@ export default function FillOpenSpots({
                   >
                     <span className="fos-chev" aria-hidden>{isOpen(lid) ? "▾" : "▸"}</span>
                   </button>
-                  <Link href={`/manager/${lid}`} className="fos-name">{l.league.name}</Link>
+                  <Link href={`/manager/${lid}`} className="fos-name" title={l.league.name}>
+                    {(() => {
+                      const m = l.league.name.match(/#\s?(\d{1,4})/);
+                      if (!m) return l.league.name;
+                      return (
+                        <>
+                          <b className="fos-num">#{m[1]}</b> {l.league.name.replace(m[0], "").replace(/\s{2,}/g, " ").trim()}
+                        </>
+                      );
+                    })()}
+                  </Link>
                   <span className="fos-spots" title={`${r.spots} empty roster spot${r.spots === 1 ? "" : "s"}`}>
                     {Array.from({ length: r.spots }, (_, i) => (
                       <span key={i} className={`fos-dot ${i < spotClaims(lid) ? "claimed" : i < Math.min(spotClaims(lid) + list.length, r.spots) ? "filled" : ""}`} />

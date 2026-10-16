@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { PlayerMap } from "@/lib/types";
-import { getTrendingAdds, playerPhotoUrl } from "@/lib/sleeper";
+import { getTrendingAdds } from "@/lib/sleeper";
 import { rosFor, useRosWeeks } from "@/lib/restOfSeason";
 import { rankFreeAgents } from "@/lib/waiverPicks";
 import type { FaabLeague, WaiverLeague } from "./WaiverAssistant";
+import { posChipStyle } from "@/lib/players";
+import { LeagueHead, PlayerCard } from "./WaiverUi";
 
 // Waiver Command overview (StatChasers-style): for every league, the best player still available, the weakest player
 // you'd drop for him, and the difference — plus each league's real bidding tendencies on demand.
@@ -21,7 +23,6 @@ const POS = ["ALL", "QB", "RB", "WR", "TE"] as const;
 const LONG_OUT = new Set(["IR", "PUP", "Sus", "NA", "DNR"]);
 type SortBy = "ros" | "week" | "trend";
 const fmtK = (n: number) => (n >= 1000 ? `${Math.round(n / 100) / 10}k` : String(n));
-const POS_COLOR: Record<string, string> = { QB: "#5FDA9C", RB: "#59B4E8", WR: "#F0808A", TE: "#F0B876" };
 
 interface Tendency {
   budget: number | null;
@@ -144,61 +145,73 @@ export default function WaiverBoard({ leagues, faab, pmap }: { leagues: WaiverLe
           {stashes ? "Including IR stashes" : "IR stashes hidden"}
         </button>
       </div>
-      <div className="wb-table" role="table">
-        <div className="wb-tr wb-th" role="row">
-          <span>League</span><span>Open</span><span>FAAB</span><span>Top 3 available</span><span>Suggested drop</span><span>Diff</span><span />
-        </div>
+      <div className="wpc-list">
         {rows
           .slice()
           .sort((a, b) => (b.diff ?? -99) - (a.diff ?? -99))
           .map((r) => (
             <Fragment key={r.l.leagueId}>
-              <div className="wb-tr" role="row">
-                <span className="wb-lg"><b>{r.l.leagueName}</b></span>
-                <span className="num">{r.open > 0 ? r.open : r.open < 0 ? <em className="bad">over {-r.open}</em> : 0}</span>
-                <span className={`num ${r.faabPct != null && r.faabPct < 25 ? "warn" : ""}`}>{r.faabPct == null ? "—" : `${r.faabPct}%`}</span>
-                <span className="wb-picks">
-                  {r.picks.length === 0 && <small>Nobody available</small>}
+              <article className="wpc wbc">
+                <LeagueHead
+                  name={r.l.leagueName}
+                  href={`/manager/${r.l.leagueId}/team`}
+                  tags={[
+                    r.open > 0
+                      ? { text: `${r.open} open spot${r.open === 1 ? "" : "s"}`, tone: "open" as const }
+                      : r.open < 0
+                        ? { text: `${-r.open} over the limit`, tone: "bad" as const }
+                        : { text: "Roster full" },
+                    ...(r.faabPct != null ? [{ text: `${r.faabPct}% FAAB left`, tone: r.faabPct < 25 ? ("bad" as const) : undefined }] : []),
+                  ]}
+                />
+                <div className="wbc-picks">
+                  {r.picks.length === 0 && <p className="wpc-note">Nobody available who beats your roster.</p>}
                   {r.picks.map((pk, i) => (
-                    <span key={pk.id} className={`wb-pick ${i === 0 ? "top" : ""}`} style={{ animationDelay: `${i * 50}ms` }}>
-                      <em className="wb-rank">{i + 1}</em>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={playerPhotoUrl(pk.id)} alt="" loading="lazy" />
-                      <span className="wb-pick-txt">
-                        <b>{pmap[pk.id]?.n}</b>
-                        <small>
-                          <i style={{ color: POS_COLOR[pk.p] }}>{pk.p}</i> {pmap[pk.id]?.t} · {pk.r.perWeek.toFixed(1)}/wk ROS · {pk.r.thisWeek.toFixed(1)} wk {ros.from}
-                          {trend.get(pk.id) ? ` · +${fmtK(trend.get(pk.id)!)} adds` : ""}
-                          {pmap[pk.id]?.inj ? ` · ${pmap[pk.id]?.inj}` : ""}
-                        </small>
-                        {pk.up && (
-                          <small className="wb-up">
-                            starts over {pmap[pk.up.over ?? ""]?.n ?? "an empty slot"} · +{pk.up.gain.toFixed(1)}
-                            {sortBy === "week" ? " this week" : "/wk"}
-                          </small>
-                        )}
-                      </span>
-                    </span>
+                    <PlayerCard
+                      key={pk.id}
+                      id={pk.id}
+                      pmap={pmap}
+                      rank={i + 1}
+                      verb={i === 0 ? "Best" : undefined}
+                      variant={i === 0 ? "add" : "plain"}
+                      pts={sortBy === "week" ? pk.r.thisWeek : pk.r.perWeek}
+                      ptsLabel={sortBy === "week" ? `wk ${ros.from}` : "pts/wk"}
+                      sub={
+                        <>
+                          <i className="pos" style={posChipStyle(pk.p)}>{pk.p}</i> {pmap[pk.id]?.t}
+                          {pmap[pk.id]?.inj ? <em> {pmap[pk.id]?.inj}</em> : null}
+                          {pk.up ? (
+                            <span className="wbc-up">
+                              {" "}· over {pmap[pk.up.over ?? ""]?.n?.split(" ").slice(-1)[0] ?? "empty"} +{pk.up.gain.toFixed(1)}
+                            </span>
+                          ) : trend.get(pk.id) ? (
+                            <span className="wbc-adds"> · +{fmtK(trend.get(pk.id)!)} adds</span>
+                          ) : null}
+                        </>
+                      }
+                    />
                   ))}
-                </span>
-                <span className="wb-pl">
+                </div>
+                <div className="wbc-drop">
                   {r.open > 0 ? (
-                    <small className="good">Open spot — no drop</small>
+                    <PlayerCard id={null} pmap={pmap} verb="No drop" variant="open" title="Open spot" sub="add without dropping" />
                   ) : r.drop ? (
-                    <span>
-                      <b>{pmap[r.drop]?.n}</b>
-                      <small><i style={{ color: POS_COLOR[pmap[r.drop]?.p ?? ""] }}>{pmap[r.drop]?.p}</i> {pmap[r.drop]?.t} · {(r.dropR?.perWeek ?? 0).toFixed(1)}/wk ROS{pmap[r.drop]?.inj ? ` · ${pmap[r.drop]?.inj}` : ""}</small>
-                    </span>
+                    <PlayerCard id={r.drop} pmap={pmap} verb="Drop" variant="drop" pts={r.dropR?.perWeek ?? 0} />
                   ) : (
-                    <small>No bench player to drop</small>
+                    <PlayerCard id={null} pmap={pmap} verb="Drop" variant="need" title="Nobody to drop" sub="no bench player" />
                   )}
-                </span>
-                <span className={`num ${r.diff != null && r.diff > 0 ? "good" : "bad"}`}>{r.diff == null ? "—" : `${r.diff > 0 ? "+" : ""}${r.diff.toFixed(1)}`}</span>
-                <span className="wb-acts">
-                  <Link className="wb-claim" href={`/manager/waiver?leagueId=${r.l.leagueId}`}>Claim</Link>
-                  <button className="wb-view" onClick={() => void loadTend(r.l.leagueId)} aria-expanded={open === r.l.leagueId}>Bidding</button>
-                </span>
-              </div>
+                </div>
+                <div className="wbc-side">
+                  <div className={`wpc-gain${r.diff != null && r.diff > 0.05 ? " up" : r.diff != null && r.diff < -0.05 ? " down" : ""}`}>
+                    <b>{r.diff == null ? "—" : `${r.diff > 0 ? "+" : r.diff < 0 ? "−" : ""}${Math.abs(r.diff).toFixed(1)}`}</b>
+                    <small>pts/wk</small>
+                  </div>
+                  <div className="wbc-acts">
+                    <Link className="wb-claim" href={`/manager/waiver?leagueId=${r.l.leagueId}`}>Claim</Link>
+                    <button className="wb-view" onClick={() => void loadTend(r.l.leagueId)} aria-expanded={open === r.l.leagueId}>Bidding</button>
+                  </div>
+                </div>
+              </article>
               {open === r.l.leagueId && <TendencyRow t={tend[r.l.leagueId]} />}
             </Fragment>
           ))}

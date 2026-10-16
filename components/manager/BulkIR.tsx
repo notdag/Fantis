@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
-import { buildIrPlan, irAllowed, type IrRow, type PlanLeague } from "@/lib/bulkPlan";
+import { buildIrPlan, irAllowed, irSlots, type IrRow, type PlanLeague } from "@/lib/bulkPlan";
 import { errorMessage, bulkResultTone, type BulkTask, type TaskStatus } from "@/lib/bulkRun";
 import { preflightRosters, fetchLiveLeague } from "@/lib/liveRosters";
 import { runBulkOps, opsSummaryExtra } from "@/lib/bulkOps";
@@ -11,18 +11,12 @@ import type { PlayerMap } from "@/lib/types";
 import type { PlayerPrefs } from "@/lib/playerPrefs";
 import type { LineupLeague } from "./LineupManager";
 import { PlayerAvatar } from "./Avatar";
-import { Badge } from "./Badge";
 import { StatCard, StatCardGrid } from "./StatCard";
-import { DataTable, TableRow, TableHeaderRow } from "./DataRow";
+import { CardCheck, LeagueHead, PickerCard, PlayerCard, SwapArrow } from "./WaiverUi";
 import { BulkConfirm, StatusCell } from "./BulkConfirm";
 import { useRefreshLeagues } from "./useRefreshLeagues";
 import { useDropRank } from "./useDropRank";
 
-const INJ_TONE = {
-  color: "var(--red)",
-  background: "color-mix(in srgb, var(--red) 20%, transparent)",
-  borderColor: "color-mix(in srgb, var(--red) 52%, transparent)",
-};
 
 function nameOf(pmap: PlayerMap | null, id: string | null): string {
   if (!id) return "—";
@@ -361,15 +355,18 @@ export default function BulkIR({
         />
       </div>
       {keepResults.length > 0 && (
-        <DataTable>
+        <div className="wpc-allopts">
           {keepResults.map((r) => (
-            <TableRow as="button" key={r.id} onClick={() => addKeep(r.id)}>
-              <PlayerAvatar playerId={r.id} pos={pmap[r.id]?.p} size={24} />
-              <span className="tname" style={{ flex: 1 }}>{r.name}</span>
-              <span className="portmeta">keep on bench, not IR — this run only</span>
-            </TableRow>
+            <button key={r.id} type="button" onClick={() => addKeep(r.id)}>
+              <PlayerAvatar playerId={r.id} pos={pmap[r.id]?.p} size={32} />
+              <span className="wpc-menutxt">
+                <b>{r.name}</b>
+                <small>keep on bench, not IR — this run only</small>
+              </span>
+              <span className="wpc-plus" aria-hidden>+</span>
+            </button>
           ))}
-        </DataTable>
+        </div>
       )}
       {keepIds.size > 0 && (
         <div className="field" style={{ margin: "10px 0", flexWrap: "wrap", gap: 8 }}>
@@ -469,63 +466,92 @@ export default function BulkIR({
           {summary && <p className="hint" style={{ color: summaryColor, fontWeight: 600 }}>{summary}</p>}
           {rowFilter && <p className="hint" style={{ margin: "0 0 8px" }}>{visibleRows.length} of {rows.length} rows match &ldquo;{rowFilter}&rdquo;</p>}
 
-          <div className="mgrtable-scroll">
-            <DataTable>
-              <TableHeaderRow>
-                <span style={{ width: 22 }} />
-                <span style={{ flex: 1 }}>League · player</span>
-                <span style={{ minWidth: 200 }}>Action</span>
-                <span style={{ minWidth: 90 }}>Result</span>
-              </TableHeaderRow>
-              {visibleRows.map((r) => {
-                const entry = pmap[r.playerId];
-                return (
-                  <TableRow key={r.key} style={finished(r) ? { opacity: 0.6 } : undefined}>
-                    <input
-                      type="checkbox"
-                      checked={!deselected.has(r.key) && runnable(r)}
-                      disabled={!runnable(r) || running}
-                      onChange={() => toggle(r.key)}
+          <div className="wpc-list">
+            {visibleRows.map((r) => {
+              const on = !deselected.has(r.key) && runnable(r);
+              const who = r.needsDrop ? dropFor(r) : null;
+              const bench = isBenchSwap(r);
+              const setChoice = (id: string, toBench: boolean) =>
+                setDropOverride((p) => ({ ...p, [r.key]: id ? (toBench ? `bench:${id}` : id) : null }));
+              const lg = planLeagues.find((l) => l.leagueId === r.leagueId);
+              const irTotal = lg ? irSlots(lg.settings) : 0;
+              return (
+                <article key={r.key} className={`wpc${on ? " on" : ""}${finished(r) || r.noRoom ? " dim" : ""}`}>
+                  <CardCheck
+                    on={on}
+                    disabled={!runnable(r) || running}
+                    onToggle={() => toggle(r.key)}
+                    label={`Move ${nameOf(pmap, r.playerId)} to IR in ${r.leagueName}`}
+                    title={runnable(r) ? undefined : r.noRoom ? "IR is full and nobody can make room" : "Pick who makes room first"}
+                  />
+                  <LeagueHead
+                    name={r.leagueName}
+                    href={`/manager/${r.leagueId}/team`}
+                    tags={[
+                      ...(irTotal > 0
+                        ? [{ text: `IR ${lg!.reserve.length}/${irTotal}`, tone: lg!.reserve.length >= irTotal ? ("bad" as const) : ("open" as const) }]
+                        : []),
+                      ...(r.inStarters ? [{ text: "In your lineup", tone: "pend" as const, title: "His lineup slot is cleared first" }] : []),
+                    ]}
+                  />
+                  <div className="wpc-swap">
+                    <PlayerCard
+                      id={r.playerId}
+                      pmap={pmap}
+                      verb="To IR"
+                      variant="ir"
+                      sub={
+                        <>
+                          <i className="pos" style={posChipStyle(pmap[r.playerId]?.p ?? "")}>{pmap[r.playerId]?.p}</i> {pmap[r.playerId]?.t || "FA"}
+                          <em> {r.injury}</em>
+                        </>
+                      }
                     />
-                    <PlayerAvatar playerId={r.playerId} pos={entry?.p} size={24} />
-                    <span className="tname" style={{ flex: 1 }}>
-                      {entry?.n ?? r.playerId}
-                      {entry?.p && <span className="pos" style={{ ...posChipStyle(entry.p), marginLeft: 6 }}>{entry.p}</span>}
-                      <span className="portmeta" style={{ display: "block", fontWeight: 400 }}>{r.leagueName}</span>
-                    </span>
-                    <Badge tone={INJ_TONE}>{r.injury}</Badge>
-                    <span style={{ minWidth: 200 }}>
-                      {r.noRoom ? (
-                        <span className="portmeta" style={{ color: "var(--red)" }}>IR full, nobody to drop</span>
-                      ) : r.needsDrop ? (
-                        <select
-                          className="select sm"
-                          value={choiceFor(r) ?? ""}
+                    <SwapArrow />
+                    {r.noRoom ? (
+                      <PlayerCard id={null} pmap={pmap} verb="IR full" variant="need" title="Nobody can make room" sub="everyone on IR is protected or still hurt" />
+                    ) : !r.needsDrop ? (
+                      <PlayerCard id={null} pmap={pmap} verb="Open IR spot" variant="open" title="Open IR spot" sub="nobody leaves your roster" />
+                    ) : (
+                      <div className="wpc-irpick">
+                        <PickerCard
+                          value={who ?? ""}
+                          options={r.dropCandidates.map((id) => ({
+                            id,
+                            hint: pmap?.[id]?.inj ? undefined : "healthy — belongs on your bench",
+                            tone: pmap?.[id]?.inj ? undefined : ("up" as const),
+                          }))}
+                          onPick={(id) => setChoice(id, bench || !who)}
+                          pmap={pmap}
+                          verb={bench ? "Back to bench" : "Release"}
+                          variant={bench ? "open" : "drop"}
+                          emptyTitle="IR full: who makes room?"
+                          emptySub="pick someone on IR"
                           disabled={running || finished(r)}
-                          onChange={(e) => setDropOverride((p) => ({ ...p, [r.key]: e.target.value || null }))}
-                          title="IR is full — choose who on IR makes room"
-                        >
-                          <option value="">— IR full: pick who makes room —</option>
-                          {r.dropCandidates.map((id) => (
-                            <option key={`b${id}`} value={`bench:${id}`}>
-                              swap: {nameOf(pmap, id)} → bench{pmap?.[id]?.inj ? ` (${pmap[id].inj})` : " (healthy)"}
-                            </option>
-                          ))}
-                          {r.dropCandidates.map((id) => (
-                            <option key={id} value={id}>
-                              release {nameOf(pmap, id)}{pmap?.[id]?.inj ? ` (${pmap[id].inj})` : " (healthy)"}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="portmeta">→ IR{r.inStarters ? " (in lineup)" : ""}</span>
-                      )}
-                    </span>
-                    <StatusCell status={status[r.key]} />
-                  </TableRow>
-                );
-              })}
-            </DataTable>
+                          hint="Your IR Release list first, then anyone who no longer qualifies, then lowest value"
+                        />
+                        {who && (
+                          <div className="wpc-seg sm" role="group" aria-label="What happens to him">
+                            <button className={bench ? "on" : ""} disabled={running || finished(r)} onClick={() => setChoice(who, true)}>
+                              Swap to bench
+                            </button>
+                            <button className={!bench ? "on" : ""} disabled={running || finished(r)} onClick={() => setChoice(who, false)}>
+                              Release
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="wpc-side" />
+                  {status[r.key] && (
+                    <div className="wpc-foot">
+                      <span className="wpc-status"><StatusCell status={status[r.key]} /></span>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </div>
         </>
       )}

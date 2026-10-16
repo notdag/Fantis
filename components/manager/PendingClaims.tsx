@@ -1,14 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { cancelWaiverClaim, claimWaiver, fetchLeagueTransactions } from "@/lib/sleeperWrite";
 import { classifyTransactions, type Claim } from "@/lib/inbox";
 import { runBulk, errorMessage, type BulkTask } from "@/lib/bulkRun";
-import { posChipStyle } from "@/lib/players";
+import { BidStepper, LeagueHead, PlayerCard, SwapArrow } from "./WaiverUi";
 import type { PlayerMap } from "@/lib/types";
 import type { LineupLeague } from "./LineupManager";
-import { DataTable, TableRow, TableHeaderRow } from "./DataRow";
 
 const inner = (settings: unknown, key: string): number => {
   const s = settings && typeof settings === "object" ? (settings as Record<string, unknown>).settings : null;
@@ -156,54 +154,48 @@ export default function PendingClaims({
       {errors.length > 0 && <p className="hint" style={{ color: "var(--amber)" }}>⚠ {errors.join(" · ")}</p>}
       {claims && claims.length === 0 && <p className="hint">No pending claims right now.</p>}
       {claims && claims.length > 0 && (
-        <div className="mgrtable-scroll">
-          <DataTable>
-            <TableHeaderRow>
-              <span style={{ flex: "0 0 200px" }}>League</span>
-              <span style={{ flex: 1 }}>Claim</span>
-              <span style={{ minWidth: 120 }}>Bid</span>
-              <span style={{ minWidth: 200 }} />
-            </TableHeaderRow>
-            {claims.map((c) => {
-              const l = byId.get(c.leagueId);
-              const faab = l ? inner(l.league.settings, "waiver_type") === 2 : false;
-              const cur = c.key in bids ? bids[c.key] : c.bid ?? 0;
-              const changed = faab && c.key in bids && bids[c.key] !== (c.bid ?? 0);
-              const left = l && faab ? Math.max(0, inner(l.league.settings, "waiver_budget") - (l.roster?.faabUsed ?? 0)) : null;
-              const msg = rowMsg[c.key];
-              return (
-                <TableRow key={c.key}>
-                  <span style={{ flex: "0 0 200px", minWidth: 0 }}>
-                    <Link href={`/manager/${c.leagueId}`} className="tname">{l?.league.name ?? c.leagueId}</Link>
-                    <span className="portmeta" style={{ display: "block" }}>{c.status}</span>
-                  </span>
-                  <span style={{ flex: 1 }}>
-                    + {nameOf(c.addId)}
-                    {c.addId && pmap?.[c.addId]?.p && <span className="pos" style={{ ...posChipStyle(pmap[c.addId].p), marginLeft: 6 }}>{pmap[c.addId].p}</span>}
-                    {c.dropId && <span className="portmeta"> · drop {nameOf(c.dropId)}</span>}
-                    {msg && <span className="portmeta" style={{ display: "block", color: msg.ok ? "var(--mint)" : "var(--red)" }}>{msg.text}</span>}
-                  </span>
-                  <span style={{ minWidth: 120 }}>
-                    {faab ? (
-                      <label className="portmeta" style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-                        $
-                        <input
-                          className="input"
-                          type="number"
-                          min={0}
-                          max={left ?? undefined}
-                          value={cur}
-                          disabled={busy.has(c.key)}
-                          onChange={(e) => setBids((b) => ({ ...b, [c.key]: Math.max(0, Math.trunc(Number(e.target.value) || 0)) }))}
-                          style={{ width: 64 }}
-                        />
-                        {left != null && <span style={{ fontSize: 11 }}>${left} left</span>}
-                      </label>
-                    ) : (
-                      <span className="portmeta">no FAAB</span>
-                    )}
-                  </span>
-                  <span style={{ minWidth: 200, display: "flex", gap: 6, justifyContent: "flex-end" }}>
+        <div className="wpc-list">
+          {claims.map((c) => {
+            const l = byId.get(c.leagueId);
+            const faab = l ? inner(l.league.settings, "waiver_type") === 2 : false;
+            const cur = c.key in bids ? bids[c.key] : c.bid ?? 0;
+            const changed = faab && c.key in bids && bids[c.key] !== (c.bid ?? 0);
+            const left = l && faab ? Math.max(0, inner(l.league.settings, "waiver_budget") - (l.roster?.faabUsed ?? 0)) : null;
+            const msg = rowMsg[c.key];
+            return (
+              <article key={c.key} className="wpc nochk">
+                <LeagueHead
+                  name={l?.league.name ?? c.leagueId}
+                  href={`/manager/${c.leagueId}`}
+                  tags={[{ text: `Sleeper: ${c.status}`, tone: "pend" as const, title: "Sleeper's raw status" }]}
+                />
+                <div className="wpc-swap">
+                  <PlayerCard id={c.addId ?? null} pmap={pmap} verb="Add" variant="add" title="Unknown player" />
+                  <SwapArrow />
+                  {c.dropId ? (
+                    <PlayerCard id={c.dropId} pmap={pmap} verb="Drop" variant="drop" />
+                  ) : (
+                    <PlayerCard id={null} pmap={pmap} verb="No drop" variant="open" title="No drop" sub="uses an open spot" />
+                  )}
+                </div>
+                <div className="wpc-side">
+                  {faab ? (
+                    <BidStepper
+                      value={cur}
+                      min={0}
+                      max={left}
+                      onChange={(v) => setBids((x) => ({ ...x, [c.key]: v }))}
+                      disabled={busy.has(c.key)}
+                      label={`Bid in ${l?.league.name ?? "this league"}`}
+                      left={left}
+                    />
+                  ) : (
+                    <span className="wpc-nofaab">No FAAB</span>
+                  )}
+                </div>
+                <div className="wpc-foot">
+                  {msg && <span className={`wpc-msg${msg.ok ? " ok" : " bad"}`}>{msg.text}</span>}
+                  <span className="wpc-acts">
                     {changed && (
                       <button className="btn sm" disabled={!token || busy.has(c.key)} onClick={() => saveBid(c)}>
                         Save ${bids[c.key]}
@@ -213,10 +205,10 @@ export default function PendingClaims({
                       {busy.has(c.key) ? "Working…" : "Cancel claim"}
                     </button>
                   </span>
-                </TableRow>
-              );
-            })}
-          </DataTable>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </>

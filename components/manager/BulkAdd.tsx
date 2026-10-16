@@ -16,8 +16,8 @@ import type { PlayerPrefs } from "@/lib/playerPrefs";
 import type { LineupLeague } from "./LineupManager";
 import { PlayerAvatar } from "./Avatar";
 import { StatCard, StatCardGrid } from "./StatCard";
-import { DataTable, TableRow, TableHeaderRow } from "./DataRow";
 import { BulkConfirm, StatusCell } from "./BulkConfirm";
+import { BidStepper, CardCheck, LeagueHead, PickerCard, PlayerCard, SwapArrow } from "./WaiverUi";
 import { useRefreshLeagues } from "./useRefreshLeagues";
 import { useDropRank } from "./useDropRank";
 
@@ -444,16 +444,18 @@ export default function BulkAdd({
         )}
       </div>
       {results.length > 0 && (
-        <DataTable>
+        <div className="wpc-allopts">
           {results.map((p) => (
-            <TableRow as="button" key={p.id} onClick={() => addTarget(p)}>
-              <PlayerAvatar playerId={p.id} pos={p.p} size={24} />
-              <span className="tname" style={{ flex: 1 }}>{p.n}</span>
-              <span className="pos" style={posChipStyle(p.p)}>{p.p}</span>
-              <span className="portmeta">{p.t}</span>
-            </TableRow>
+            <button key={p.id} type="button" onClick={() => addTarget(p)}>
+              <PlayerAvatar playerId={p.id} pos={p.p} size={32} />
+              <span className="wpc-menutxt">
+                <b>{p.n}</b>
+                <small><i className="pos" style={posChipStyle(p.p)}>{p.p}</i> {p.t}</small>
+              </span>
+              <span className="wpc-plus" aria-hidden>+</span>
+            </button>
           ))}
-        </DataTable>
+        </div>
       )}
 
       {trendingOpen && (
@@ -485,15 +487,11 @@ export default function BulkAdd({
       {targets.length > 0 && (
         <div className="field" style={{ margin: "10px 0", flexWrap: "wrap", gap: 8 }}>
           {targets.map((t) => (
-            <span key={t.id} className="chip-filter on" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              {t.n} <span className="portmeta" style={{ color: "inherit" }}>{t.p}</span>
-              <button
-                aria-label={`Remove ${t.n}`}
-                onClick={() => removeTarget(t.id)}
-                style={{ appearance: "none", border: 0, background: "transparent", color: "inherit", cursor: "pointer", fontWeight: 700, padding: 0, lineHeight: 1 }}
-              >
-                ×
-              </button>
+            <span key={t.id} className="wpc-target">
+              <PlayerAvatar playerId={t.id} pos={t.p} size={24} />
+              <b>{t.n}</b>
+              <i className="pos" style={posChipStyle(t.p)}>{t.p}</i>
+              <button type="button" aria-label={`Remove ${t.n}`} onClick={() => removeTarget(t.id)}>×</button>
             </span>
           ))}
         </div>
@@ -523,7 +521,7 @@ export default function BulkAdd({
 
           {gridLeagues.length > 0 && (
             <div style={{ marginTop: 10, marginBottom: 14, overflowX: "auto" }}>
-              <table style={{ borderCollapse: "collapse", fontSize: 13, minWidth: "100%" }}>
+              <table className="wpc-grid">
                 <thead>
                   <tr>
                     <th style={{ textAlign: "left", padding: "6px 10px", borderBottom: "1px solid var(--line)" }} className="portmeta">League</th>
@@ -626,92 +624,81 @@ export default function BulkAdd({
               )}
               {summary && <p className="hint" style={{ color: summaryColor, fontWeight: 600 }}>{summary}</p>}
 
-              <div className="mgrtable-scroll">
-                <DataTable>
-                  <TableHeaderRow>
-                    <span style={{ width: 22 }} />
-                    <span style={{ minWidth: 130 }}>Player</span>
-                    <span style={{ flex: 1 }}>League</span>
-                    <span style={{ minWidth: 200 }}>Roster</span>
-                    <span style={{ minWidth: 70 }}>Bid</span>
-                    <span style={{ minWidth: 90 }}>Result</span>
-                  </TableHeaderRow>
-                  {visibleRows.map((r) => (
-                    <TableRow key={r.key} style={finished(r) ? { opacity: 0.6 } : undefined}>
-                      <input
-                        type="checkbox"
-                        checked={!deselected.has(r.key) && runnable(r)}
+              <div className="wpc-list">
+                {visibleRows.map((r) => {
+                  const on = !deselected.has(r.key) && runnable(r);
+                  const cl = claimsByLeague?.get(r.leagueId) ?? [];
+                  const drop = dropFor(r);
+                  return (
+                    <article key={r.key} className={`wpc${on ? " on" : ""}${finished(r) ? " dim" : ""}`}>
+                      <CardCheck
+                        on={on}
                         disabled={!runnable(r) || running}
-                        onChange={() => toggle(r.key)}
+                        onToggle={() => toggle(r.key)}
+                        label={`Add ${nameOf(pmap, r.targetId)} in ${r.leagueName}`}
+                        title={runnable(r) ? undefined : "Pick who to drop first"}
                       />
-                      <span className="tname" style={{ minWidth: 130 }}>{nameOf(pmap, r.targetId)}</span>
-                      <span style={{ flex: 1, minWidth: 0 }}>
-                        <div className="tname">{r.leagueName}</div>
-                        {(() => {
-                          const cl = claimsByLeague?.get(r.leagueId);
-                          if (!cl || cl.length === 0) return null;
-                          return (
-                            <div className="portmeta" style={{ fontSize: 11, color: "var(--amber)", marginTop: 2 }}>
-                              {cl
-                                .map((c) => {
-                                  const add = c.addId ? nameOf(pmap, c.addId) : "?";
-                                  const drop = c.dropId ? nameOf(pmap, c.dropId) : null;
-                                  return `${add}${drop ? ` (drop ${drop})` : ""}${c.bid != null ? ` $${c.bid}` : ""}`;
-                                })
-                                .join(", ")}{" "}
-                              pending
-                            </div>
-                          );
-                        })()}
-                      </span>
-                      <span style={{ minWidth: 200 }}>
+                      <LeagueHead
+                        name={r.leagueName}
+                        href={`/manager/${r.leagueId}/team`}
+                        tags={[
+                          r.full ? { text: "Roster full" } : { text: "Open spot", tone: "open" as const },
+                          ...(r.budgetLeft != null ? [{ text: `$${r.budgetLeft} FAAB`, tone: r.budgetLeft < r.bidMin ? ("bad" as const) : undefined }] : []),
+                          ...(cl.length
+                            ? [
+                                {
+                                  text: `${cl.length} pending: ${cl.map((c) => (c.addId ? nameOf(pmap, c.addId) : "?")).join(", ")}`,
+                                  tone: "pend" as const,
+                                  title: cl
+                                    .map((c) => `${c.addId ? nameOf(pmap, c.addId) : "?"}${c.dropId ? ` (drop ${nameOf(pmap, c.dropId)})` : ""}${c.bid != null ? ` $${c.bid}` : ""}`)
+                                    .join("\n"),
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
+                      <div className="wpc-swap">
+                        <PlayerCard id={r.targetId} pmap={pmap} verb="Add" variant="add" />
+                        <SwapArrow />
                         {r.full ? (
-                          <select
-                            className="select sm"
-                            value={dropFor(r) ?? ""}
+                          <PickerCard
+                            value={drop ?? ""}
+                            options={r.dropCandidates.map((id) => ({ id }))}
+                            onPick={(id) => setDropOverride((p) => ({ ...p, [r.key]: id || null }))}
+                            pmap={pmap}
+                            verb="Drop"
+                            variant="drop"
+                            emptyTitle="Pick who to drop"
+                            emptySub="needed — your roster is full"
                             disabled={running || finished(r)}
-                            onChange={(e) => setDropOverride((p) => ({ ...p, [r.key]: e.target.value || null }))}
-                          >
-                            <option value="">— pick who to drop —</option>
-                            {r.dropCandidates.map((id) => (
-                              <option key={id} value={id}>drop {nameOf(pmap, id)}</option>
-                            ))}
-                          </select>
+                            hint="Weakest bench players first (never a starter, IR or Priority player)"
+                          />
                         ) : (
-                          <span className="portmeta">open spot</span>
+                          <PlayerCard id={null} pmap={pmap} verb="No drop" variant="open" title="Open spot" sub="nobody leaves your roster" />
                         )}
-                      </span>
-                      <span style={{ minWidth: 70, display: "flex", flexDirection: "column", gap: 2 }}>
+                      </div>
+                      <div className="wpc-side">
                         {r.faab ? (
-                          <>
-                            <input
-                              className="input"
-                              type="number"
-                              min={r.bidMin}
-                              max={r.budgetLeft ?? undefined}
-                              value={bidFor(r)}
-                              disabled={running || finished(r)}
-                              onChange={(e) => setBidOverride((p) => ({ ...p, [r.key]: Number(e.target.value) || 0 }))}
-                              style={{ width: 64 }}
-                              title={r.bid === bidFor(r) ? "Suggested from this league's own past winning bids" : undefined}
-                            />
-                            {r.budgetLeft != null && (
-                              <span
-                                className="portmeta"
-                                style={{ fontSize: 11, color: r.budgetLeft < r.bidMin ? "var(--red)" : undefined }}
-                              >
-                                ${r.budgetLeft} left
-                              </span>
-                            )}
-                          </>
+                          <BidStepper
+                            value={bidFor(r)}
+                            min={r.bidMin}
+                            max={r.budgetLeft}
+                            onChange={(v) => setBidOverride((p) => ({ ...p, [r.key]: v }))}
+                            disabled={running || finished(r)}
+                            label={`Bid in ${r.leagueName}`}
+                          />
                         ) : (
-                          <span className="portmeta">—</span>
+                          <span className="wpc-nofaab">No FAAB</span>
                         )}
-                      </span>
-                      <StatusCell status={status[r.key]} />
-                    </TableRow>
-                  ))}
-                </DataTable>
+                      </div>
+                      {status[r.key] && (
+                        <div className="wpc-foot">
+                          <span className="wpc-status"><StatusCell status={status[r.key]} /></span>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
               </div>
             </>
           )}

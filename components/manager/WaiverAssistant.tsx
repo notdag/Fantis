@@ -16,9 +16,10 @@ import { runBulk, bulkResultTone, type BulkTask, type TaskStatus } from "@/lib/b
 import { suggestBid, type FaabStats } from "@/lib/faabHistory";
 import { irSlots } from "@/lib/bulkPlan";
 import { PlayerAvatar } from "./Avatar";
-import { IconArrowUp, IconArrowDown, IconSearch } from "./MgrIcons";
+import { IconSearch } from "./MgrIcons";
 import { SectionHead } from "./PageHead";
-import { DataTable, TableRow, TableHeaderRow } from "./DataRow";
+import { DataTable, TableRow } from "./DataRow";
+import { BidStepper, CardCheck, LeagueHead, PickerCard, PlayerCard, SwapArrow } from "./WaiverUi";
 import { StatusCell } from "./BulkConfirm";
 import ConnectWriteAccess from "./ConnectWriteAccess";
 import BulkAdd from "./BulkAdd";
@@ -57,18 +58,6 @@ export interface FaabLeague {
 
 const OFFENSE_POS = new Set(["QB", "RB", "WR", "TE"]);
 
-function Diff({ value }: { value: number | null }) {
-  if (value == null) return <span className="portmeta">—</span>;
-  const rounded = Math.round(value);
-  const color = rounded > 0 ? "var(--mint)" : rounded < 0 ? "var(--red)" : "var(--muted)";
-  return (
-    <span className="mgrdiff" style={{ color }}>
-      {rounded !== 0 && (rounded > 0 ? <IconArrowUp /> : <IconArrowDown />)}
-      {rounded > 0 ? "+" : ""}
-      {rounded}
-    </span>
-  );
-}
 
 export interface WaiverHistoryEntry {
   leagueName: string;
@@ -477,6 +466,9 @@ export default function WaiverAssistant({
     return Math.max(c.bidMin, Math.trunc(capped));
   };
 
+  // Leagues where another team has him can't be claimed — listed last and folded away by default.
+  const [showTaken, setShowTaken] = useState(false);
+  const takenCount = candidateLeagues.filter((c) => c.takenByOther).length;
   const selectedCount = candidateLeagues.filter((c) => checkedIds.has(c.leagueId) && !c.takenByOther && runnable(c)).length;
 
   const runAdd = async () => {
@@ -668,28 +660,41 @@ export default function WaiverAssistant({
                 {cancelling ? "Cancelling…" : `Cancel selected (${selectedClaims.length})`}
               </button>
             </div>
-            <DataTable>
-              <TableHeaderRow>
-                <span style={{ width: 22 }} />
-                <span style={{ flex: 1 }}>League · claim</span>
-                <span style={{ minWidth: 60 }}>Bid</span>
-                <span style={{ minWidth: 110 }}>Status</span>
-                <span style={{ minWidth: 90 }}>Result</span>
-              </TableHeaderRow>
-              {openClaims.map((c) => (
-                <TableRow key={c.key}>
-                  <input type="checkbox" checked={claimSelected.has(c.key)} disabled={cancelling} onChange={() => toggleClaim(c.key)} />
-                  <span className="tname" style={{ flex: 1 }}>
-                    {pmap?.[c.addId ?? ""]?.n ?? c.addId ?? "—"}
-                    {c.dropId && <span className="portmeta" style={{ fontWeight: 400 }}> · drop {pmap?.[c.dropId]?.n ?? c.dropId}</span>}
-                    <span className="portmeta" style={{ display: "block", fontWeight: 400 }}>{claimLeagueName(c.leagueId)}</span>
-                  </span>
-                  <span className="portmeta" style={{ minWidth: 60 }}>{c.bid != null ? `$${c.bid}` : "—"}</span>
-                  <span className="portmeta" style={{ minWidth: 110 }} title="Sleeper's raw status">{c.status}</span>
-                  <StatusCell status={claimStatus[c.key]} />
-                </TableRow>
-              ))}
-            </DataTable>
+            <div className="wpc-list">
+              {openClaims.map((c) => {
+                const on = claimSelected.has(c.key);
+                return (
+                  <article key={c.key} className={`wpc${on ? " on" : ""}`}>
+                    <CardCheck on={on} disabled={cancelling} onToggle={() => toggleClaim(c.key)} label={`Select claim in ${claimLeagueName(c.leagueId)}`} />
+                    <LeagueHead
+                      name={claimLeagueName(c.leagueId)}
+                      href={`/manager/${c.leagueId}/team`}
+                      tags={[{ text: `Sleeper: ${c.status}`, tone: "pend" as const, title: "Sleeper's raw status" }]}
+                    />
+                    <div className="wpc-swap">
+                      <PlayerCard id={c.addId ?? null} pmap={pmap} verb="Add" variant="add" title="Unknown player" />
+                      <SwapArrow />
+                      {c.dropId ? (
+                        <PlayerCard id={c.dropId} pmap={pmap} verb="Drop" variant="drop" />
+                      ) : (
+                        <PlayerCard id={null} pmap={pmap} verb="No drop" variant="open" title="No drop" sub="uses an open spot" />
+                      )}
+                    </div>
+                    <div className="wpc-side">
+                      <div className="wpc-bidshow">
+                        <b>{c.bid != null ? `$${c.bid}` : "—"}</b>
+                        <small>bid</small>
+                      </div>
+                    </div>
+                    {claimStatus[c.key] && (
+                      <div className="wpc-foot">
+                        <span className="wpc-status"><StatusCell status={claimStatus[c.key]} /></span>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
           </>
         )}
       </section>
@@ -713,28 +718,36 @@ export default function WaiverAssistant({
             ) : trendingAdds.length === 0 ? (
               <p className="hint">Couldn&rsquo;t load trending adds.</p>
             ) : (
-              <DataTable>
+              <div className="wpc-tlist">
                 {trendingAdds.map((t, i) => {
                   const p = pmap?.[t.player_id];
+                  const inner = (
+                    <>
+                      <span className="wpc-tnum">{i + 1}</span>
+                      <PlayerAvatar playerId={t.player_id} pos={p?.p} size={32} />
+                      <span className="wpc-menutxt">
+                        <b>{p?.n ?? t.player_id}</b>
+                        <small>{p?.p && <i className="pos" style={posChipStyle(p.p)}>{p.p}</i>} {p?.t ?? ""}{p?.inj ? <em> · {p.inj}</em> : null}</small>
+                      </span>
+                      <span className="wpc-tcount">{t.count >= 1000 ? `${Math.round(t.count / 100) / 10}k` : t.count}</span>
+                    </>
+                  );
                   return (
-                    <TableRow
-                      as="button"
+                    <button
                       key={t.player_id}
+                      type="button"
+                      title="Look him up in your leagues"
                       onClick={() => {
                         setSelectedId(t.player_id);
                         setQuery(p?.n ?? t.player_id);
                         go("lookup");
                       }}
                     >
-                      <span className="portmeta" style={{ minWidth: 16 }}>{i + 1}</span>
-                      <PlayerAvatar playerId={t.player_id} pos={p?.p} size={26} />
-                      <span className="tname" style={{ flex: 1 }}>{p?.n ?? t.player_id}</span>
-                      {p?.p && <span className="pos" style={posChipStyle(p.p)}>{p.p}</span>}
-                      <span className="portmeta">{p?.t ?? ""}</span>
-                    </TableRow>
+                      {inner}
+                    </button>
                   );
                 })}
-              </DataTable>
+              </div>
             )}
           </div>
           <div style={{ flex: "1 1 260px", minWidth: 240 }}>
@@ -744,20 +757,23 @@ export default function WaiverAssistant({
             ) : trendingDrops.length === 0 ? (
               <p className="hint">Couldn&rsquo;t load trending drops.</p>
             ) : (
-              <DataTable>
+              <div className="wpc-tlist">
                 {trendingDrops.map((t, i) => {
                   const p = pmap?.[t.player_id];
-                  return (
-                    <TableRow as="static" key={t.player_id}>
-                      <span className="portmeta" style={{ minWidth: 16 }}>{i + 1}</span>
-                      <PlayerAvatar playerId={t.player_id} pos={p?.p} size={26} />
-                      <span className="tname" style={{ flex: 1 }}>{p?.n ?? t.player_id}</span>
-                      {p?.p && <span className="pos" style={posChipStyle(p.p)}>{p.p}</span>}
-                      <span className="portmeta">{p?.t ?? ""}</span>
-                    </TableRow>
+                  const inner = (
+                    <>
+                      <span className="wpc-tnum">{i + 1}</span>
+                      <PlayerAvatar playerId={t.player_id} pos={p?.p} size={32} />
+                      <span className="wpc-menutxt">
+                        <b>{p?.n ?? t.player_id}</b>
+                        <small>{p?.p && <i className="pos" style={posChipStyle(p.p)}>{p.p}</i>} {p?.t ?? ""}{p?.inj ? <em> · {p.inj}</em> : null}</small>
+                      </span>
+                      <span className="wpc-tcount">{t.count >= 1000 ? `${Math.round(t.count / 100) / 10}k` : t.count}</span>
+                    </>
                   );
+                  return <div key={t.player_id}>{inner}</div>;
                 })}
-              </DataTable>
+              </div>
             )}
           </div>
         </div>
@@ -823,25 +839,25 @@ export default function WaiverAssistant({
         )}
         {!selectedId && !pmapLoading && !pmapError && searchResults.length > 0 && (
           <div style={{ marginTop: 8, maxWidth: 400 }}>
-            <DataTable>
+            <div className="wpc-allopts one">
               {searchResults.map(([id, p]) => (
-                <TableRow
-                  as="button"
+                <button
                   key={id}
+                  type="button"
                   onClick={() => {
                     setSelectedId(id);
                     setQuery(p.n);
                   }}
                 >
-                  <PlayerAvatar playerId={id} pos={p.p} size={28} />
-                  <span className="tname" style={{ flex: 1 }}>{p.n}</span>
-                  <span className="pos" style={posChipStyle(p.p)}>
-                    {p.p}
+                  <PlayerAvatar playerId={id} pos={p.p} size={32} />
+                  <span className="wpc-menutxt">
+                    <b>{p.n}</b>
+                    <small><i className="pos" style={posChipStyle(p.p)}>{p.p}</i> {p.t}{p.inj ? <em> · {p.inj}</em> : null}</small>
                   </span>
-                  <span className="portmeta">{p.t}</span>
-                </TableRow>
+                  <span className="wpc-plus" aria-hidden>›</span>
+                </button>
               ))}
-            </DataTable>
+            </div>
           </div>
         )}
         {!selectedId && !pmapLoading && !pmapError && query.trim().length >= 2 && searchResults.length === 0 && (
@@ -892,13 +908,20 @@ export default function WaiverAssistant({
             <p className="hint">Every league already has this player on your roster.</p>
           ) : (
             <>
-              <DataTable>
-                {candidateLeagues.map((c) => {
+              {takenCount > 0 && (
+                <button type="button" className="wpc-showtaken" onClick={() => setShowTaken((v) => !v)} aria-expanded={showTaken}>
+                  {showTaken ? "Hide" : "Show"} the {takenCount} league{takenCount === 1 ? "" : "s"} where another team has him
+                </button>
+              )}
+              <div className="wpc-list">
+                {candidateLeagues
+                  .filter((c) => showTaken || !c.takenByOther)
+                  .sort((a, b) => Number(a.takenByOther) - Number(b.takenByOther))
+                  .map((c) => {
                   const { leagueId, leagueName, full, dropCandidates, takenByOther, faab, budgetLeft, irTotal, irTaken } = c;
                   const chosenDropId = full ? dropFor(c) : null;
                   const dropVal = chosenDropId ? seasonTotals?.[chosenDropId]?.pts ?? null : null;
-                  const diff =
-                    selectedSeasonPts != null && dropVal != null ? selectedSeasonPts - dropVal : null;
+                  const diff = selectedSeasonPts != null && dropVal != null ? selectedSeasonPts - dropVal : null;
                   const status = execStatus[leagueId];
                   const done = status?.kind === "done";
                   const noBench = full && dropCandidates.length === 0;
@@ -906,198 +929,151 @@ export default function WaiverAssistant({
                   const claimsOpen = expandedClaimLeagues.has(leagueId);
                   const lg = leagueById.get(leagueId);
                   const rosterOpen = expandedRosterLeagues.has(leagueId);
+                  const on = checkedIds.has(leagueId) && runnable(c) && !takenByOther;
+                  const blocked = takenByOther || noBench;
                   return (
-                    <div key={leagueId}>
-                      <TableRow
-                        as="label"
-                        style={{ cursor: takenByOther || noBench || done ? "default" : "pointer", opacity: takenByOther || noBench ? 0.55 : 1 }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checkedIds.has(leagueId) && runnable(c)}
-                          disabled={takenByOther || noBench || done}
-                          onChange={() => toggle(leagueId)}
+                    <article key={leagueId} className={`wpc${on ? " on" : ""}${blocked || done ? " dim" : ""}`}>
+                      <CardCheck
+                        on={on}
+                        disabled={blocked || done}
+                        onToggle={() => toggle(leagueId)}
+                        label={`Add in ${leagueName}`}
+                        title={takenByOther ? "Another team already has him here" : noBench ? "Roster full and nobody can be dropped" : undefined}
+                      />
+                      <div className="wpc-lgcol">
+                        <LeagueHead
+                          name={leagueName}
+                          href={`/manager/${leagueId}/team`}
+                          tags={[
+                            takenByOther
+                              ? { text: "Taken by another team", tone: "bad" as const }
+                              : full
+                                ? { text: "Roster full" }
+                                : { text: "Open spot", tone: "open" as const },
+                            ...(irTotal > 0 ? [{ text: `IR ${irTaken}/${irTotal}`, tone: irTaken >= irTotal ? ("bad" as const) : undefined, title: `${irTaken} of ${irTotal} IR slots taken` }] : []),
+                            ...(budgetLeft != null ? [{ text: `$${budgetLeft} FAAB`, tone: budgetLeft < c.bidMin ? ("bad" as const) : undefined }] : []),
+                          ]}
                         />
-                        <span className="tname" style={{ flex: 1 }}>
-                          {leagueName}
-                        </span>
-                        {lg && (
-                          <button
-                            type="button"
-                            className="link"
-                            style={{ fontSize: 11 }}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              toggleRosterExpanded(leagueId);
-                            }}
-                          >
-                            roster {rosterOpen ? "▲" : "▼"}
-                          </button>
-                        )}
-                        {irTotal > 0 && (
-                          <span
-                            className="portmeta"
-                            style={{ fontSize: 11, color: irTaken >= irTotal ? "var(--red)" : undefined }}
-                            title={`${irTaken} of ${irTotal} real IR slots taken in this league`}
-                          >
-                            IR {irTaken}/{irTotal}
-                          </span>
-                        )}
-                        {!claimsScanned ? (
-                          <span className="portmeta" style={{ fontSize: 11 }}>scan claims above</span>
-                        ) : leagueClaims.length === 0 ? (
-                          <span className="portmeta" style={{ fontSize: 11 }}>no pending claims</span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="link"
-                            style={{ fontSize: 11, color: "var(--amber)" }}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              toggleClaimsExpanded(leagueId);
-                            }}
-                          >
-                            {leagueClaims.length} pending {claimsOpen ? "▲ hide" : "▼ show"}
-                          </button>
-                        )}
+                        <div className="wpc-toggles">
+                          {lg && (
+                            <button type="button" onClick={() => toggleRosterExpanded(leagueId)} aria-expanded={rosterOpen}>
+                              Roster {rosterOpen ? "▲" : "▼"}
+                            </button>
+                          )}
+                          {!claimsScanned ? (
+                            <span>claims not scanned</span>
+                          ) : leagueClaims.length === 0 ? (
+                            <span>no pending claims</span>
+                          ) : (
+                            <button type="button" className="pend" onClick={() => toggleClaimsExpanded(leagueId)} aria-expanded={claimsOpen}>
+                              {leagueClaims.length} pending {claimsOpen ? "▲" : "▼"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="wpc-swap">
+                        <PlayerCard id={selectedId} pmap={pmap} verb="Add" variant="add" pts={selectedSeasonPts} ptsLabel="season pts" />
+                        <SwapArrow />
                         {takenByOther ? (
-                          <span className="portmeta" style={{ color: "var(--red)" }}>
-                            already rostered by another team in this league
-                          </span>
+                          <PlayerCard id={null} pmap={pmap} verb="Not available" variant="need" title="Already on another team" sub="can't be claimed here" />
                         ) : !full ? (
-                          <span className="portmeta" style={{ color: "var(--mint)" }}>open roster spot — no drop needed</span>
+                          <PlayerCard id={null} pmap={pmap} verb="No drop" variant="open" title="Open spot" sub="nobody leaves your roster" />
                         ) : noBench ? (
-                          <span className="portmeta" style={{ color: "var(--red)" }}>
-                            roster full, nobody eligible to drop
-                          </span>
+                          <PlayerCard id={null} pmap={pmap} verb="Drop" variant="need" title="Nobody to drop" sub="roster full, no one eligible" />
                         ) : (
-                          <select
-                            className="select sm"
+                          <PickerCard
                             value={chosenDropId ?? ""}
-                            onClick={(e) => e.preventDefault()}
-                            onChange={(e) => setDropOverride((prev) => ({ ...prev, [leagueId]: e.target.value || null }))}
-                          >
-                            {dropCandidates.map((d) => (
-                              <option key={d.playerId} value={d.playerId}>
-                                drop {pmap?.[d.playerId]?.n ?? d.playerId}
-                                {d.value != null ? ` (${Math.round(d.value)} pts)` : ""}
-                                {d.isStarter ? " — starting" : ""}
-                              </option>
-                            ))}
-                          </select>
+                            options={dropCandidates.map((d) => ({
+                              id: d.playerId,
+                              pts: d.value,
+                              hint: d.isStarter ? "starting" : undefined,
+                              tone: d.isStarter ? ("bad" as const) : undefined,
+                            }))}
+                            onPick={(id) => setDropOverride((prev) => ({ ...prev, [leagueId]: id || null }))}
+                            pmap={pmap}
+                            verb="Drop"
+                            variant="drop"
+                            pts={dropVal}
+                            ptsLabel="season pts"
+                            emptyTitle="Pick who to drop"
+                            emptySub="needed — your roster is full"
+                            disabled={done || executing}
+                            hint="Bench first (weakest season points first); starters are listed after, marked"
+                          />
                         )}
-                        {!takenByOther && full && <Diff value={diff} />}
+                      </div>
+                      <div className="wpc-side">
                         {!takenByOther && faab && (
-                          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-                            <input
-                              className="input"
-                              type="number"
-                              min={c.bidMin}
-                              max={budgetLeft ?? undefined}
-                              value={bidFor(c)}
-                              onClick={(e) => e.preventDefault()}
-                              onChange={(e) =>
-                                setBidOverride((prev) => ({ ...prev, [leagueId]: Number(e.target.value) }))
-                              }
-                              style={{ width: 64, flex: "none", textAlign: "center" }}
-                            />
-                            {budgetLeft != null && (
-                              <span
-                                className="portmeta"
-                                style={{ fontSize: 11, color: budgetLeft < c.bidMin ? "var(--red)" : undefined }}
-                              >
-                                ${budgetLeft} left
-                              </span>
-                            )}
+                          <BidStepper
+                            value={bidFor(c)}
+                            min={c.bidMin}
+                            max={budgetLeft}
+                            onChange={(v) => setBidOverride((prev) => ({ ...prev, [leagueId]: v }))}
+                            disabled={done || executing}
+                            label={`Bid in ${leagueName}`}
+                          />
+                        )}
+                        {!takenByOther && full && (
+                          <div className={`wpc-gain${diff != null && diff > 0.5 ? " up" : diff != null && diff < -0.5 ? " down" : ""}`}>
+                            <b>{diff == null ? "—" : `${diff > 0 ? "+" : diff < 0 ? "−" : ""}${Math.abs(Math.round(diff))}`}</b>
+                            <small>season pts</small>
                           </div>
                         )}
-                        {!takenByOther && <StatusCell status={status} />}
-                      </TableRow>
-
-                      {claimsOpen && leagueClaims.length > 0 && (
-                        <TableRow as="static" style={{ background: "var(--line-soft)" }}>
-                          <span style={{ flex: "0 0 22px" }} />
-                          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4, fontSize: 12, padding: "4px 0" }}>
-                            {leagueClaims.map((cl) => {
-                              const add = cl.addId ? pmap?.[cl.addId]?.n ?? cl.addId : "?";
-                              const addPos = cl.addId ? pmap?.[cl.addId]?.p : undefined;
-                              const drop = cl.dropId ? pmap?.[cl.dropId]?.n ?? cl.dropId : null;
-                              return (
-                                <div key={cl.key} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                                  {addPos && (
-                                    <span className="pos" style={posChipStyle(addPos)}>
-                                      {addPos}
-                                    </span>
+                      </div>
+                      {(status || (claimsOpen && leagueClaims.length > 0) || (rosterOpen && lg)) && (
+                        <div className="wpc-foot col">
+                          {status && <span className="wpc-status"><StatusCell status={status} /></span>}
+                          {claimsOpen && leagueClaims.length > 0 && (
+                            <div className="wpc-claims">
+                              {leagueClaims.map((cl) => (
+                                <span key={cl.key} className="wpc-claim">
+                                  {cl.addId && <PlayerAvatar playerId={cl.addId} pos={pmap?.[cl.addId]?.p} size={22} />}
+                                  <b>{cl.addId ? pmap?.[cl.addId]?.n ?? cl.addId : "?"}</b>
+                                  {cl.dropId && <small>drops {pmap?.[cl.dropId]?.n ?? cl.dropId}</small>}
+                                  {cl.bid != null && <small className="amt">${cl.bid}</small>}
+                                  <small className="st">{cl.status}</small>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {rosterOpen && lg && (
+                            <div className="wpc-roster">
+                              {(
+                                [
+                                  ["Starters", lg.starters],
+                                  ["Bench", lg.players.filter((id) => !lg.starters.includes(id) && !lg.reserve.includes(id))],
+                                  ["IR / Reserve", lg.reserve],
+                                ] as const
+                              ).map(([label, ids]) => (
+                                <div key={label}>
+                                  <h5>{label} <small>{ids.length}</small></h5>
+                                  {ids.length === 0 ? (
+                                    <span className="wpc-none">—</span>
+                                  ) : (
+                                    ids.map((id) => (
+                                      <span key={id} className="wpc-rp">
+                                        {pmap?.[id]?.p && <i className="pos" style={posChipStyle(pmap[id].p)}>{pmap[id].p}</i>}
+                                        {pmap?.[id]?.n ?? id}
+                                        {pmap?.[id]?.inj ? <em> {pmap[id].inj}</em> : null}
+                                      </span>
+                                    ))
                                   )}
-                                  <span className="tname">{add}</span>
-                                  {drop && <span className="portmeta">drop {drop}</span>}
-                                  {cl.bid != null && <span className="portmeta">${cl.bid} bid</span>}
-                                  <span className="portmeta" style={{ fontStyle: "italic" }}>{cl.status}</span>
                                 </div>
-                              );
-                            })}
-                          </div>
-                        </TableRow>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       )}
-
-                      {rosterOpen && lg && (
-                        <TableRow as="static" style={{ background: "var(--line-soft)" }}>
-                          <span style={{ flex: "0 0 22px" }} />
-                          <div style={{ flex: 1, display: "flex", flexWrap: "wrap", gap: 18, fontSize: 12, padding: "4px 0" }}>
-                            {(
-                              [
-                                ["Starters", lg.starters],
-                                ["Bench", lg.players.filter((id) => !lg.starters.includes(id) && !lg.reserve.includes(id))],
-                                ["IR / Reserve", lg.reserve],
-                              ] as const
-                            ).map(([label, ids]) => (
-                              <div key={label} style={{ minWidth: 150 }}>
-                                <div className="portmeta" style={{ fontWeight: 600, marginBottom: 2 }}>
-                                  {label} ({ids.length})
-                                </div>
-                                {ids.length === 0 ? (
-                                  <span className="portmeta">—</span>
-                                ) : (
-                                  ids.map((id) => (
-                                    <div key={id} style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 2 }}>
-                                      {pmap?.[id]?.p && (
-                                        <span className="pos" style={posChipStyle(pmap[id].p)}>
-                                          {pmap[id].p}
-                                        </span>
-                                      )}
-                                      <span className="tname">{pmap?.[id]?.n ?? id}</span>
-                                    </div>
-                                  ))
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        </TableRow>
-                      )}
-                    </div>
+                    </article>
                   );
                 })}
-              </DataTable>
+              </div>
 
               <p className="hint" style={{ marginTop: 10 }}>
-                Leagues where another team already has him, or where the roster&rsquo;s full with nobody
-                eligible to drop, are shown greyed out and can&rsquo;t be selected — real checks against
-                that league&rsquo;s actual roster, not a guess. A league with an open active-roster spot
-                (reserve/IR excluded) never proposes a drop at all. Where a drop is genuinely needed, the
-                dropdown lists every real rostered player except IR/reserve (dropping one of those wouldn&rsquo;t
-                free an active slot anyway) — bench players first, ranked weakest real season-projected
-                points first so the default stays the safe pick, with starters offered further down and
-                labelled &ldquo;starting&rdquo; so dropping one is always a deliberate choice. Pick any
-                option any time and the Diff column updates to match. &ldquo;IR X/Y&rdquo; next to the roster
-                toggle is that league&rsquo;s real IR capacity (turns red when full) — click roster to see who
-                actually occupies those slots. The small line next to each league name shows real pending
-                waiver claims already sitting in that league (from the scan above) so you can weigh this add
-                against what&rsquo;s already in flight there. If a league needs a
-                waiver claim instead of an instant add (Sleeper decides that, not Fantis), the suggested bid
-                comes from this account&rsquo;s own real past winning bids when there&rsquo;s history, or
-                the league&rsquo;s own minimum otherwise — editable per row.
+                Greyed-out leagues can&rsquo;t be selected: another team has him, or the roster&rsquo;s full with nobody to drop. A league
+                with an open spot never drops anyone. Tap the Drop card to choose who goes (bench first, weakest season points first;
+                starters are listed after, marked). Sleeper decides whether it&rsquo;s an instant add or a waiver claim; the bid comes from
+                this league&rsquo;s own past winning bids (or its minimum) and is capped at what you have left.
               </p>
 
               <button
