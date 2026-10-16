@@ -9,7 +9,7 @@
 // still on your roster, room if there's no drop). Like Mass add: a free agent is added right away (his drop happens now);
 // a player on waivers becomes a claim with the bid (his drop only happens if the claim wins).
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { PlayerMap } from "@/lib/types";
 import { rosFor, useRosWeeks } from "@/lib/restOfSeason";
 import { rankFreeAgents, type WaiverPick } from "@/lib/waiverPicks";
@@ -29,6 +29,30 @@ import type { WaiverInfo } from "@/lib/useWaiverStatus";
 
 const LONG_OUT = new Set(["IR", "PUP", "Sus", "NA", "DNR"]);
 const MIN_GAINS = [0, 0.5, 1, 2] as const;
+
+// Auto-tick setting, remembered in this browser: -1 = off (start with nothing ticked), else the minimum pts/wk gain.
+const AUTO_KEY = "fantis_waiverplan_autotick_v1";
+const autoSubs = new Set<() => void>();
+const readAuto = (): number => {
+  try {
+    const v = Number(localStorage.getItem(AUTO_KEY));
+    return localStorage.getItem(AUTO_KEY) != null && (v === -1 || (MIN_GAINS as readonly number[]).includes(v)) ? v : 0.5;
+  } catch {
+    return 0.5;
+  }
+};
+const writeAuto = (v: number) => {
+  try {
+    localStorage.setItem(AUTO_KEY, String(v));
+  } catch {
+    /* private window — the setting just won't stick */
+  }
+  autoSubs.forEach((f) => f());
+};
+const subAuto = (f: () => void) => {
+  autoSubs.add(f);
+  return () => autoSubs.delete(f);
+};
 // Players this widely rostered are never pre-picked as the drop, even when they project low right now (an injured star like
 // Marvin Harrison would otherwise look like the "weakest" bench player). They can still be chosen by hand.
 const KEEP_RANK = 150;
@@ -167,7 +191,8 @@ export default function WaiverPlan({
   const [dropPick, setDropPick] = useState<Record<string, string>>({}); // "" = no drop
   const [bidPick, setBidPick] = useState<Record<string, number>>({});
   const [picked, setPicked] = useState<Record<string, boolean>>({});
-  const [minGain, setMinGain] = useState<number>(0.5);
+  const minGain = useSyncExternalStore(subAuto, readAuto, () => 0.5);
+  const setMinGain = writeAuto;
   const [q, setQ] = useState("");
   const [allBid, setAllBid] = useState("");
   // Which row's drop / add list is open (one at a time); closes on an outside click or Escape.
@@ -269,7 +294,7 @@ export default function WaiverPlan({
     return !valued(dropOf(r)) && (!!inj && (LONG_OUT.has(inj) || inj === "Out"));
   };
   const clearWin = (r: Row) => !!pickOf(r).up || r.open > 0 || (!!dropOf(r) && dropHurt(r));
-  const defaultOn = (r: Row) => clearWin(r) && gainOf(r) >= minGain && r.pending.length === 0 && ready(r);
+  const defaultOn = (r: Row) => minGain >= 0 && clearWin(r) && gainOf(r) >= minGain && r.pending.length === 0 && ready(r);
   const isOn = (r: Row) => (r.leagueId in picked ? picked[r.leagueId] : defaultOn(r)) && ready(r);
 
   const shown = rows.filter((r) => {
@@ -455,7 +480,17 @@ export default function WaiverPlan({
 
       <div className="wpc-bar">
         <div className="wpc-seg" role="group" aria-label="Tick upgrades worth at least">
-          <span>Tick gains of</span>
+          <span>Auto-tick</span>
+          <button
+            className={minGain === -1 ? "on" : ""}
+            title="Start with nothing ticked — you tick the leagues you want"
+            onClick={() => {
+              setMinGain(-1);
+              setPicked({});
+            }}
+          >
+            Off
+          </button>
           {MIN_GAINS.map((g) => (
             <button
               key={g}
@@ -504,6 +539,13 @@ export default function WaiverPlan({
           <input placeholder="Search league or player…" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
       </div>
+      <p className="wpc-note">
+        {minGain < 0
+          ? "Auto-tick is off: nothing is ticked until you tick it. Remembered in this browser."
+          : `Auto-ticked: leagues where the add would start for you, fills an open spot, or replaces an Out/IR player — worth ${
+              minGain === 0 ? "any gain" : `${minGain}+ pts/wk`
+            }, with no claim already pending. Pick Off to start with nothing ticked (remembered).`}
+      </p>
 
       {allOpen && (
         <div className="wpc-all">

@@ -100,15 +100,16 @@ export default function WaiverBoard({
       const active = l.players.filter((id) => !l.reserve.includes(id));
       const R = rosFor(ros, settings, [...pool, ...active]);
       // Shared with the Waiver plan (lib/waiverPicks.ts) so both always pick the same player.
-      const { picks, open, bench } = rankFreeAgents(
-        { players: l.players, starters: l.starters, reserve: l.reserve, rosterSize: l.rosterSize, rosterPositions: l.rosterPositions, rostered: l.allRosteredPlayers },
-        { pool, posOf: (id) => pmap[id]?.p, R, sortBy, pos, trend }
-      );
+      const lgIn = { players: l.players, starters: l.starters, reserve: l.reserve, rosterSize: l.rosterSize, rosterPositions: l.rosterPositions, rostered: l.allRosteredPlayers };
+      const { picks, open, bench } = rankFreeAgents(lgIn, { pool, posOf: (id) => pmap[id]?.p, R, sortBy, pos, trend });
+      // League order always comes from the all-positions ranking, so a position filter keeps the same leagues on top.
+      const allBest = pos === "ALL" ? picks[0] : rankFreeAgents(lgIn, { pool, posOf: (id) => pmap[id]?.p, R, sortBy, pos: "ALL", trend, top: 1 }).picks[0];
       const best = picks[0] ?? null;
       // Suggested drop: your weakest bench player by rest-of-season points (never a starter or someone on IR).
       const drop = open > 0 ? null : bench.find((id) => pmap[id]) ?? null;
       const dropR = drop ? R.get(drop) : undefined;
       const diff = best ? best.r.perWeek - (dropR?.perWeek ?? 0) : null;
+      const orderKey = allBest ? allBest.r.perWeek - (dropR?.perWeek ?? 0) : -99;
       const f = faabBy.get(l.leagueId);
       return {
         l,
@@ -118,6 +119,7 @@ export default function WaiverBoard({
         dropR,
         open,
         diff,
+        orderKey,
         bench: bench.filter((id) => pmap[id]),
         perWeek: (id: string) => R.get(id)?.perWeek ?? 0,
         faabPct: f ? Math.round((f.remaining / f.budget) * 100) : null,
@@ -182,7 +184,7 @@ export default function WaiverBoard({
       <div className="wpc-list">
         {rows
           .slice()
-          .sort((a, b) => (b.diff ?? -99) - (a.diff ?? -99))
+          .sort((a, b) => b.orderKey - a.orderKey)
           .map((r) => {
             const lid = r.l.leagueId;
             const chosen = r.picks.find((p) => p.id === sel[lid]) ?? r.best;
