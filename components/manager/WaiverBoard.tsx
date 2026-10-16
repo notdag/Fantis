@@ -8,7 +8,14 @@ import { rosFor, useRosWeeks } from "@/lib/restOfSeason";
 import { rankFreeAgents } from "@/lib/waiverPicks";
 import type { FaabLeague, WaiverLeague } from "./WaiverAssistant";
 import { posChipStyle } from "@/lib/players";
-import { LeagueHead, PlayerCard } from "./WaiverUi";
+import { LeagueHead, PickerCard, PlayerCard } from "./WaiverUi";
+
+// What "Claim" hands to the Waiver plan: this league, the player you picked and who you'd drop ("" = no drop).
+export interface BoardClaim {
+  leagueId: string;
+  addId: string;
+  dropId: string;
+}
 
 // Waiver Command overview (StatChasers-style): for every league, the best player still available, the weakest player
 // you'd drop for him, and the difference — plus each league's real bidding tendencies on demand.
@@ -36,7 +43,20 @@ interface Tendency {
   managers: { name: string; claims: number; avgPct: number; maxPct: number; style: string }[];
 }
 
-export default function WaiverBoard({ leagues, faab, pmap }: { leagues: WaiverLeague[]; faab: FaabLeague[]; pmap: PlayerMap | null }) {
+export default function WaiverBoard({
+  leagues,
+  faab,
+  pmap,
+  onClaim,
+}: {
+  leagues: WaiverLeague[];
+  faab: FaabLeague[];
+  pmap: PlayerMap | null;
+  onClaim?: (c: BoardClaim) => void;
+}) {
+  // Your picks per league: which of the three to add, and who to drop ("" = no drop). Default = the suggestion.
+  const [sel, setSel] = useState<Record<string, string>>({});
+  const [dropSel, setDropSel] = useState<Record<string, string>>({});
   const ros = useRosWeeks();
   const [pos, setPos] = useState<(typeof POS)[number]>("ALL");
   const [sortBy, setSortBy] = useState<SortBy>("ros");
@@ -87,7 +107,18 @@ export default function WaiverBoard({ leagues, faab, pmap }: { leagues: WaiverLe
       const dropR = drop ? R.get(drop) : undefined;
       const diff = best ? best.r.perWeek - (dropR?.perWeek ?? 0) : null;
       const f = faabBy.get(l.leagueId);
-      return { l, best, picks, drop, dropR, open, diff, faabPct: f ? Math.round((f.remaining / f.budget) * 100) : null };
+      return {
+        l,
+        best,
+        picks,
+        drop,
+        dropR,
+        open,
+        diff,
+        bench: bench.filter((id) => pmap[id]),
+        perWeek: (id: string) => R.get(id)?.perWeek ?? 0,
+        faabPct: f ? Math.round((f.remaining / f.budget) * 100) : null,
+      };
     });
   }, [leagues, pool, pmap, pos, faabBy, ros, sortBy, trend]);
 
@@ -149,8 +180,14 @@ export default function WaiverBoard({ leagues, faab, pmap }: { leagues: WaiverLe
         {rows
           .slice()
           .sort((a, b) => (b.diff ?? -99) - (a.diff ?? -99))
-          .map((r) => (
-            <Fragment key={r.l.leagueId}>
+          .map((r) => {
+            const lid = r.l.leagueId;
+            const chosen = r.picks.find((p) => p.id === sel[lid]) ?? r.best;
+            const dropId = lid in dropSel ? dropSel[lid] : r.drop ?? "";
+            const gain = chosen ? chosen.r.perWeek - (dropId ? r.perWeek(dropId) : 0) : null;
+            const canClaim = !!chosen && (r.open > 0 || !!dropId);
+            return (
+            <Fragment key={lid}>
               <article className="wpc wbc">
                 <LeagueHead
                   name={r.l.leagueName}
@@ -167,13 +204,21 @@ export default function WaiverBoard({ leagues, faab, pmap }: { leagues: WaiverLe
                 <div className="wbc-picks">
                   {r.picks.length === 0 && <p className="wpc-note">Nobody available who beats your roster.</p>}
                   {r.picks.map((pk, i) => (
+                    <button
+                      key={pk.id}
+                      type="button"
+                      className={`wbc-pick${chosen?.id === pk.id ? " on" : ""}`}
+                      aria-pressed={chosen?.id === pk.id}
+                      title={chosen?.id === pk.id ? "Selected to claim" : "Claim this player instead"}
+                      onClick={() => setSel((v) => ({ ...v, [lid]: pk.id }))}
+                    >
                     <PlayerCard
                       key={pk.id}
                       id={pk.id}
                       pmap={pmap}
                       rank={i + 1}
-                      verb={i === 0 ? "Best" : undefined}
-                      variant={i === 0 ? "add" : "plain"}
+                      verb={chosen?.id === pk.id ? (i === 0 ? "Best · claim" : "Claim") : i === 0 ? "Best" : undefined}
+                      variant={chosen?.id === pk.id ? "add" : "plain"}
                       pts={sortBy === "week" ? pk.r.thisWeek : pk.r.perWeek}
                       ptsLabel={sortBy === "week" ? `wk ${ros.from}` : "pts/wk"}
                       sub={
@@ -190,31 +235,59 @@ export default function WaiverBoard({ leagues, faab, pmap }: { leagues: WaiverLe
                         </>
                       }
                     />
+                    </button>
                   ))}
                 </div>
                 <div className="wbc-drop">
-                  {r.open > 0 ? (
+                  {r.bench.length === 0 && r.open > 0 ? (
                     <PlayerCard id={null} pmap={pmap} verb="No drop" variant="open" title="Open spot" sub="add without dropping" />
-                  ) : r.drop ? (
-                    <PlayerCard id={r.drop} pmap={pmap} verb="Drop" variant="drop" pts={r.dropR?.perWeek ?? 0} />
-                  ) : (
+                  ) : r.bench.length === 0 ? (
                     <PlayerCard id={null} pmap={pmap} verb="Drop" variant="need" title="Nobody to drop" sub="no bench player" />
+                  ) : (
+                    <PickerCard
+                      value={dropId}
+                      options={[
+                        ...(r.open > 0 ? [{ id: "", label: "No drop — use the open spot" }] : []),
+                        ...r.bench.map((id) => ({ id, pts: r.perWeek(id) })),
+                      ]}
+                      onPick={(id) => setDropSel((v) => ({ ...v, [lid]: id }))}
+                      pmap={pmap}
+                      verb={dropId ? "Drop" : r.open > 0 ? "No drop" : "Drop"}
+                      variant={dropId ? "drop" : r.open > 0 ? "open" : "drop"}
+                      pts={dropId ? r.perWeek(dropId) : null}
+                      emptyTitle={r.open > 0 ? "Open spot" : "Pick who to drop"}
+                      emptySub={r.open > 0 ? "add without dropping" : "your bench, weakest first"}
+                      hint="Your bench, weakest rest-of-season first"
+                    />
                   )}
                 </div>
                 <div className="wbc-side">
-                  <div className={`wpc-gain${r.diff != null && r.diff > 0.05 ? " up" : r.diff != null && r.diff < -0.05 ? " down" : ""}`}>
-                    <b>{r.diff == null ? "—" : `${r.diff > 0 ? "+" : r.diff < 0 ? "−" : ""}${Math.abs(r.diff).toFixed(1)}`}</b>
+                  <div className={`wpc-gain${gain != null && gain > 0.05 ? " up" : gain != null && gain < -0.05 ? " down" : ""}`}>
+                    <b>{gain == null ? "—" : `${gain > 0 ? "+" : gain < 0 ? "−" : ""}${Math.abs(gain).toFixed(1)}`}</b>
                     <small>pts/wk</small>
                   </div>
                   <div className="wbc-acts">
-                    <Link className="wb-claim" href={`/manager/waiver?leagueId=${r.l.leagueId}`}>Claim</Link>
+                    {onClaim ? (
+                      <button
+                        type="button"
+                        className="wb-claim"
+                        disabled={!canClaim}
+                        title={canClaim ? "Open this claim in the Waiver plan (bid, live checks, place)" : "Pick who to drop first"}
+                        onClick={() => chosen && onClaim({ leagueId: lid, addId: chosen.id, dropId })}
+                      >
+                        Claim
+                      </button>
+                    ) : (
+                      <Link className="wb-claim" href={`/manager/waiver?leagueId=${r.l.leagueId}`}>Claim</Link>
+                    )}
                     <button className="wb-view" onClick={() => void loadTend(r.l.leagueId)} aria-expanded={open === r.l.leagueId}>Bidding</button>
                   </div>
                 </div>
               </article>
               {open === r.l.leagueId && <TendencyRow t={tend[r.l.leagueId]} />}
             </Fragment>
-          ))}
+            );
+          })}
       </div>
       <p className="hint">
         Best available = the free agent who would most improve your starting lineup — rest-of-season points (Sleeper&rsquo;s weekly

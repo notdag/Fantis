@@ -2201,3 +2201,13 @@ button.wpc-player:focus-visible{outline:2px solid var(--amber);outline-offset:2p
 .wpc-menu .wpc-posseg button:hover{color:var(--bone);background:#121823}
 .wpc-menu .wpc-posseg button.on{color:#1a1300;background:var(--amber)}
 .wpc-menu .wpc-posseg button:focus-visible{outline:2px solid var(--amber);outline-offset:-2px}
+
+/* Best available: the three picks are selectable */
+.wbc-pick{all:unset;box-sizing:border-box;display:block;min-width:0;cursor:pointer;border-radius:12px}
+.wbc-pick .wpc-player{height:100%;transition:border-color .15s,background .15s}
+.wbc-pick:hover .wpc-player{border-color:#3a4454}
+.wbc-pick.on .wpc-player{border-color:color-mix(in srgb,var(--mint) 55%,var(--line))}
+.wbc-pick:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+button.wb-claim{cursor:pointer;font:inherit}
+button.wb-claim:disabled{opacity:.45;cursor:default}
+.wpc.flash{box-shadow:0 0 0 2px var(--amber);transition:box-shadow .3s}

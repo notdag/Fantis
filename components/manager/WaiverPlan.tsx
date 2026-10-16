@@ -67,6 +67,7 @@ export default function WaiverPlan({
   onScanClaims,
   priority,
   onDone,
+  preset,
 }: {
   leagues: WaiverLeague[];
   faab: FaabLeague[];
@@ -75,6 +76,8 @@ export default function WaiverPlan({
   faabStats: FaabStats | null;
   token: string | null;
   claimsByLeague: Map<string, Claim[]>;
+  // From Best available's "Claim": set this league's add + drop, tick it, and scroll to it. `seq` makes repeat clicks apply.
+  preset?: { leagueId: string; addId: string; dropId: string; seq: number } | null;
   claimsScanned: boolean;
   claimsScanning: boolean;
   onScanClaims: () => void;
@@ -200,6 +203,31 @@ export default function WaiverPlan({
       document.removeEventListener("keydown", onKey);
     };
   }, [dropOpen]);
+
+  // Apply a hand-off from Best available (adjusting state during render, keyed on the hand-off's seq).
+  const [presetSeq, setPresetSeq] = useState(0);
+  if (preset && preset.seq !== presetSeq) {
+    setPresetSeq(preset.seq);
+    setAddPick((v) => ({ ...v, [preset.leagueId]: preset.addId }));
+    setDropPick((v) => ({ ...v, [preset.leagueId]: preset.dropId }));
+    setBidPick((v) => {
+      const n = { ...v };
+      delete n[preset.leagueId];
+      return n;
+    });
+    setPicked((v) => ({ ...v, [preset.leagueId]: true }));
+    setQ("");
+  }
+  useEffect(() => {
+    if (!preset) return;
+    const t = setTimeout(() => {
+      const el = document.getElementById(`wpc-${preset.leagueId}`);
+      el?.scrollIntoView({ block: "center", behavior: "smooth" });
+      el?.classList.add("flash");
+      setTimeout(() => el?.classList.remove("flash"), 1600);
+    }, 80);
+    return () => clearTimeout(t);
+  }, [preset]);
 
   const addOf = (r: Row) => addPick[r.leagueId] ?? r.picks[0].id;
   const pickOf = (r: Row) => r.evalPick(addOf(r)) ?? r.picks[0];
@@ -574,7 +602,7 @@ export default function WaiverPlan({
           const num = r.leagueName.match(/#\s?(\d{1,4})/);
           const rest = num ? r.leagueName.replace(num[0], "").replace(/\s{2,}/g, " ").trim() : r.leagueName;
           return (
-            <article key={r.leagueId} className={`wpc${on ? " on" : ""}${!isUpgrade(r) ? " dim" : ""}`}>
+            <article key={r.leagueId} id={`wpc-${r.leagueId}`} className={`wpc${on ? " on" : ""}${!isUpgrade(r) ? " dim" : ""}`}>
               <button
                 type="button"
                 role="checkbox"

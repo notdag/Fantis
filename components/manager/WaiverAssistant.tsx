@@ -1,6 +1,6 @@
 "use client";
 
-import WaiverBoard from "./WaiverBoard";
+import WaiverBoard, { type BoardClaim } from "./WaiverBoard";
 import WaiverPlan from "./WaiverPlan";
 import { ScopeBanner, useSelectionScope } from "./SelectionScope";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -105,6 +105,8 @@ export default function WaiverAssistant({
   // "plan" (2026-10-13) = every league's claim worked out on one screen, placed with one confirm — the default landing tab.
   type WaiverTab = "plan" | "board" | "trending" | "claims" | "add" | "lookup" | "history";
   const [tab, setTab] = useState<WaiverTab>(soloLeagueId ? "add" : "plan");
+  // "Claim" on Best available hands that league's pick + drop to the Waiver plan (which places it after its live checks).
+  const [boardClaim, setBoardClaim] = useState<(BoardClaim & { seq: number }) | null>(null);
   const [visited, setVisited] = useState<Set<WaiverTab>>(new Set<WaiverTab>([soloLeagueId ? "add" : "plan"]));
   const go = (t: WaiverTab) => {
     setTab(t);
@@ -605,12 +607,21 @@ export default function WaiverAssistant({
             onScanClaims={() => void scanClaims()}
             priority={prefs.priority}
             onDone={() => void scanClaims()}
+            preset={boardClaim}
           />
         </div>
       )}
       {visited.has("board") && (
         <div hidden={tab !== "board"}>
-          <WaiverBoard leagues={leagues} faab={faabLeagues} pmap={pmap} />
+          <WaiverBoard
+            leagues={leagues}
+            faab={faabLeagues}
+            pmap={pmap}
+            onClaim={(c) => {
+              setBoardClaim((p) => ({ ...c, seq: (p?.seq ?? 0) + 1 }));
+              go("plan");
+            }}
+          />
         </div>
       )}
 
