@@ -44,6 +44,8 @@ interface Row {
   pending: Claim[];
   perWeek: (id: string) => number;
   live: boolean;
+  // Score any player as the add in this league (null = rostered there, claimed already, or no real projection).
+  evalPick: (id: string) => WaiverPick | null;
 }
 
 const inner = (settings: unknown): Record<string, unknown> => {
@@ -109,11 +111,16 @@ export default function WaiverPlan({
       const R = rosFor(ros, settings, [...pool, ...active]);
       const pending = claimsByLeague.get(l.leagueId) ?? [];
       const exclude = new Set(pending.map((c) => c.addId).filter((x): x is string => !!x));
-      const { picks, open, bench } = rankFreeAgents(
-        { players, starters, reserve, rosterSize: l.rosterSize, rosterPositions: l.rosterPositions, rostered },
-        { pool, posOf: (id) => pmap[id]?.p, R, sortBy: "ros", top: 3, exclude }
-      );
+      const lgIn = { players, starters, reserve, rosterSize: l.rosterSize, rosterPositions: l.rosterPositions, rostered };
+      const opts = { posOf: (id: string) => pmap[id]?.p, R, sortBy: "ros" as const, exclude };
+      // Top 25 for the add list; any other free player can still be searched (evalPick).
+      const { picks, open, bench } = rankFreeAgents(lgIn, { ...opts, pool, top: 25 });
       if (picks.length === 0) continue;
+      const cache = new Map<string, WaiverPick | null>();
+      const evalPick = (id: string): WaiverPick | null => {
+        if (!cache.has(id)) cache.set(id, picks.find((x) => x.id === id) ?? rankFreeAgents(lgIn, { ...opts, pool: [id], top: 1 }).picks[0] ?? null);
+        return cache.get(id) ?? null;
+      };
       const s = inner(settingsBy.get(l.leagueId));
       const f = faabBy.get(l.leagueId);
       out.push({
@@ -134,6 +141,7 @@ export default function WaiverPlan({
         pending,
         perWeek: (id: string) => R.get(id)?.perWeek ?? 0,
         live: !!lv,
+        evalPick,
       });
     }
     return out;
@@ -147,8 +155,28 @@ export default function WaiverPlan({
   const [minGain, setMinGain] = useState<number>(0.5);
   const [q, setQ] = useState("");
   const [allBid, setAllBid] = useState("");
-  // Which row's drop list is open (one at a time); closes on an outside click or Escape.
+  // Which row's drop / add list is open (one at a time); closes on an outside click or Escape.
   const [dropOpen, setDropOpen] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState<string | null>(null);
+  const [addQ, setAddQ] = useState("");
+  useEffect(() => {
+    if (!addOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest?.(".wpc-addwrap")) setAddOpen(null);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setAddOpen(null);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [addOpen]);
+  // "Same add everywhere": one player as the add in every league where he's free.
+  const [allOpen, setAllOpen] = useState(false);
+  const [allQ, setAllQ] = useState("");
+  const [allId, setAllId] = useState<string | null>(null);
+  const [allMsg, setAllMsg] = useState<string | null>(null);
   useEffect(() => {
     if (!dropOpen) return;
     const onDown = (e: MouseEvent) => {
@@ -164,7 +192,7 @@ export default function WaiverPlan({
   }, [dropOpen]);
 
   const addOf = (r: Row) => addPick[r.leagueId] ?? r.picks[0].id;
-  const pickOf = (r: Row) => r.picks.find((p) => p.id === addOf(r)) ?? r.picks[0];
+  const pickOf = (r: Row) => r.evalPick(addOf(r)) ?? r.picks[0];
   const valued = (id: string) => (pmap?.[id]?.rk ?? 9999) <= KEEP_RANK;
   const dropOf = (r: Row) => {
     if (r.leagueId in dropPick) return dropPick[r.leagueId];
@@ -280,12 +308,68 @@ export default function WaiverPlan({
     return <p className="hint">Reading your rosters live from Sleeper… {liveState.done}/{liveState.total}</p>;
 
   const setBid = (r: Row, v: number) => setBidPick((x) => ({ ...x, [r.leagueId]: Math.max(r.bidMin, r.left != null ? Math.min(v, r.left) : v) }));
-  const reasonOf = (r: Row): { text: string; tone: "up" | "fill" | "hurt" | "flat" } => {
+  const reasonOf = (r: Row): { text: string; tone: "up" | "fill" | "hurt" | "flat" | "down" } => {
     const p = pickOf(r);
     if (p.up) return { text: `Starts over ${name(p.up.over)}`, tone: "up" };
     if (r.open > 0) return { text: "Fills an open spot", tone: "fill" };
     if (dropOf(r) && dropHurt(r)) return { text: `Replaces ${name(dropOf(r))} (${pmap?.[dropOf(r)]?.inj})`, tone: "hurt" };
+    if (gainOf(r) < -0.05) return { text: "Projects less than who you'd drop", tone: "down" };
     return { text: "Bench upgrade", tone: "flat" };
+  };
+
+  const chooseAdd = (r: Row, id: string) => {
+    setAddPick((v) => ({ ...v, [r.leagueId]: id }));
+    setBidPick((v) => {
+      const n = { ...v };
+      delete n[r.leagueId];
+      return n;
+    });
+  };
+  // Free players in this league matching the search (by name), best rest-of-season first.
+  const searchIn = (r: Row, text: string) => {
+    const t = text.trim().toLowerCase();
+    if (t.length < 2 || !pool) return [];
+    const out: WaiverPick[] = [];
+    for (const id of pool) {
+      if (!pmap[id]?.n.toLowerCase().includes(t)) continue;
+      const pk = r.evalPick(id);
+      if (pk) out.push(pk);
+      if (out.length >= 40) break;
+    }
+    return out.sort((a, b) => b.r.perWeek - a.r.perWeek).slice(0, 8);
+  };
+  // "Same add everywhere" candidates: players free somewhere, by name.
+  const allMatches = (() => {
+    const t = allQ.trim().toLowerCase();
+    if (t.length < 2 || !pool) return [];
+    return pool
+      .filter((id) => pmap[id]?.n.toLowerCase().includes(t))
+      .sort((a, b) => (pmap[a]?.rk ?? 9999) - (pmap[b]?.rk ?? 9999))
+      .slice(0, 10) // best-known names first; keeps the per-league check cheap
+      .map((id) => ({ id, leagues: rows.filter((r) => r.evalPick(id)).length }))
+      .filter((x) => x.leagues > 0)
+      .sort((a, b) => b.leagues - a.leagues)
+      .slice(0, 6);
+  })();
+  const allRows = allId ? rows.filter((r) => r.evalPick(allId)) : [];
+  const allUp = allId ? allRows.filter((r) => (r.evalPick(allId)?.up?.gain ?? 0) > 0.05).length : 0;
+  const allGain = allId ? allRows.reduce((sum, r) => sum + (r.evalPick(allId)?.up?.gain ?? 0), 0) : 0;
+  const applyAll = (onlyUpgrades: boolean) => {
+    if (!allId) return;
+    const target = onlyUpgrades ? allRows.filter((r) => (r.evalPick(allId)?.up?.gain ?? 0) > 0.05) : allRows;
+    const ids = new Set(target.map((r) => r.leagueId));
+    setAddPick((v) => ({ ...v, ...Object.fromEntries(target.map((r) => [r.leagueId, allId])) }));
+    setBidPick((v) => Object.fromEntries(Object.entries(v).filter(([k]) => !ids.has(k))));
+    setPicked((v) => ({ ...v, ...Object.fromEntries(target.map((r) => [r.leagueId, true])) }));
+    setAllMsg(`${name(allId)} is now the add in ${target.length} league${target.length === 1 ? "" : "s"} and they're ticked. Leagues with no drop picked still need one before they can be placed.`);
+    setAllId(null);
+    setAllQ("");
+  };
+  const resetAdds = () => {
+    setAddPick({});
+    setBidPick({});
+    setPicked({});
+    setAllMsg("Back to the plan's own picks.");
   };
 
   return (
@@ -360,6 +444,15 @@ export default function WaiverPlan({
             Apply
           </button>
         </div>
+        <button type="button" className={`wpc-allbtn${allOpen ? " on" : ""}`} onClick={() => setAllOpen((v) => !v)} aria-expanded={allOpen}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden>
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          Same add everywhere
+        </button>
+        {Object.keys(addPick).length > 0 && (
+          <button type="button" className="link" onClick={resetAdds}>Reset to the plan</button>
+        )}
         <span className="wp-sp" />
         <label className="wpc-search">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
@@ -369,6 +462,69 @@ export default function WaiverPlan({
         </label>
       </div>
 
+      {allOpen && (
+        <div className="wpc-all">
+          <div className="wpc-allhead">
+            <div>
+              <b>Add one player in every league he&rsquo;s free in</b>
+              <span>He becomes the add in those leagues (your drop and bid pick stay per league), and they get ticked.</span>
+            </div>
+            <button type="button" className="pf-x" onClick={() => setAllOpen(false)} aria-label="Close">×</button>
+          </div>
+          <label className="wpc-search wide">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+              <path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.3-4.3" />
+            </svg>
+            <input autoFocus placeholder="Search a player…" value={allQ} onChange={(e) => (setAllQ(e.target.value), setAllId(null))} />
+          </label>
+          {!allId && allMatches.length > 0 && (
+            <div className="wpc-allopts">
+              {allMatches.map((m) => {
+                const e = pmap[m.id];
+                return (
+                  <button key={m.id} type="button" onClick={() => setAllId(m.id)}>
+                    <PlayerAvatar playerId={m.id} pos={e?.p} size={32} />
+                    <span className="wpc-menutxt">
+                      <b>{e?.n}</b>
+                      <small>
+                        <i className="pos" style={posChipStyle(e?.p ?? "")}>{e?.p}</i> {e?.t}
+                        {e?.inj ? <em> · {e.inj}</em> : null}
+                      </small>
+                    </span>
+                    <span className="wpc-allcount"><b>{m.leagues}</b><small>free in</small></span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {!allId && allQ.trim().length >= 2 && allMatches.length === 0 && <p className="wpc-note">Nobody by that name is free in your leagues.</p>}
+          {allId && (
+            <div className="wpc-allpick">
+              <PlayerAvatar playerId={allId} pos={pmap[allId]?.p} size={44} />
+              <div className="wpc-pinfo">
+                <b>{name(allId)}</b>
+                <span>
+                  <i className="pos" style={posChipStyle(pmap[allId]?.p ?? "")}>{pmap[allId]?.p}</i> {pmap[allId]?.t}
+                  {pmap[allId]?.inj ? <em> {pmap[allId]?.inj}</em> : null}
+                </span>
+              </div>
+              <div className="wpc-allnums">
+                <div><b>{allRows.length}</b><small>leagues he&rsquo;s free in</small></div>
+                <div><b className="up">{allUp}</b><small>he&rsquo;d start in</small></div>
+                <div><b className="up">+{allGain.toFixed(1)}</b><small>pts/wk total</small></div>
+              </div>
+              <div className="wpc-allacts">
+                <button className="btn sm" onClick={() => applyAll(false)}>Add him in all {allRows.length}</button>
+                {allUp > 0 && allUp < allRows.length && (
+                  <button className="btn ghost sm" onClick={() => applyAll(true)}>Only the {allUp} where he starts</button>
+                )}
+                <button className="btn ghost sm" onClick={() => setAllId(null)}>Pick someone else</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      {allMsg && <p className="wpc-note ok">{allMsg}</p>}
       {confirming && (
         <BulkConfirm
           title={`Place ${selected.length} claim${selected.length === 1 ? "" : "s"} in ${selected.length} league${selected.length === 1 ? "" : "s"}${totalBid ? ` — $${totalBid} in bids` : ""}`}
@@ -439,17 +595,63 @@ export default function WaiverPlan({
               </div>
 
               <div className="wpc-swap">
-                <div className="wpc-player add">
-                  <span className="wpc-verb">Add</span>
-                  <PlayerAvatar playerId={p.id} pos={p.p} size={40} />
-                  <div className="wpc-pinfo">
-                    <b>{name(p.id)}</b>
-                    <span>
-                      <i className="pos" style={posChipStyle(p.p)}>{p.p}</i> {pe?.t}
-                      {pe?.inj ? <em> {pe.inj}</em> : null}
-                    </span>
-                  </div>
-                  <div className="wpc-pts"><b>{p.r.perWeek.toFixed(1)}</b><small>pts/wk</small></div>
+                <div className="wpc-addwrap">
+                  <button
+                    type="button"
+                    className="wpc-player add"
+                    disabled={running}
+                    onClick={() => {
+                      setAddQ("");
+                      setDropOpen(null);
+                      setAddOpen((o) => (o === r.leagueId ? null : r.leagueId));
+                    }}
+                    aria-expanded={addOpen === r.leagueId}
+                    aria-haspopup="listbox"
+                    title="Change who to add"
+                  >
+                    <span className="wpc-verb">Add</span>
+                    <PlayerAvatar playerId={p.id} pos={p.p} size={40} />
+                    <div className="wpc-pinfo">
+                      <b>{name(p.id)}</b>
+                      <span>
+                        <i className="pos" style={posChipStyle(p.p)}>{p.p}</i> {pe?.t}
+                        {pe?.inj ? <em> {pe.inj}</em> : null}
+                      </span>
+                    </div>
+                    <div className="wpc-pts"><b>{p.r.perWeek.toFixed(1)}</b><small>pts/wk</small></div>
+                    <svg className="wpc-caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                      <path d="M6 9l6 6 6-6" />
+                    </svg>
+                  </button>
+                  {addOpen === r.leagueId && (
+                    <div className="wpc-menu wide" role="listbox" aria-label="Who to add">
+                      <label className="wpc-menusearch">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+                          <path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.3-4.3" />
+                        </svg>
+                        <input autoFocus placeholder="Search anyone free in this league…" value={addQ} onChange={(e) => setAddQ(e.target.value)} />
+                      </label>
+                      {(addQ.trim().length >= 2 ? searchIn(r, addQ) : r.picks.slice(0, 12)).map((x) => {
+                        const e = pmap[x.id];
+                        return (
+                          <button key={x.id} role="option" aria-selected={x.id === p.id} className={x.id === p.id ? "on" : ""} onClick={() => (chooseAdd(r, x.id), setAddOpen(null))}>
+                            <PlayerAvatar playerId={x.id} pos={x.p} size={28} />
+                            <span className="wpc-menutxt">
+                              <b>{e?.n ?? x.id}</b>
+                              <small>
+                                {x.p} · {e?.t}
+                                {e?.inj ? <em> · {e.inj}</em> : null}
+                                {x.up ? <span className="wpc-menuup"> · starts over {name(x.up.over)}</span> : " · bench"}
+                              </small>
+                            </span>
+                            <span className="wpc-menupts">{x.r.perWeek.toFixed(1)}</span>
+                          </button>
+                        );
+                      })}
+                      {addQ.trim().length >= 2 && searchIn(r, addQ).length === 0 && <p className="wpc-menuempty">Nobody by that name is free here.</p>}
+                      {addQ.trim().length < 2 && <p className="wpc-menuhint">Best {Math.min(12, r.picks.length)} for this league · type to search everyone free</p>}
+                    </div>
+                  )}
                 </div>
 
                 <svg className="wpc-arrow" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -461,7 +663,7 @@ export default function WaiverPlan({
                     type="button"
                     className={`wpc-player drop${d ? "" : r.open > 0 ? " open" : " need"}`}
                     disabled={running}
-                    onClick={() => setDropOpen((o) => (o === r.leagueId ? null : r.leagueId))}
+                    onClick={() => (setAddOpen(null), setDropOpen((o) => (o === r.leagueId ? null : r.leagueId)))}
                     aria-expanded={dropOpen === r.leagueId}
                     aria-haspopup="listbox"
                     title="Change who to drop"
@@ -550,20 +752,15 @@ export default function WaiverPlan({
                   <span className="wpc-alts">
                     <span className="wpc-altlbl">Or add</span>
                     {r.picks
+                      .slice(0, 3)
                       .filter((x) => x.id !== p.id)
+                      .slice(0, 2)
                       .map((x) => (
                         <button
                           key={x.id}
                           type="button"
                           disabled={running}
-                          onClick={() => {
-                            setAddPick((v) => ({ ...v, [r.leagueId]: x.id }));
-                            setBidPick((v) => {
-                              const n = { ...v };
-                              delete n[r.leagueId];
-                              return n;
-                            });
-                          }}
+                          onClick={() => chooseAdd(r, x.id)}
                           title={x.up ? `Starts over ${name(x.up.over)}` : "Bench upgrade"}
                         >
                           <PlayerAvatar playerId={x.id} pos={x.p} size={20} />

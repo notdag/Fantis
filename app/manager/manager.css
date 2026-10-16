@@ -2010,3 +2010,39 @@ button.wpc-player:focus-visible{outline:2px solid var(--amber);outline-offset:2p
   .wpc-search{min-width:0;flex:1}
 }
 @media (prefers-reduced-motion:reduce){.wpc-menu{animation:none}}
+
+/* Waiver plan: add picker + "Same add everywhere" */
+.wpc-addwrap{position:relative;min-width:0}
+.wpc-menu.wide{min-width:340px}
+.wpc-menusearch{display:flex;align-items:center;gap:7px;margin:2px 2px 6px;padding:0 10px;height:34px;border-radius:9px;border:1px solid var(--line);background:#0b0f15;color:var(--dim);position:sticky;top:0;z-index:1}
+.wpc-menusearch input{all:unset;flex:1;color:var(--bone);font-size:13px}
+.wpc-menusearch:focus-within{border-color:var(--amber);color:var(--amber)}
+.wpc-menuup{color:var(--mint);font-weight:700}
+.wpc-menuhint{margin:6px 8px 3px;font-size:11px;color:var(--dim)}
+.wpc-allbtn{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--mint) 40%,var(--line));color:var(--mint);font-size:12.5px;font-weight:800;background:color-mix(in srgb,var(--mint) 7%,transparent);transition:all .15s}
+.wpc-allbtn:hover,.wpc-allbtn.on{background:color-mix(in srgb,var(--mint) 15%,transparent)}
+.wpc-allbtn:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.wpc-all{margin:0 0 14px;padding:14px 16px;border-radius:14px;border:1px solid color-mix(in srgb,var(--mint) 35%,var(--line));background:linear-gradient(180deg,color-mix(in srgb,var(--mint) 6%,var(--panel)),var(--panel));display:flex;flex-direction:column;gap:12px;animation:cbs-drop .16s var(--cb-ease,ease)}
+.wpc-allhead{display:flex;justify-content:space-between;gap:12px}
+.wpc-allhead b{display:block;font-size:15px;color:var(--bone)}
+.wpc-allhead span{font-size:12px;color:var(--muted)}
+.wpc-search.wide{max-width:420px;width:100%;min-width:0}
+.wpc-allopts{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+.wpc-allopts button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:#0e131b;transition:all .15s}
+.wpc-allopts button:hover{border-color:color-mix(in srgb,var(--mint) 45%,var(--line));background:#121823}
+.wpc-allopts button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.wpc-allopts .pos{font-style:normal}
+.wpc-allcount{display:flex;flex-direction:column;align-items:flex-end;line-height:1}
+.wpc-allcount b{font-size:18px;font-weight:800;color:var(--bone)}
+.wpc-allcount small{font-size:9.5px;font-weight:700;color:var(--dim);margin-top:3px}
+.wpc-allpick{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0e131b}
+.wpc-allpick .wpc-pinfo{flex:0 1 200px}
+.wpc-allnums{display:flex;gap:22px}
+.wpc-allnums div{display:flex;flex-direction:column;line-height:1}
+.wpc-allnums b{font-size:22px;font-weight:800;color:var(--bone);font-variant-numeric:tabular-nums}
+.wpc-allnums b.up{color:var(--mint)}
+.wpc-allnums small{margin-top:4px;font-size:10.5px;font-weight:700;color:var(--dim)}
+.wpc-allacts{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.wpc-note.ok{color:var(--mint)}
+@media (max-width:640px){.wpc-menu.wide{min-width:0}.wpc-allacts{margin-left:0}}
+.wpc-why.down{color:#ff8a8a;border-color:color-mix(in srgb,#ff5d5d 40%,var(--line));background:color-mix(in srgb,#ff5d5d 8%,transparent)}
