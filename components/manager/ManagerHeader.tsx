@@ -138,7 +138,24 @@ export function PageTitle({ leagues }: { leagues: { id: string; name: string }[]
             <span aria-hidden>/</span>
             <Link href={leagueSubHref(leagueCtx.leagueId, "overview")}>{currentLeague.name}</Link>
           </nav>
-          <h1>{sectionLabel}</h1>
+          <div className="cbs-titlerow">
+            <h1>{sectionLabel}</h1>
+            <span className="cbs-lgnav">
+              {(() => {
+                const i = leagues.findIndex((l) => l.id === leagueCtx.leagueId);
+                if (i < 0 || leagues.length < 2) return null;
+                const prev = leagues[(i - 1 + leagues.length) % leagues.length];
+                const next = leagues[(i + 1) % leagues.length];
+                return (
+                  <>
+                    <Link href={leagueSubHref(prev.id, leagueCtx.section)} title={`Previous league: ${prev.name} ( [ )`} aria-label="Previous league">‹</Link>
+                    <span>{i + 1} / {leagues.length}</span>
+                    <Link href={leagueSubHref(next.id, leagueCtx.section)} title={`Next league: ${next.name} ( ] )`} aria-label="Next league">›</Link>
+                  </>
+                );
+              })()}
+            </span>
+          </div>
         </>
       ) : (
         <h1>{portfolioPageLabel(pathname)}</h1>

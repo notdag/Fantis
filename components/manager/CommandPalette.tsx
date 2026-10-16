@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePlayerMap } from "@/lib/usePlayerMap";
 import { useLeagueFavorites } from "@/lib/leagueFavorites";
+import { useRecentLeagues } from "@/lib/recentLeagues";
 import { posChipStyle } from "@/lib/players";
 import { PlayerAvatar } from "./Avatar";
 import { IconSearch, IconStar } from "./MgrIcons";
@@ -25,6 +26,10 @@ const NFL_TEAMS = new Set("ARI ATL BAL BUF CAR CHI CIN CLE DAL DEN DET GB HOU IN
 // Actions (Command Center 2.0): jump to a tool or run a whole-portfolio step from the command bar.
 type PaletteAction = { id: string; label: string; hint: string; words: string; href?: string; run?: "sync" | "chat" };
 const ACTIONS: PaletteAction[] = [
+  { id: "gameday", label: "Game day checklist", hint: "g d", words: "game day checklist injuries out questionable lock", href: "/manager/gameday" },
+  { id: "lineup", label: "Set lineups", hint: "g l", words: "set lineups lineup start bench sleeper screen", href: "/manager/lineup" },
+  { id: "live", label: "Live scores", hint: "g s", words: "live scores matchups winning losing score", href: "/manager/live" },
+  { id: "waiverplan", label: "Waiver plan", hint: "g w", words: "waiver plan claims best available", href: "/manager/waiver" },
   { id: "review", label: "Open Review Queue", hint: "plans waiting to send", words: "review queue proposals approve pending plans", href: "/manager/review" },
   { id: "sync", label: "Sync all leagues now", hint: "about a minute", words: "sync scan refresh all leagues update", run: "sync" },
   { id: "chat", label: "Ask the Command Center", hint: "chat", words: "ask ai chat command center assistant", run: "chat" },
@@ -46,6 +51,11 @@ export default function CommandPalette({
   const router = useRouter();
   const { pmap } = usePlayerMap();
   const { favorites } = useLeagueFavorites();
+  const recentIds = useRecentLeagues();
+  const recentLeagues = useMemo(() => {
+    const byId = new Map(leagues.map((l) => [l.id, l]));
+    return recentIds.map((id) => byId.get(id)).filter((l): l is { id: string; name: string } => !!l).slice(0, 5);
+  }, [recentIds, leagues]);
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -95,7 +105,7 @@ export default function CommandPalette({
   const actionResults = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return ACTIONS.slice(0, 4);
-    const hits = ACTIONS.filter((a) => q.split(/s+/).every((w) => a.words.includes(w) || a.label.toLowerCase().includes(w)));
+    const hits = ACTIONS.filter((a) => q.split(/\s+/).every((w) => a.words.includes(w) || a.label.toLowerCase().includes(w)));
     // Anything typed can be handed to the chat as a question.
     const ask: PaletteAction = { id: "ask", label: `Ask the Command Center: “${query.trim()}”`, hint: "typed in, not sent", words: "", run: "chat" };
     return [...hits.slice(0, 4), ask];
@@ -179,6 +189,16 @@ export default function CommandPalette({
         {query.trim() === "" ? (
           <div className="cmdpalresults">
             {actionsBlock}
+            {recentLeagues.length > 0 && (
+              <>
+                <div className="cmdpalgroup">Recent leagues</div>
+                {recentLeagues.map((lg) => (
+                  <button key={`r${lg.id}`} type="button" className="cmdpalitem" onClick={() => goToLeague(lg.id)}>
+                    <span className="tname">{lg.name}</span>
+                  </button>
+                ))}
+              </>
+            )}
             {pinnedLeagues.length > 0 ? (
               <>
                 <div className="cmdpalgroup">Pinned</div>

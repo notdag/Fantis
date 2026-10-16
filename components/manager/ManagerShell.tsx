@@ -284,6 +284,57 @@ function TopNav({ pathname, compact, onPicked }: { pathname: string; compact: bo
   );
 }
 
+// Previous / next league in A–Z order, keeping the current section (used by [ ] and the page title arrows).
+export function adjacentLeagueHref(pathname: string, leagues: { id: string; name: string }[], d: 1 | -1): string | null {
+  const ctx = extractLeagueContext(pathname);
+  if (!ctx || leagues.length < 2) return null;
+  const i = leagues.findIndex((l) => l.id === ctx.leagueId);
+  if (i < 0) return null;
+  const next = leagues[(i + d + leagues.length) % leagues.length];
+  return leagueSubHref(next.id, ctx.section);
+}
+
+// Thin amber bar at the very top while a page is loading (manager pages are a ~1s server round-trip). Starts on a click of
+// an internal /manager link (or a "fantis:nav-start" event from keyboard shortcuts), finishes when the address changes.
+function NavProgress({ pathname }: { pathname: string }) {
+  const [state, setState] = useState<"idle" | "busy" | "done">("idle");
+  const startedOn = useRef<string | null>(null);
+  useEffect(() => {
+    const start = () => {
+      startedOn.current = window.location.pathname;
+      setState("busy");
+    };
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as HTMLElement | null)?.closest?.("a");
+      if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
+      const href = a.getAttribute("href") ?? "";
+      if (!href.startsWith("/manager")) return;
+      const url = new URL(href, window.location.origin);
+      if (url.pathname === window.location.pathname) return; // same page (query/hash only): no server load
+      start();
+    };
+    document.addEventListener("click", onClick, true);
+    window.addEventListener("fantis:nav-start", start);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener("fantis:nav-start", start);
+    };
+  }, []);
+  useEffect(() => {
+    if (state !== "busy") return;
+    if (startedOn.current !== null && pathname !== startedOn.current) {
+      setState("done");
+      const t = window.setTimeout(() => setState("idle"), 350);
+      return () => window.clearTimeout(t);
+    }
+    const t = window.setTimeout(() => setState("idle"), 12000); // never stick
+    return () => window.clearTimeout(t);
+  }, [pathname, state]);
+  if (state === "idle") return null;
+  return <div className={`cbs-progress ${state}`} role="progressbar" aria-label="Loading page" />;
+}
+
 // Small round button that appears once you've scrolled a long page; takes you back to the top.
 function BackToTop() {
   const [show, setShow] = useState(false);
@@ -327,6 +378,7 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
           ))}
           <li><span><kbd>/</kbd> or <kbd>⌘K</kbd></span>Search leagues and players</li>
           <li><span><kbd>?</kbd></span>Show this list</li>
+          <li><span><kbd>[</kbd> <kbd>]</kbd></span>Previous / next league (on a league page)</li>
           <li><span><kbd>←</kbd> <kbd>→</kbd></span>Previous / next league on Set lineups</li>
         </ul>
       </div>
@@ -379,8 +431,33 @@ export default function ManagerShell({
         if (hit) {
           e.preventDefault();
           setHelpOpen(false);
+          window.dispatchEvent(new Event("fantis:nav-start"));
           router.push(hit.href);
         }
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [router]);
+
+  // [ and ] on a league page: previous / next league (same section), in the switcher's A–Z order.
+  const leaguesRef = useRef(leagues);
+  const pathRef = useRef(pathname);
+  useEffect(() => {
+    leaguesRef.current = leagues;
+    pathRef.current = pathname;
+  });
+  useEffect(() => {
+    const typing = (t: EventTarget | null) => {
+      const el = t as HTMLElement | null;
+      return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== "[" && e.key !== "]") || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
+      const href = adjacentLeagueHref(pathRef.current, leaguesRef.current, e.key === "]" ? 1 : -1);
+      if (href) {
+        e.preventDefault();
+        router.push(href);
       }
     };
     document.addEventListener("keydown", onKey);
@@ -466,6 +543,7 @@ export default function ManagerShell({
       </div>
       <BottomNavBar onOpenMore={() => setDrawerOpen(true)} />
       <BackToTop />
+      <NavProgress pathname={pathname} />
       {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
       {paletteOpen && <CommandPalette leagues={leagues} onClose={() => setPaletteOpen(false)} />}
     </div>
