@@ -9,7 +9,7 @@
 // still on your roster, room if there's no drop). Like Mass add: a free agent is added right away (his drop happens now);
 // a player on waivers becomes a claim with the bid (his drop only happens if the claim wins).
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PlayerMap } from "@/lib/types";
 import { rosFor, useRosWeeks } from "@/lib/restOfSeason";
 import { rankFreeAgents, type WaiverPick } from "@/lib/waiverPicks";
@@ -147,6 +147,21 @@ export default function WaiverPlan({
   const [minGain, setMinGain] = useState<number>(0.5);
   const [q, setQ] = useState("");
   const [allBid, setAllBid] = useState("");
+  // Which row's drop list is open (one at a time); closes on an outside click or Escape.
+  const [dropOpen, setDropOpen] = useState<string | null>(null);
+  useEffect(() => {
+    if (!dropOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest?.(".wpc-dropwrap")) setDropOpen(null);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setDropOpen(null);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [dropOpen]);
 
   const addOf = (r: Row) => addPick[r.leagueId] ?? r.picks[0].id;
   const pickOf = (r: Row) => r.picks.find((p) => p.id === addOf(r)) ?? r.picks[0];
@@ -264,31 +279,38 @@ export default function WaiverPlan({
   if (liveState.loading)
     return <p className="hint">Reading your rosters live from Sleeper… {liveState.done}/{liveState.total}</p>;
 
+  const setBid = (r: Row, v: number) => setBidPick((x) => ({ ...x, [r.leagueId]: Math.max(r.bidMin, r.left != null ? Math.min(v, r.left) : v) }));
+  const reasonOf = (r: Row): { text: string; tone: "up" | "fill" | "hurt" | "flat" } => {
+    const p = pickOf(r);
+    if (p.up) return { text: `Starts over ${name(p.up.over)}`, tone: "up" };
+    if (r.open > 0) return { text: "Fills an open spot", tone: "fill" };
+    if (dropOf(r) && dropHurt(r)) return { text: `Replaces ${name(dropOf(r))} (${pmap?.[dropOf(r)]?.inj})`, tone: "hurt" };
+    return { text: "Bench upgrade", tone: "flat" };
+  };
+
   return (
     <section className="sec wp">
-      <div className="wp-head">
-        <div>
-          <b>Waiver plan</b>
-          <span>
-            {rows.length} leagues · {rows.length - noUpgrade} with a claim worth making · {selected.length} ticked
-            {totalBid ? ` · $${totalBid} in bids` : ""} · {noUpgrade} with nobody better than what you have
-          </span>
+      <div className="wpc-top">
+        <div className="wpc-stats">
+          <div><b>{rows.length - noUpgrade}</b><span>worth a claim</span></div>
+          <div className="hl"><b>{selected.length}</b><span>ticked to place</span></div>
+          <div><b>{totalBid ? `$${totalBid}` : "$0"}</b><span>in bids</span></div>
+          <div className="mute"><b>{noUpgrade}</b><span>nothing better</span></div>
         </div>
-        {!running && (
+        {!running ? (
           <button className="btn wp-go" disabled={!token || selected.length === 0 || confirming} onClick={() => setConfirming(true)}>
             Place {selected.length} claim{selected.length === 1 ? "" : "s"}
           </button>
-        )}
-        {running && (
+        ) : (
           <button className="btn ghost sm" onClick={() => (abort.current.aborted = true)}>
             Stop
           </button>
         )}
       </div>
 
-      {!token && <p className="hint" style={{ color: "var(--amber)" }}>Connect Sleeper (top right) to place claims. You can still look at the plan.</p>}
+      {!token && <p className="wpc-note warn">Connect Sleeper (top right) to place claims. You can still look at the plan.</p>}
       {token && !claimsScanned && (
-        <p className="hint">
+        <p className="wpc-note">
           Your pending claims aren&rsquo;t loaded yet, so leagues where you already claimed someone can&rsquo;t be skipped.{" "}
           <button type="button" className="link" disabled={claimsScanning} onClick={onScanClaims}>
             {claimsScanning ? "Scanning…" : "Scan pending claims"}
@@ -296,42 +318,55 @@ export default function WaiverPlan({
         </p>
       )}
       {claimsScanned && withPending > 0 && (
-        <p className="hint">{withPending} league{withPending === 1 ? " has" : "s have"} a claim pending already — left unticked (you can still tick them).</p>
+        <p className="wpc-note">{withPending} league{withPending === 1 ? " has" : "s have"} a claim pending already — left unticked (you can still tick them).</p>
       )}
       {liveState.failed.length > 0 && (
-        <p className="hint" style={{ color: "var(--amber)" }}>
+        <p className="wpc-note warn">
           {liveState.failed.length} league{liveState.failed.length === 1 ? "" : "s"} couldn&rsquo;t be read live — using the last sync there (every claim is re-checked before sending).
         </p>
       )}
 
-      <div className="wp-bar">
-        <span className="portmeta">Tick upgrades worth at least</span>
-        {MIN_GAINS.map((g) => (
+      <div className="wpc-bar">
+        <div className="wpc-seg" role="group" aria-label="Tick upgrades worth at least">
+          <span>Tick gains of</span>
+          {MIN_GAINS.map((g) => (
+            <button
+              key={g}
+              className={minGain === g ? "on" : ""}
+              onClick={() => {
+                setMinGain(g);
+                setPicked({});
+              }}
+            >
+              {g === 0 ? "any" : `${g}+`}
+            </button>
+          ))}
+          <span>pts/wk</span>
+        </div>
+        <div className="wpc-seg" role="group" aria-label="Tick">
+          <button onClick={() => setPicked(Object.fromEntries(rows.map((r) => [r.leagueId, ready(r)])))}>Tick all</button>
+          <button onClick={() => setPicked(Object.fromEntries(rows.map((r) => [r.leagueId, false])))}>Untick all</button>
+        </div>
+        <div className="wpc-bidall">
+          <span>Every bid</span>
+          <span className="wpc-money">
+            $<input inputMode="numeric" value={allBid} onChange={(e) => setAllBid(e.target.value.replace(/\D/g, ""))} placeholder="0" aria-label="Bid for every league" />
+          </span>
           <button
-            key={g}
-            className={`chip-filter ${minGain === g ? "on" : ""}`}
-            onClick={() => {
-              setMinGain(g);
-              setPicked({});
-            }}
-          >
-            {g === 0 ? "any" : `${g}+ pts/wk`}
-          </button>
-        ))}
-        <span className="wp-sp" />
-        <button className="chip-filter" onClick={() => setPicked(Object.fromEntries(rows.map((r) => [r.leagueId, ready(r)])))}>All</button>
-        <button className="chip-filter" onClick={() => setPicked(Object.fromEntries(rows.map((r) => [r.leagueId, false])))}>None</button>
-        <span className="wp-bidall">
-          $<input className="input" inputMode="numeric" value={allBid} onChange={(e) => setAllBid(e.target.value.replace(/\D/g, ""))} placeholder="bid" />
-          <button
-            className="chip-filter"
+            className="btn ghost sm"
             disabled={allBid === ""}
             onClick={() => setBidPick(Object.fromEntries(rows.filter((r) => r.faab).map((r) => [r.leagueId, Number(allBid)])))}
           >
-            Set all bids
+            Apply
           </button>
-        </span>
-        <input className="input wp-q" placeholder="Search league or player…" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <span className="wp-sp" />
+        <label className="wpc-search">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+            <path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.3-4.3" />
+          </svg>
+          <input placeholder="Search league or player…" value={q} onChange={(e) => setQ(e.target.value)} />
+        </label>
       </div>
 
       {confirming && (
@@ -356,106 +391,192 @@ export default function WaiverPlan({
         />
       )}
       {hiddenTicked > 0 && (
-        <p className="hint">Only the {selected.length} ticked league{selected.length === 1 ? "" : "s"} matching your search will be placed — {hiddenTicked} other ticked row{hiddenTicked === 1 ? " is" : "s are"} hidden and won&rsquo;t be.</p>
+        <p className="wpc-note">Only the {selected.length} ticked league{selected.length === 1 ? "" : "s"} matching your search will be placed — {hiddenTicked} other ticked row{hiddenTicked === 1 ? " is" : "s are"} hidden and won&rsquo;t be.</p>
       )}
       {summary && <p className="wp-sum" style={{ color: summary.color }}>{summary.text}</p>}
 
-      <div className="wp-table">
-        <div className="wp-row wp-th">
-          <span />
-          <span>League</span>
-          <span>Add</span>
-          <span>Drop</span>
-          <span>Bid</span>
-          <span>Gain</span>
-          <span />
-        </div>
+      <div className="wpc-list">
         {shown.map((r) => {
           const p = pickOf(r);
           const on = isOn(r);
           const g = gainOf(r);
+          const d = dropOf(r);
+          const why = reasonOf(r);
+          const pe = pmap[p.id];
+          const de = d ? pmap[d] : undefined;
+          const num = r.leagueName.match(/#\s?(\d{1,4})/);
+          const rest = num ? r.leagueName.replace(num[0], "").replace(/\s{2,}/g, " ").trim() : r.leagueName;
           return (
-            <div key={r.leagueId} className={`wp-row${on ? " on" : ""}${!isUpgrade(r) ? " dim" : ""}`}>
-              <input
-                type="checkbox"
-                checked={on}
-                disabled={running || !ready(r)}
-                onChange={(e) => setPicked((s) => ({ ...s, [r.leagueId]: e.target.checked }))}
+            <article key={r.leagueId} className={`wpc${on ? " on" : ""}${!isUpgrade(r) ? " dim" : ""}`}>
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={on}
                 aria-label={`Claim in ${r.leagueName}`}
-              />
-              <span className="wp-lg">
-                <Link href={`/manager/${r.leagueId}/team`}>{r.leagueName}</Link>
-                <small>
-                  {r.open > 0 ? `${r.open} open spot${r.open === 1 ? "" : "s"}` : "roster full"}
-                  {r.left != null ? ` · $${r.left} left` : r.faab ? "" : " · rolling waivers"}
+                className="wpc-check"
+                disabled={running || !ready(r)}
+                onClick={() => setPicked((x) => ({ ...x, [r.leagueId]: !on }))}
+                title={ready(r) ? (on ? "Ticked — will be placed" : "Tick to place this claim") : "Pick who to drop first"}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M5 12.5l4.5 4.5L19 7.5" />
+                </svg>
+              </button>
+
+              <div className="wpc-lg">
+                <Link href={`/manager/${r.leagueId}/team`} title={r.leagueName}>
+                  {num && <b>#{num[1]}</b>} <span>{rest}</span>
+                </Link>
+                <div className="wpc-tags">
+                  <span className={r.open > 0 ? "t-open" : ""}>{r.open > 0 ? `${r.open} open spot${r.open === 1 ? "" : "s"}` : "Roster full"}</span>
+                  {r.left != null ? <span>${r.left} FAAB</span> : !r.faab ? <span>Rolling waivers</span> : null}
                   {r.pending.length > 0 && (
-                    <em title={r.pending.map((c) => `${name(c.addId)}${c.bid != null ? ` $${c.bid}` : ""}`).join(", ")}>
-                      {" "}· {r.pending.length} claim{r.pending.length === 1 ? "" : "s"} pending: {r.pending.map((c) => name(c.addId)).join(", ")}
-                    </em>
+                    <span className="t-pend" title={r.pending.map((c) => `${name(c.addId)}${c.bid != null ? ` $${c.bid}` : ""}`).join(", ")}>
+                      {r.pending.length} pending: {r.pending.map((c) => name(c.addId)).join(", ")}
+                    </span>
                   )}
-                </small>
-              </span>
-              <span className="wp-add">
-                <PlayerAvatar playerId={p.id} pos={p.p} size={28} />
-                <select
-                  className="input"
-                  value={addOf(r)}
-                  disabled={running}
-                  onChange={(e) => {
-                    setAddPick((s) => ({ ...s, [r.leagueId]: e.target.value }));
-                    setBidPick((s) => {
-                      const n = { ...s };
-                      delete n[r.leagueId];
-                      return n;
-                    });
-                  }}
-                >
-                  {r.picks.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {name(x.id)} ({x.p}) · {x.r.perWeek.toFixed(1)}/wk{x.up ? ` · starts over ${name(x.up.over)}` : ""}
-                    </option>
-                  ))}
-                </select>
-                <small>
-                  <i style={posChipStyle(p.p)}>{p.p}</i> {pmap[p.id]?.t}
-                  {pmap[p.id]?.inj ? ` · ${pmap[p.id]?.inj}` : ""}
-                  {p.up ? ` · starts over ${name(p.up.over)}` : r.open > 0 ? " · fills an open spot" : dropOf(r) && dropHurt(r) ? ` · replaces ${name(dropOf(r))} (${pmap[dropOf(r)]?.inj})` : " · bench upgrade"}
-                </small>
-              </span>
-              <span className="wp-drop">
-                <select
-                  className="input"
-                  value={dropOf(r)}
-                  disabled={running}
-                  onChange={(e) => setDropPick((s) => ({ ...s, [r.leagueId]: e.target.value }))}
-                >
-                  {r.open > 0 ? <option value="">No drop (open spot)</option> : <option value="">— pick a drop —</option>}
-                  {r.bench.map((id) => (
-                    <option key={id} value={id}>
-                      {name(id)} ({pmap[id]?.p}) · {r.perWeek(id).toFixed(1)}/wk{pmap[id]?.inj ? ` · ${pmap[id]?.inj}` : ""}{valued(id) ? " · Sleeper top 150" : ""}
-                    </option>
-                  ))}
-                </select>
-              </span>
-              <span className="wp-bid">
+                </div>
+              </div>
+
+              <div className="wpc-swap">
+                <div className="wpc-player add">
+                  <span className="wpc-verb">Add</span>
+                  <PlayerAvatar playerId={p.id} pos={p.p} size={40} />
+                  <div className="wpc-pinfo">
+                    <b>{name(p.id)}</b>
+                    <span>
+                      <i className="pos" style={posChipStyle(p.p)}>{p.p}</i> {pe?.t}
+                      {pe?.inj ? <em> {pe.inj}</em> : null}
+                    </span>
+                  </div>
+                  <div className="wpc-pts"><b>{p.r.perWeek.toFixed(1)}</b><small>pts/wk</small></div>
+                </div>
+
+                <svg className="wpc-arrow" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M7 7h11l-3-3M17 17H6l3 3" />
+                </svg>
+
+                <div className="wpc-dropwrap">
+                  <button
+                    type="button"
+                    className={`wpc-player drop${d ? "" : r.open > 0 ? " open" : " need"}`}
+                    disabled={running}
+                    onClick={() => setDropOpen((o) => (o === r.leagueId ? null : r.leagueId))}
+                    aria-expanded={dropOpen === r.leagueId}
+                    aria-haspopup="listbox"
+                    title="Change who to drop"
+                  >
+                    <span className="wpc-verb">{d ? "Drop" : r.open > 0 ? "No drop" : "Drop"}</span>
+                    {d ? (
+                      <>
+                        <PlayerAvatar playerId={d} pos={de?.p} size={40} />
+                        <div className="wpc-pinfo">
+                          <b>{name(d)}</b>
+                          <span>
+                            <i className="pos" style={posChipStyle(de?.p ?? "")}>{de?.p}</i> {de?.t || "FA"}
+                            {de?.inj ? <em> {de.inj}</em> : null}
+                          </span>
+                        </div>
+                        <div className="wpc-pts"><b>{r.perWeek(d).toFixed(1)}</b><small>pts/wk</small></div>
+                      </>
+                    ) : (
+                      <div className="wpc-pinfo">
+                        <b>{r.open > 0 ? "Open spot" : "Pick who to drop"}</b>
+                        <span>{r.open > 0 ? "nobody leaves your roster" : "needed — your roster is full"}</span>
+                      </div>
+                    )}
+                    <svg className="wpc-caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                      <path d="M6 9l6 6 6-6" />
+                    </svg>
+                  </button>
+                  {dropOpen === r.leagueId && (
+                    <div className="wpc-menu" role="listbox" aria-label="Who to drop">
+                      {r.open > 0 && (
+                        <button role="option" aria-selected={d === ""} className={d === "" ? "on" : ""} onClick={() => (setDropPick((x) => ({ ...x, [r.leagueId]: "" })), setDropOpen(null))}>
+                          <span className="wpc-menunone">—</span>
+                          <span className="wpc-menutxt"><b>No drop</b><small>use the open spot</small></span>
+                        </button>
+                      )}
+                      {r.bench.map((id) => {
+                        const e = pmap[id];
+                        return (
+                          <button key={id} role="option" aria-selected={d === id} className={d === id ? "on" : ""} onClick={() => (setDropPick((x) => ({ ...x, [r.leagueId]: id })), setDropOpen(null))}>
+                            <PlayerAvatar playerId={id} pos={e?.p} size={28} />
+                            <span className="wpc-menutxt">
+                              <b>{name(id)}</b>
+                              <small>
+                                {e?.p} · {e?.t || "FA"}
+                                {e?.inj ? <em> · {e.inj}</em> : null}
+                                {valued(id) ? " · Sleeper top 150" : ""}
+                              </small>
+                            </span>
+                            <span className="wpc-menupts">{r.perWeek(id).toFixed(1)}</span>
+                          </button>
+                        );
+                      })}
+                      {r.bench.length === 0 && <p className="wpc-menuempty">No bench player you can drop here.</p>}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="wpc-side">
                 {r.faab ? (
-                  <>
-                    $
-                    <input
-                      className="input"
-                      inputMode="numeric"
-                      value={bidOf(r)}
-                      disabled={running}
-                      onChange={(e) => setBidPick((s) => ({ ...s, [r.leagueId]: Number(e.target.value.replace(/\D/g, "") || 0) }))}
-                    />
-                  </>
+                  <div className="wpc-stepper" aria-label="Bid">
+                    <button type="button" disabled={running || bidOf(r) <= r.bidMin} onClick={() => setBid(r, bidOf(r) - 1)} aria-label="Lower bid">−</button>
+                    <span className="wpc-money">
+                      $<input
+                        inputMode="numeric"
+                        value={bidOf(r)}
+                        disabled={running}
+                        aria-label={`Bid in ${r.leagueName}`}
+                        onChange={(e) => setBidPick((x) => ({ ...x, [r.leagueId]: Number(e.target.value.replace(/\D/g, "") || 0) }))}
+                      />
+                    </span>
+                    <button type="button" disabled={running || (r.left != null && bidOf(r) >= r.left)} onClick={() => setBid(r, bidOf(r) + 1)} aria-label="Raise bid">+</button>
+                  </div>
                 ) : (
-                  <small>no FAAB</small>
+                  <span className="wpc-nofaab">No FAAB</span>
                 )}
-              </span>
-              <span className={`wp-gain ${g > 0 ? "up" : ""}`}>{pw(g)}<small>/wk</small></span>
-              <StatusCell status={status[r.leagueId]} />
-            </div>
+                <div className={`wpc-gain${g > 0.05 ? " up" : g < -0.05 ? " down" : ""}`}>
+                  <b>{pw(g)}</b>
+                  <small>pts/wk</small>
+                </div>
+              </div>
+
+              <div className="wpc-foot">
+                <span className={`wpc-why ${why.tone}`}>{why.text}</span>
+                {r.picks.length > 1 && (
+                  <span className="wpc-alts">
+                    <span className="wpc-altlbl">Or add</span>
+                    {r.picks
+                      .filter((x) => x.id !== p.id)
+                      .map((x) => (
+                        <button
+                          key={x.id}
+                          type="button"
+                          disabled={running}
+                          onClick={() => {
+                            setAddPick((v) => ({ ...v, [r.leagueId]: x.id }));
+                            setBidPick((v) => {
+                              const n = { ...v };
+                              delete n[r.leagueId];
+                              return n;
+                            });
+                          }}
+                          title={x.up ? `Starts over ${name(x.up.over)}` : "Bench upgrade"}
+                        >
+                          <PlayerAvatar playerId={x.id} pos={x.p} size={20} />
+                          {name(x.id)}
+                          <i className="pos" style={posChipStyle(x.p)}>{x.p}</i>
+                          <small>{x.r.perWeek.toFixed(1)}</small>
+                        </button>
+                      ))}
+                  </span>
+                )}
+                <span className="wpc-status"><StatusCell status={status[r.leagueId]} /></span>
+              </div>
+            </article>
           );
         })}
         {shown.length === 0 && <p className="hint" style={{ padding: 12 }}>No leagues match.</p>}
