@@ -54,9 +54,15 @@ interface Walk {
   mode: "proj" | "rank" | "tiers";
   done: boolean;
   auto: boolean; // Auto-fix: every league accepted by itself
+  force?: string[]; // "Start them all": players forced into each lineup
 }
 
 type Role = "start" | "bench" | "ir";
+const START_MAX = 12;
+const FILTERS_KEY = "fantis_setlineups_filters_v1";
+const GROUPS_KEY = "fantis_player_groups_v1";
+type SavedFilters = { onlyIssues: boolean; onlyInj: boolean; injMin: number; injWithIr: boolean; injFewer: boolean; onlyRoom: boolean; walkMode: "proj" | "rank" | "tiers"; players: string[]; pNotStart: boolean };
+const SLOT_NAME: Record<string, string> = { THU: "Thursday", FRI: "Friday", SAT: "Saturday", SUN_EARLY: "Sunday early", SUN_LATE: "Sunday late", MON: "Monday night" };
 
 // Per-league tags for the player filter: one player → "starting"/"bench"/"on IR"; several → "✓ all N starting" or the
 // ones who aren't ("Nacua bench · Kupp on IR").
@@ -299,19 +305,48 @@ export default function LineupDesk({
       .sort((a, b) => b[1] - a[1])
       .slice(0, 8);
   }, [pQ, pmap, exposure, players]);
-  // Everyone you roster whose game is on Thursday this week (Pacific time) and hasn't kicked off yet.
-  const thursdayIds = useMemo(() => {
-    if (!pmap || !kick) return [];
-    return [...exposure.entries()]
-      .filter(([id]) => {
-        const t = pmap[id]?.t;
-        const k = t ? kick[t] : undefined;
-        return !!k && kickoffSlot(k) === "THU" && Date.parse(k) > now;
-      })
+  // The next lineup lock: the earliest kickoff still ahead, and every game in that same window (Thursday night, Sunday
+  // early, Sunday late, Monday night — Pacific time). Its players are everyone you roster on those teams.
+  const nextLock = useMemo(() => {
+    if (!pmap || !kick) return null;
+    const future = Object.entries(kick)
+      .map(([team, iso]) => ({ team, iso, t: Date.parse(iso) }))
+      .filter((x) => Number.isFinite(x.t) && x.t > now)
+      .sort((a, b) => a.t - b.t);
+    if (!future.length) return null;
+    const first = future[0];
+    const slot = kickoffSlot(first.iso);
+    const teams = new Set(future.filter((x) => kickoffSlot(x.iso) === slot && x.t - first.t < 20 * 3600_000).map((x) => x.team));
+    const ids = [...exposure.entries()]
+      .filter(([id]) => !!pmap[id]?.t && teams.has(pmap[id].t))
       .sort((a, b) => b[1] - a[1])
       .map(([id]) => id);
+    const name = slot ? SLOT_NAME[slot] : "Next";
+    return { at: first.t, iso: first.iso, name, ids };
   }, [pmap, kick, exposure, now]);
+  const thursdayIds = nextLock?.ids ?? [];
   const thursdayOn = thursdayIds.length > 0 && players.length === thursdayIds.length && thursdayIds.every((id) => players.includes(id));
+  // Leagues where one of the next-lock players is sitting on your bench (IR spots not counted).
+  const lockBench = useMemo(() => {
+    if (!nextLock || liveState.loading) return 0;
+    const set = new Set(nextLock.ids);
+    let c = 0;
+    for (const l of liveLeagues) {
+      const st = l.starters.slice(0, buildStartingSlots(l.rosterPositions).length);
+      if (l.players.some((id) => set.has(id) && !st.includes(id) && !l.reserve.includes(id))) c++;
+    }
+    return c;
+  }, [nextLock, liveLeagues, liveState.loading]);
+
+  // Saved player groups (browser-local): e.g. "Thursday guys", "Questionables".
+  const [groups, setGroups] = useState<{ name: string; ids: string[] }[]>([]);
+  const [groupName, setGroupName] = useState<string | null>(null);
+  const saveGroups = (g: { name: string; ids: string[] }[]) => {
+    setGroups(g);
+    try { window.localStorage.setItem(GROUPS_KEY, JSON.stringify(g)); } catch { /* storage blocked — kept for this visit */ }
+  };
+  // "Start them all": one click saves a lineup that starts the picked players everywhere they're benched.
+  const [startArmed, setStartArmed] = useState(false);
 
   const playerRef = useRef<string[]>(initialPlayers);
   const select = useCallback((id: string) => {
@@ -335,8 +370,50 @@ export default function LineupDesk({
     if (activeId) select(activeId);
   };
   const choosePlayer = (id: string | null) => setPicked(id ? [id] : []);
-  const addPlayers = (ids: string[]) => setPicked([...players, ...ids.filter((id) => !players.includes(id))].slice(0, 60));
+  const addPlayers = (ids: string[]) => setPicked([...players, ...ids.filter((id) => !players.includes(id))].slice(0, 150));
   const removePlayer = (id: string) => setPicked(players.filter((p) => p !== id));
+  // Remember the filters between visits (browser-local). Restored once after load; a ?player= link wins over saved players.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    try {
+      const g = JSON.parse(window.localStorage.getItem(GROUPS_KEY) ?? "[]");
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore from localStorage after hydration
+      if (Array.isArray(g)) setGroups(g.filter((x) => x && typeof x.name === "string" && Array.isArray(x.ids)));
+      const v = JSON.parse(window.localStorage.getItem(FILTERS_KEY) ?? "null") as SavedFilters | null;
+      if (!v) return;
+      setOnlyIssues(!!v.onlyIssues);
+      setOnlyInj(!!v.onlyInj);
+      if (typeof v.injMin === "number") setInjMin(v.injMin);
+      setInjWithIr(!!v.injWithIr);
+      setInjFewer(!!v.injFewer);
+      setOnlyRoom(!!v.onlyRoom);
+      if (v.walkMode === "proj" || v.walkMode === "rank" || v.walkMode === "tiers") setWalkMode(v.walkMode);
+      if (!initialPlayers.length && !initialWalk && Array.isArray(v.players) && v.players.length) {
+        playerRef.current = v.players;
+        setPlayers(v.players);
+        setPNotStart(!!v.pNotStart);
+      }
+    } catch {
+      /* nothing saved, or storage blocked */
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!restored.current) return;
+    const v: SavedFilters = { onlyIssues, onlyInj, injMin, injWithIr, injFewer, onlyRoom, walkMode, players, pNotStart };
+    try { window.localStorage.setItem(FILTERS_KEY, JSON.stringify(v)); } catch { /* storage blocked */ }
+  }, [onlyIssues, onlyInj, injMin, injWithIr, injFewer, onlyRoom, walkMode, players, pNotStart]);
+  const filtersOn = onlyIssues || onlyInj || onlyRoom || player || pNotStart || !!q;
+  const resetFilters = () => {
+    setOnlyIssues(false);
+    setOnlyInj(false);
+    setOnlyRoom(false);
+    setQ("");
+    setPFocus(null);
+    setPicked([]);
+  };
+
 
   const nav = shown.length ? shown : leagues;
   const idx = nav.findIndex((l) => l.id === activeId);
@@ -365,9 +442,9 @@ export default function LineupDesk({
   }, [activeId]);
 
   // ---- "Fix all" walkthrough ----
-  const startWalk = (ids: string[], mode: "proj" | "rank" | "tiers", auto = false) => {
+  const startWalk = (ids: string[], mode: "proj" | "rank" | "tiers", auto = false, force?: string[]) => {
     if (ids.length === 0) return;
-    setWalk({ ids, i: 0, changed: 0, skipped: 0, same: 0, failed: 0, failures: [], mode, done: false, auto });
+    setWalk({ ids, i: 0, changed: 0, skipped: 0, same: 0, failed: 0, failures: [], mode, done: false, auto, force });
     select(ids[0]);
   };
   const advance = useCallback(
@@ -395,7 +472,7 @@ export default function LineupDesk({
   const onFail = useCallback((msg: string) => advance("failed", msg), [advance]);
   const walkInfo: WalkInfo | undefined =
     walk && !walk.done && walk.ids[walk.i] === activeId
-      ? { mode: walk.mode, step: walk.i + 1, total: walk.ids.length, changed: walk.changed, skipped: walk.skipped, same: walk.same, onAccept, onSkip, onSame, onStop: stopWalk, auto: walk.auto, failed: walk.failed, onFail }
+      ? { mode: walk.mode, step: walk.i + 1, total: walk.ids.length, changed: walk.changed, skipped: walk.skipped, same: walk.same, onAccept, onSkip, onSame, onStop: stopWalk, auto: walk.auto, failed: walk.failed, onFail, force: walk.force }
       : undefined;
   // Auto-fix needs one deliberate click to arm it (it saves every listed league without stopping).
   const [autoArmed, setAutoArmed] = useState(false);
@@ -497,25 +574,67 @@ export default function LineupDesk({
     </>
   );
 
+  // "Start them all": the picked players (or just the tapped one), and the leagues where one of them is benched.
+  const startForce = pFocus ? [pFocus] : players;
+  const startSet = new Set(startForce);
+  // Only for a short list: forcing 100 players (e.g. a whole Sunday window) would bench better players everywhere.
+  const startTooMany = !pFocus && players.length > START_MAX;
+  const startIds = startTooMany ? [] : liveLeagues.filter((l) => roleIn.get(l.id)?.some(([p, r]) => startSet.has(p) && r === "bench")).map((l) => l.id);
+  const who = pFocus ? (pmap?.[pFocus]?.n ?? "him") : "them";
+
   // Player filter panel: in the sidebar on desktop, above the lineup on phones (the sidebar is hidden under 900px).
   const playerTools = (
     <>
-          {thursdayIds.length > 0 && (
-            <button
-              type="button"
-              className={`chip-filter pf-thu ${thursdayOn ? "on" : ""}`}
-              onClick={() => setPicked(thursdayOn ? [] : thursdayIds)}
-              title={"Every player you roster in a Thursday game that hasn't started:\n" + thursdayIds.map((id) => pmap?.[id]?.n ?? id).join("\n")}
-            >
-              Thursday games · {thursdayIds.length} player{thursdayIds.length === 1 ? "" : "s"}
-            </button>
-          )}
+          <div className="pf-quick">
+            {nextLock && thursdayIds.length > 0 && (
+              <button
+                type="button"
+                className={`chip-filter pf-thu ${thursdayOn ? "on" : ""}`}
+                onClick={() => setPicked(thursdayOn ? [] : thursdayIds)}
+                title={`Every player you roster in the ${nextLock.name} games (${formatPacific(new Date(nextLock.iso))}):\n` + thursdayIds.map((id) => pmap?.[id]?.n ?? id).join("\n")}
+              >
+                {nextLock.name} games · {thursdayIds.length} player{thursdayIds.length === 1 ? "" : "s"}
+              </button>
+            )}
+            {groups.map((g) => {
+              const on = g.ids.length === players.length && g.ids.every((id) => players.includes(id));
+              return (
+                <span key={g.name} className={`pf-group ${on ? "on" : ""}`}>
+                  <button type="button" onClick={() => setPicked(on ? [] : g.ids)} title={g.ids.map((id) => pmap?.[id]?.n ?? id).join("\n")}>
+                    {g.name} · {g.ids.length}
+                  </button>
+                  <button type="button" className="pf-gx" onClick={() => saveGroups(groups.filter((x) => x.name !== g.name))} aria-label={`Delete group ${g.name}`} title="Delete this group">×</button>
+                </span>
+              );
+            })}
+          </div>
           {player && (
             <div className="pf pf-multi">
               <div className="pf-mhead">
                 <b>{players.length} player{players.length === 1 ? "" : "s"} · {roleIn.size} league{roleIn.size === 1 ? "" : "s"}</b>
-                <button type="button" className="link" onClick={() => setPicked([])}>Clear all</button>
+                <span className="pf-mlinks">
+                  {groupName === null ? (
+                    <button type="button" className="link" onClick={() => setGroupName("")} title="Save these players as a group you can load in one tap">Save group</button>
+                  ) : null}
+                  <button type="button" className="link" onClick={() => setPicked([])}>Clear all</button>
+                </span>
               </div>
+              {groupName !== null && (
+                <form
+                  className="pf-gsave"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const name = groupName.trim().slice(0, 30);
+                    if (!name) return;
+                    saveGroups([{ name, ids: players }, ...groups.filter((g) => g.name !== name)].slice(0, 12));
+                    setGroupName(null);
+                  }}
+                >
+                  <input className="input" autoFocus placeholder="Group name, e.g. Thursday guys" value={groupName} onChange={(e) => setGroupName(e.target.value)} maxLength={30} />
+                  <button className="btn sm" type="submit" disabled={!groupName.trim()}>Save</button>
+                  <button className="btn ghost sm" type="button" onClick={() => setGroupName(null)}>Cancel</button>
+                </form>
+              )}
               <div className="pf-plist">
                 {players.map((id) => {
                   const c = perPlayer.get(id) ?? { start: 0, bench: 0, ir: 0 };
@@ -571,6 +690,26 @@ export default function LineupDesk({
                 </p>
               )}
               {!liveState.loading && notStartingCount === 0 && roleIn.size > 0 && <p className="pf-allok">✓ Starting in every league you have them</p>}
+              {startTooMany && notStartingCount > 0 && (
+                <p className="pf-focusnote">To start players everywhere in one click, pick up to {START_MAX} (or tap one player above).</p>
+              )}
+              {!liveState.loading && startIds.length > 0 && (startArmed ? (
+                  <div className="pf-startconfirm">
+                    <span>
+                      Start {who} in all {startIds.length} league{startIds.length === 1 ? "" : "s"} where {pFocus ? "he's" : "one is"} benched? Each league is
+                      read live, saved, then checked on Sleeper. Out / Doubtful / bye players and games already started are never forced; the
+                      rest of each lineup follows &ldquo;{walkMode === "proj" ? "Best projected" : walkMode === "rank" ? "My rankings" : "My tiers + projection"}&rdquo;.
+                    </span>
+                    <span className="pf-startbtns">
+                      <button className="btn sm" onClick={() => { setStartArmed(false); startWalk(startIds, walkMode, true, startForce); }}>Yes, start {who}</button>
+                      <button className="btn ghost sm" onClick={() => setStartArmed(false)}>Cancel</button>
+                    </span>
+                  </div>
+                ) : (
+                  <button className="btn sm gd-auto pf-start" onClick={() => setStartArmed(true)} disabled={!!walk && !walk.done}>
+                    ⚡ Start {who} in {startIds.length} league{startIds.length === 1 ? "" : "s"}
+                  </button>
+                ))}
             </div>
           )}
           <div className="pf-search">
@@ -655,6 +794,24 @@ export default function LineupDesk({
         )}
       </div>
 
+      {nextLock && lockBench > 0 && nextLock.at - now < 36 * 3600_000 && (
+        <div className={`lockwarn ${nextLock.at - now < 3 * 3600_000 ? "soon" : ""}`}>
+          <span className="lockwarn-ic" aria-hidden>⏱</span>
+          <span>
+            <b>{nextLock.name} games lock in {formatCountdown(nextLock.at - now)}</b> ({formatPacific(new Date(nextLock.iso))}) · {lockBench} league{lockBench === 1 ? " has" : "s have"} one of your {nextLock.ids.length} {nextLock.name} players on the bench
+          </span>
+          <button
+            className="btn sm"
+            onClick={() => {
+              setPicked(nextLock.ids);
+              setPNotStart(true);
+              setPFocus(null);
+            }}
+          >
+            Show them ›
+          </button>
+        </div>
+      )}
       {walk?.done && (
         <div className="walk-done">
           <b>{walk.auto ? "Auto-fix finished" : "Walkthrough finished"}</b> · {walk.changed} lineup{walk.changed === 1 ? "" : "s"} updated · {walk.skipped} skipped · {walk.same} already set
@@ -687,6 +844,11 @@ export default function LineupDesk({
           </div>
           {playerTools}
           <input className="input" placeholder={`Search ${player ? shown.length : leagues.length} leagues…`} value={q} onChange={(e) => setQ(e.target.value)} />
+          {filtersOn && (
+            <button type="button" className="ldk-reset" onClick={resetFilters} title="Turn off every filter and show all leagues">
+              Showing {shown.length} of {leagues.length} · Clear filters ×
+            </button>
+          )}
           {filterTools}
           <div className="ldk-list" ref={listRef}>
             {shown.map((l) => (

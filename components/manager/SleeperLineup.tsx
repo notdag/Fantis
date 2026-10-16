@@ -56,6 +56,8 @@ export interface WalkInfo {
   auto?: boolean;
   failed?: number;
   onFail?: (msg: string) => void;
+  // "Start them all": these players are forced into the lineup (in this order) unless Out/Doubtful/bye or their game started.
+  force?: string[];
 }
 
 export interface LineupLeagueInfo {
@@ -819,7 +821,7 @@ function LineupBody({
     );
   };
 
-  const suggest = (mode: FillMode): string[] | null => {
+  const suggest = (mode: FillMode, force?: string[]): string[] | null => {
     if (!pmap || !env) return null;
     const res = optimizeLineup({
       slotCodes: slots.map((s) => s.code),
@@ -829,6 +831,7 @@ function LineupBody({
       points: projOf,
       unavailable: (id) => unavailable(id) || pmap[id]?.inj === "Doubtful",
       locked,
+      priorityRank: force?.length ? (id) => { const i = force.indexOf(id); return i >= 0 ? i : undefined; } : undefined,
       // "tiers": a tier step (100) is far bigger than any projection gap, so tiers never cross; same tier → projection decides.
       rankOrder:
         mode === "rank" && ranks
@@ -896,7 +899,7 @@ function LineupBody({
 
   // ---- "Fix all" walkthrough ----
   const ready = live === "live" && !!env && !!pmap;
-  const walkNext = walk && ready ? suggest(walk.mode) : null;
+  const walkNext = walk && ready ? suggest(walk.mode, walk.force) : null;
   const walkChanges = walkNext ? diffLineups(slots.map((x) => x.code), lineup, walkNext) : [];
   const walkGain = walkNext ? totalOf(walkNext) - totalOf(lineup) : 0;
   const walkNothing = !!walk && ready && walkChanges.length === 0;
