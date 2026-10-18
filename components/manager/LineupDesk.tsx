@@ -9,7 +9,7 @@ import Link from "next/link";
 // across every league, with one click to walk through just those leagues. Injury data refreshes itself every 10 minutes
 // on game days while the tab is open. "Fix all" walks through leagues one by one: the suggested lineup is shown,
 // Enter accepts (saved to Sleeper), → skips, leagues already set are passed by themselves.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { usePlayerMap } from "@/lib/usePlayerMap";
 import { kickoffSlot } from "@/lib/kickoffSlot";
 import { rememberLeague } from "@/lib/recentLeagues";
@@ -95,6 +95,47 @@ function RoleTags({ rows, name, multi }: { rows: [string, Role][]; name: (id: st
     </>
   );
 }
+
+// "Projected more" swaps you've marked as fine ("my preference"), remembered in this browser for that week only.
+// Key = week:league:in>out, so a DIFFERENT player out-projecting a starter later still shows up.
+const OK_KEY = "fantis_projmore_ok_v1";
+const okSubs = new Set<() => void>();
+let okCache: { raw: string | null; set: Set<string> } = { raw: null, set: new Set() };
+const readOk = (): Set<string> => {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(OK_KEY);
+  } catch {
+    /* blocked storage: nothing remembered */
+  }
+  if (raw !== okCache.raw) {
+    let arr: string[] = [];
+    try {
+      arr = raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      arr = [];
+    }
+    okCache = { raw, set: new Set(Array.isArray(arr) ? arr : []) };
+  }
+  return okCache.set;
+};
+const EMPTY_OK = new Set<string>();
+const writeOk = (next: Set<string>, week: number) => {
+  // keep only this week's marks so the list never grows
+  const keep = [...next].filter((k) => k.startsWith(`${week}:`));
+  try {
+    localStorage.setItem(OK_KEY, JSON.stringify(keep));
+  } catch {
+    /* private window: works for this visit only via the cache below */
+    okCache = { raw: okCache.raw, set: new Set(keep) };
+  }
+  okSubs.forEach((f) => f());
+};
+const subOk = (f: () => void) => {
+  okSubs.add(f);
+  return () => okSubs.delete(f);
+};
+export const lookKey = (week: number, leagueId: string, f: { inId: string; outId: string | null }) => `${week}:${leagueId}:${f.inId}>${f.outId ?? "0"}`;
 
 export default function LineupDesk({
   leagues,
@@ -211,7 +252,8 @@ export default function LineupDesk({
   }, [liveLeagues, pmap, week, liveIssues]);
 
   // "Projected more": every league's LIVE lineup against this week's projections (each league's own scoring), slot-aware.
-  const lookMap = useMemo(() => {
+  const lookOk = useSyncExternalStore(subOk, readOk, () => EMPTY_OK);
+  const lookRaw = useMemo(() => {
     const m = new Map<string, LineupFlag[]>();
     if (!pmap || !wenv || liveState.loading) return m;
     const started = (id: string) => {
@@ -237,6 +279,26 @@ export default function LineupDesk({
     }
     return m;
   }, [pmap, wenv, liveState.loading, liveLeagues, week, now]);
+  // What's left after the swaps you've marked fine.
+  const lookMap = useMemo(() => {
+    const m = new Map<string, LineupFlag[]>();
+    for (const [id, flags] of lookRaw) {
+      const left = flags.filter((f) => !lookOk.has(lookKey(week, id, f)));
+      if (left.length) m.set(id, left);
+    }
+    return m;
+  }, [lookRaw, lookOk, week]);
+  const markFine = (ids: string[]) => {
+    const next = new Set(lookOk);
+    for (const id of ids) for (const f of lookMap.get(id) ?? []) next.add(lookKey(week, id, f));
+    writeOk(next, week);
+  };
+  const markedFine = useMemo(() => {
+    let n = 0;
+    for (const [id, flags] of lookRaw) for (const f of flags) if (lookOk.has(lookKey(week, id, f))) n++;
+    return n;
+  }, [lookRaw, lookOk, week]);
+  const [lookUndo, setLookUndo] = useState<Set<string> | null>(null);
 
   // Game-day check: which starters can't play, in how many leagues — only games that haven't kicked off (a started game
   // is locked, nothing to do there). Leagues already fixed on this screen drop off via the live report.
@@ -591,6 +653,32 @@ export default function LineupDesk({
         Projected more ({liveState.loading || !wenv ? "…" : lookMap.size})
       </button>
     </div>
+    {onlyLook && (
+      <div className="ld-lookbar">
+        {lookMap.size > 0 ? (
+          <button
+            type="button"
+            className="btn sm"
+            title="These lineups are how you want them — hide every swap listed here for the rest of this week (a different player projecting more later still shows up)"
+            onClick={() => {
+              setLookUndo(new Set(lookOk));
+              markFine([...lookMap.keys()]);
+            }}
+          >
+            ✓ All good · {lookMap.size}
+          </button>
+        ) : (
+          <span className="ld-lookdone">✓ Nothing left to look at</span>
+        )}
+        {lookUndo ? (
+          <button type="button" className="link" onClick={() => { writeOk(lookUndo, week); setLookUndo(null); }}>Undo</button>
+        ) : markedFine > 0 ? (
+          <button type="button" className="link" title="Show the swaps you marked fine this week again" onClick={() => writeOk(new Set(), week)}>
+            Show {markedFine} marked fine
+          </button>
+        ) : null}
+      </div>
+    )}
     {onlyInj && (
       <div className="ldk-inj">
         <span>At least</span>
@@ -934,6 +1022,18 @@ export default function LineupDesk({
                     ) : null}
                     {onlyLook && lookMap.get(l.id) ? (
                       <em className="ld-look" title={lookMap.get(l.id)!.map((f) => `${f.kind === "ir" ? "On IR: " : ""}${pmap?.[f.inId]?.n} (${f.inPts}) → ${f.inSlot ?? ""} instead of ${f.outId ? pmap?.[f.outId]?.n : "an empty slot"} (${f.outNote ?? f.outPts})${f.shift && f.slideId ? `, ${pmap?.[f.slideId]?.n} moves to ${f.outSlot}` : ""} · +${f.gain}`).join("\n")}>
+                        <button
+                          type="button"
+                          className="ld-lookok"
+                          title="Fine as is — my preference. Hides this league's swaps for the rest of the week."
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLookUndo(new Set(lookOk));
+                            markFine([l.id]);
+                          }}
+                        >
+                          ✓ fine
+                        </button>
                         {lookMap.get(l.id)!.slice(0, 2).map((f, i) => (
                           <span key={i} className={f.kind}>
                             {f.kind === "ir" ? "IR " : ""}
