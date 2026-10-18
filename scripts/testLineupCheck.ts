@@ -5,8 +5,7 @@ let pass = 0;
 let fail = 0;
 const ok = (c: boolean, m: string) => (c ? pass++ : (fail++, console.error("FAIL:", m)));
 
-const settings = { settings: { reserve_slots: 2, reserve_allow_out: 1 } };
-const pos: Record<string, string> = { qb: "QB", qb2: "QB", rb1: "RB", rb2: "RB", rb3: "RB", wr1: "WR", wr2: "WR", wr3: "WR", te: "TE", irA: "WR", irB: "RB", irC: "RB" };
+const pos: Record<string, string> = { qb: "QB", qb2: "QB", rb1: "RB", rb2: "RB", wr1: "WR", wr2: "WR", wr3: "WR", te: "TE", te2: "TE", irWR: "WR", irTE: "TE", irRB: "RB" };
 const base = (o: Partial<CheckInput> & { pts?: Record<string, number>; inj?: Record<string, string>; bye?: string[]; lock?: string[] }): CheckInput => {
   const pts = o.pts ?? {};
   const inj = o.inj ?? {};
@@ -15,88 +14,81 @@ const base = (o: Partial<CheckInput> & { pts?: Record<string, number>; inj?: Rec
     starters: ["qb", "rb1", "wr1", "te", "wr2"],
     players: ["qb", "qb2", "rb1", "rb2", "wr1", "wr2", "wr3", "te"],
     reserve: [],
-    settings,
     posOf: (id) => pos[id] ?? null,
     injOf: (id) => inj[id] ?? null,
     onBye: (id) => (o.bye ?? []).includes(id),
-    proj: (id) => pts[id] ?? 10,
+    proj: (id) => pts[id] ?? (["qb2", "rb2", "wr3", "te2"].includes(id) ? 5 : 10),
     locked: (id) => (o.lock ?? []).includes(id),
     ...o,
   };
 };
-const kinds = (r: { flags: { kind: string }[] }) => r.flags.map((f) => f.kind).sort().join(",");
+const one = (r: { flags: { kind: string; inId: string; outId: string | null }[] }) => r.flags.map((f) => `${f.kind}:${f.inId}>${f.outId}`).join(",");
 
 // 1. clean lineup → nothing
+ok(checkLineup(base({})).flags.length === 0, "clean lineup has no flags");
+
+// 2. positions matter: a 10-pt bench WR vs an 8.5-pt TE in the TE slot is NOT flagged (no other TE)
 {
-  const r = checkLineup(base({}));
-  ok(r.flags.length === 0, `clean lineup has no flags (got ${kinds(r)})`);
+  const r = checkLineup(base({ pts: { te: 8.5, wr3: 10, wr2: 10 } }));
+  ok(r.flags.length === 0, `WR never compared against the TE slot (got ${one(r)})`);
 }
-// 2. empty slot + Out starter, with the replacement attached
+// 3. …but a bench WR who beats the FLEX starter by 1.5+ is
 {
-  const r = checkLineup(base({ starters: ["qb", "rb1", "wr1", "te", "0"], inj: { rb1: "Out" }, pts: { rb2: 9 } }));
-  const out = r.flags.find((f) => f.kind === "cantPlay");
-  ok(r.flags.some((f) => f.kind === "empty" && f.slot === "FLEX"), "empty FLEX flagged");
-  ok(!!out && out.playerId === "rb1" && out.note === "listed Out" && out.otherId === "rb2", "Out starter flagged with the bench RB as replacement");
-  ok(!r.flags.some((f) => f.kind === "upgrade" && f.otherId === "rb2"), "no duplicate upgrade flag for the same swap");
+  const r = checkLineup(base({ pts: { wr2: 6, wr3: 12 } }));
+  ok(one(r) === "bench:wr3>wr2" && r.flags[0].gain === 6, `bench WR over FLEX WR (got ${one(r)})`);
 }
-// 3. bye
+// 4. a bench TE who beats the starting TE is
 {
-  const r = checkLineup(base({ bye: ["te"] }));
-  ok(r.flags.some((f) => f.kind === "cantPlay" && f.playerId === "te" && f.note === "on bye"), "bye starter flagged");
+  const r = checkLineup(base({ players: ["qb", "qb2", "rb1", "rb2", "wr1", "wr2", "wr3", "te", "te2"], pts: { te: 6, te2: 9 } }));
+  ok(one(r) === "bench:te2>te", `bench TE over starting TE (got ${one(r)})`);
 }
-// 4. upgrade threshold
+// 5. small edges are ignored
+ok(checkLineup(base({ pts: { wr2: 10, wr3: 11 } })).flags.length === 0, "a 1-point edge isn't flagged");
+// 6. an Out starter counts as 0 and is labelled
 {
-  const big = checkLineup(base({ pts: { wr2: 6, wr3: 12 } }));
-  const up = big.flags.find((f) => f.kind === "upgrade");
-  ok(!!up && up.playerId === "wr2" && up.otherId === "wr3" && up.severity === "high", "bench WR +6 flagged as a high upgrade");
-  const small = checkLineup(base({ pts: { wr2: 10, wr3: 11 } }));
-  ok(!small.flags.some((f) => f.kind === "upgrade"), "a 1-point edge isn't flagged");
+  const r = checkLineup(base({ inj: { rb1: "Out" }, pts: { rb2: 7 } }));
+  ok(one(r) === "bench:rb2>rb1" && r.flags[0].outNote === "listed Out" && r.flags[0].outPts === 0, "Out starter replaced, labelled");
 }
-// 5. questionable and low projection
+// 7. games already started: never flagged either way
 {
-  const r = checkLineup(base({ inj: { wr1: "Questionable" }, pts: { te: 1.2 } }));
-  ok(r.flags.some((f) => f.kind === "questionable" && f.playerId === "wr1"), "Questionable starter flagged");
-  ok(r.flags.some((f) => f.kind === "lowProj" && f.playerId === "te" && f.note === "projected only 1.2"), "low projection flagged");
+  ok(checkLineup(base({ inj: { rb1: "Out" }, lock: ["rb1"] })).flags.length === 0, "a locked starter is left alone");
+  ok(checkLineup(base({ pts: { wr2: 6, wr3: 12 }, lock: ["wr3"] })).flags.length === 0, "a bench player whose game started isn't suggested");
 }
-// 6. games that started are skipped
+// 8. IR player projected more than a starter he could replace
 {
-  const r = checkLineup(base({ inj: { rb1: "Out" }, lock: ["rb1"] }));
-  ok(!r.flags.some((f) => f.playerId === "rb1"), "a locked starter is never flagged");
+  const players = ["qb", "qb2", "rb1", "rb2", "wr1", "wr2", "wr3", "te", "irWR", "irTE"];
+  const r = checkLineup(base({ players, reserve: ["irWR", "irTE"], inj: { irWR: "IR", irTE: "IR" }, pts: { wr2: 7, irWR: 14, irTE: 0 } }));
+  ok(one(r) === "ir:irWR>wr2" && r.flags[0].gain === 7, `IR WR over FLEX WR (got ${one(r)})`);
 }
-// 7. IR spots
+// 9. IR TE projected 9 vs starting WR at 8 — can't play WR, starting TE 10 → nothing
 {
-  const r = checkLineup(
-    base({ players: ["qb", "qb2", "rb1", "rb2", "wr1", "wr2", "wr3", "te", "irA", "irB", "irC"], reserve: ["irA", "irB", "irC"], inj: { irB: "IR", irC: "IR" }, pts: { irA: 14, irB: 8, irC: 0 } })
-  );
-  const a = r.flags.find((f) => f.playerId === "irA");
-  const b = r.flags.find((f) => f.playerId === "irB");
-  ok(!!a && a.kind === "irActive" && a.severity === "high", "healthy player in an IR spot = high");
-  ok(!!b && b.kind === "irActive" && b.severity === "med" && /projects 8/.test(b.note), "IR player Sleeper projects to play = med");
-  ok(!r.flags.some((f) => f.playerId === "irC"), "IR player with no projection is fine");
+  const players = ["qb", "qb2", "rb1", "rb2", "wr1", "wr2", "wr3", "te", "irTE"];
+  const r = checkLineup(base({ players, reserve: ["irTE"], inj: { irTE: "IR" }, pts: { wr1: 8, irTE: 9 } }));
+  ok(!r.flags.some((f) => f.kind === "ir"), `IR TE never compared against a WR slot (got ${one(r)})`);
 }
-// 8. Doubtful in an IR spot isn't called ineligible
+// 10. IR player only flagged when he beats the best BENCH option too
 {
-  const r = checkLineup(base({ players: ["qb", "qb2", "rb1", "rb2", "wr1", "wr2", "wr3", "te", "irA"], reserve: ["irA"], inj: { irA: "Doubtful" }, pts: { irA: 0 } }));
-  ok(!r.flags.some((f) => f.playerId === "irA"), "Doubtful in IR with no projection isn't flagged");
+  const players = ["qb", "qb2", "rb1", "rb2", "wr1", "wr2", "wr3", "te", "irWR"];
+  const r = checkLineup(base({ players, reserve: ["irWR"], inj: { irWR: "IR" }, pts: { wr1: 13, wr2: 6, wr3: 12, irWR: 12.5 } }));
+  ok(one(r) === "bench:wr3>wr2", `bench WR flagged, IR WR (+0.5 over him) not (got ${one(r)})`);
+}
+// 11. IR player whose game started / with no projection is ignored
+{
+  const players = ["qb", "qb2", "rb1", "rb2", "wr1", "wr2", "wr3", "te", "irWR"];
+  ok(checkLineup(base({ players, reserve: ["irWR"], pts: { wr2: 6, irWR: 14 }, lock: ["irWR"] })).flags.length === 0, "IR player whose game started is ignored");
+  ok(checkLineup(base({ players, reserve: ["irWR"], pts: { wr2: 6, irWR: 0 } })).flags.length === 0, "IR player with no projection is ignored");
 }
 
-// 9. Questionable starter who is also out-projected: one line, with the replacement
+// 12. superflex chain: QB comes into SF, the SF WR slides to FLEX, the FLEX player sits — shown honestly
 {
-  const r = checkLineup(base({ inj: { wr2: "Questionable" }, pts: { wr2: 6, wr3: 12 } }));
-  const q = r.flags.filter((f) => f.playerId === "wr2");
-  ok(q.length === 1 && q[0].kind === "questionable" && q[0].otherId === "wr3" && q[0].note.includes("+6 more"), "merged into the Questionable line");
+  const r = checkLineup(base({ slotCodes: ["QB", "WR", "SUPER_FLEX", "FLEX"], starters: ["qb", "wr1", "wr2", "rb1"], players: ["qb", "qb2", "wr1", "wr2", "rb1"], pts: { qb2: 20, rb1: 6 } }));
+  const f = r.flags[0];
+  ok(r.flags.length === 1 && f.inId === "qb2" && f.inSlot === "SUPER_FLEX" && f.outId === "rb1" && f.outSlot === "FLEX" && f.shift === true && f.slideId === "wr2" && f.gain === 14, `QB to SF, RB from FLEX, others slide (got ${JSON.stringify(f)})`);
 }
-// 10. teamless player in IR
+// 13. direct swap: same slot, no shift
 {
-  const r = checkLineup(base({ players: ["qb", "qb2", "rb1", "rb2", "wr1", "wr2", "wr3", "te", "irA"], reserve: ["irA"], hasTeam: (id) => id !== "irA" }));
-  ok(/no NFL team/.test(r.flags.find((f) => f.playerId === "irA")?.note ?? ""), "teamless IR player told to release");
-}
-
-// 11. games that started: IR spot and bench swap-ins are skipped too
-{
-  const r = checkLineup(base({ players: ["qb", "qb2", "rb1", "rb2", "wr1", "wr2", "wr3", "te", "irA"], reserve: ["irA"], pts: { wr2: 6, wr3: 12, irA: 14 }, lock: ["irA", "wr3"] }));
-  ok(!r.flags.some((f) => f.playerId === "irA"), "IR player whose game started is skipped");
-  ok(!r.flags.some((f) => f.otherId === "wr3"), "a bench player whose game started is never suggested");
+  const f = checkLineup(base({ pts: { wr2: 6, wr3: 12 } })).flags[0];
+  ok(f.inSlot === "FLEX" && f.outSlot === "FLEX" && !f.shift, "direct FLEX swap has no shift");
 }
 
 console.log(`lineupCheck: ${pass} passed, ${fail} failed`);

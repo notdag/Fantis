@@ -222,20 +222,18 @@ export default function LineupDesk({
       const proj = makeProjector(wenv.raw, wenv.proj, l.settings);
       const slotCodes = buildStartingSlots(l.rosterPositions).map((x) => x.code);
       const starters = slotCodes.map((_, i) => l.starters[i] ?? "0");
-      const { flags, gain } = checkLineup({
+      const { flags } = checkLineup({
         slotCodes,
         starters,
         players: l.players,
         reserve: l.reserve,
-        settings: l.settings,
         posOf: (id) => pmap[id]?.p ?? null,
         injOf: (id) => pmap[id]?.inj ?? null,
         onBye: (id) => !!pmap[id]?.t && BYE_WEEKS_2026[pmap[id]!.t] === week,
         proj,
         locked: started,
-        hasTeam: (id) => !!pmap[id]?.t,
       });
-      return { leagueId: l.id, leagueName: l.name, flags, gain };
+      return { leagueId: l.id, leagueName: l.name, flags };
     });
   }, [checkAt, pmap, wenv, liveState.loading, liveLeagues, week]);
 
@@ -803,7 +801,7 @@ export default function LineupDesk({
           <button
             className={`btn sm lc-btn${checkAt != null ? " on" : ""}`}
             onClick={() => setCheckAt((v) => (v == null ? Date.now() : null))}
-            title="Scan every league's live lineup and flag what's uncertain: can't-play or Questionable starters, empty slots, better players on your bench, very low projections, and IR spots holding someone healthy or projected to play"
+            title="Quick check: leagues where someone on your bench or in an IR spot projects 1.5+ more than a starter he could actually replace (positions respected, games that started left out)"
           >
             {checkAt != null ? "Hide lineup check" : "🔎 Check all my lineups"}
           </button>

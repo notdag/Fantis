@@ -1,32 +1,36 @@
-// "Check all my lineups" (Set lineups): flags the uncertain spots in one league's lineup so a 200-league owner can scan
-// them in one list instead of opening every league. Pure — the caller supplies projections, injuries, byes and which
-// games have started. Nothing here changes a lineup; it only points at what's worth a look.
+// "Check all my lineups" (Set lineups): a QUICK look for one thing — somebody not starting who projects more than a starter
+// he could actually replace. Pure — the caller supplies projections, injuries, byes and which games have started.
+// Nothing here changes a lineup.
 //
-// What gets flagged (games that already kicked off are skipped — nothing can change there):
-//  - empty       a starting slot with nobody in it
-//  - cantPlay    a starter who is Out / IR / PUP / Sus / NA / DNR / COV / Doubtful, or on bye
-//  - upgrade     a bench player projects clearly more than the starter he'd replace (the best-projected lineup gains ≥ UPGRADE_MIN in that slot)
-//  - questionable a starter listed Questionable
-//  - lowProj     a healthy starter Sleeper projects for almost nothing (< LOW_PROJ) — often a sign he isn't expected to play
-//  - irActive    someone in an IR spot who no longer qualifies for IR, or whom Sleeper projects to play (≥ IR_PROJ)
+// Positions matter (owner: "just because a 10-pt WR is projected more than an 8.5 TE doesn't mean anything — I need to play
+// him for that position"): comparisons come from the same best-projected lineup the screen's "Best projected" button builds,
+// slot eligibility included. A WR only counts against a starter in a slot a WR can fill (WR / FLEX …), never the TE slot.
+//
+// Two kinds:
+//  - bench  a bench player would start in the best lineup, projecting ≥ MIN_GAIN more than the starter he pushes out
+//           (a starter who's Out / on bye / an empty slot counts as 0)
+//  - ir     a player in an IR spot would start if activated (best lineup with IR players allowed in), projecting ≥ MIN_GAIN
+//           more than the starter he'd push out — compared against the best bench lineup, so it's only flagged when
+//           activating him beats every bench option
+// Anyone whose game has started is left out entirely (can't move him, can't move anyone in for him).
 import { optimizeLineup } from "./lineupOptimizer";
-import { irAllowed } from "./bulkPlan";
 
-export type FlagKind = "empty" | "cantPlay" | "upgrade" | "questionable" | "lowProj" | "irActive";
+export type FlagKind = "bench" | "ir";
 export interface LineupFlag {
   kind: FlagKind;
-  severity: "high" | "med";
-  slot?: string; // slot code (QB, FLEX …) for starter flags
-  playerId: string | null; // who the flag is about (null for an empty slot)
-  otherId?: string | null; // upgrade: the bench player who'd go in
-  pts?: number; // playerId's projection
-  otherPts?: number; // otherId's projection
-  note: string;
+  inId: string; // who should start
+  inPts: number;
+  outId: string | null; // who he'd replace (null = empty slot)
+  outPts: number; // 0 when out / bye / empty
+  outNote?: string; // "listed Out", "on bye", "empty slot"
+  outSlot?: string; // the slot he's in now (FLEX, WR …)
+  inSlot?: string; // the slot the newcomer takes in the better lineup
+  slideId?: string; // with shift: the starter who moves into the vacated slot
+  shift?: boolean; // the two slots differ — other starters slide over to make it work (e.g. QB to SUPER_FLEX, its WR to FLEX)
+  gain: number; // inPts − outPts
 }
 
-export const UPGRADE_MIN = 1.5;
-export const LOW_PROJ = 3;
-export const IR_PROJ = 5;
+export const MIN_GAIN = 1.5;
 const CANT = new Set(["Out", "IR", "PUP", "Sus", "NA", "DNR", "COV", "Doubtful"]);
 
 export interface CheckInput {
@@ -34,99 +38,100 @@ export interface CheckInput {
   starters: string[];
   players: string[];
   reserve: string[];
-  settings: unknown; // league settings (IR rules)
   posOf: (id: string) => string | null;
   injOf: (id: string) => string | null | undefined;
   onBye: (id: string) => boolean;
   proj: (id: string) => number;
   locked: (id: string) => boolean; // his game already started
-  hasTeam?: (id: string) => boolean; // on an NFL team (default: yes)
 }
 
 const empty = (id: string | undefined) => !id || id === "0";
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-export function checkLineup(c: CheckInput): { flags: LineupFlag[]; gain: number } {
-  const flags: LineupFlag[] = [];
+export function checkLineup(c: CheckInput): { flags: LineupFlag[] } {
   const reserve = new Set(c.reserve);
   const cantPlay = (id: string) => {
     const inj = c.injOf(id);
     return (!!inj && CANT.has(inj)) || c.onBye(id);
   };
+  const eff = (id: string) => (cantPlay(id) ? 0 : c.proj(id));
+  const outNote = (id: string | null) => (id == null ? "empty slot" : c.onBye(id) ? "on bye" : cantPlay(id) ? `listed ${c.injOf(id)}` : undefined);
 
-  c.slotCodes.forEach((slot, i) => {
-    const id = c.starters[i];
-    if (empty(id)) {
-      flags.push({ kind: "empty", severity: "high", slot, playerId: null, note: `${slot} slot is empty` });
-      return;
-    }
-    if (c.locked(id)) return;
-    const inj = c.injOf(id);
-    if (cantPlay(id)) {
-      flags.push({ kind: "cantPlay", severity: "high", slot, playerId: id, pts: r1(c.proj(id)), note: c.onBye(id) ? "on bye" : `listed ${inj}` });
-    } else if (inj === "Questionable") {
-      flags.push({ kind: "questionable", severity: "med", slot, playerId: id, pts: r1(c.proj(id)), note: "Questionable — game-time decision" });
-    } else if (c.proj(id) < LOW_PROJ) {
-      flags.push({ kind: "lowProj", severity: "med", slot, playerId: id, pts: r1(c.proj(id)), note: `projected only ${r1(c.proj(id))}` });
-    }
-  });
-
-  // Bench players who clearly out-project a starter, from the same best-projected lineup the screen's "Best projected" uses.
-  const candidates = c.players.filter((id) => !reserve.has(id));
-  const res = optimizeLineup({
-    slotCodes: c.slotCodes,
-    starters: c.starters,
-    candidates,
-    posOf: c.posOf,
-    points: c.proj,
-    unavailable: cantPlay,
-    locked: c.locked,
-  });
-  for (const ch of res.changes) {
-    if (!ch.in || c.starters.includes(ch.in)) continue; // a slot shuffle, not a bench player coming in
-    const outPts = ch.out && !empty(ch.out) && !cantPlay(ch.out) ? c.proj(ch.out) : 0;
-    const inPts = c.proj(ch.in);
-    if (inPts - outPts < UPGRADE_MIN) continue;
-    // Already flagged (can't play / empty / Questionable / low projection): attach the replacement there instead of a second line.
-    const existing = flags.find((f) => f.slot === ch.slotCode && f.playerId === (empty(ch.out ?? "") ? null : ch.out));
-    if (existing) {
-      existing.otherId = ch.in;
-      existing.otherPts = r1(inPts);
-      if (existing.kind === "questionable" || existing.kind === "lowProj") existing.note += ` · bench player projects +${r1(inPts - outPts)} more`;
-      continue;
-    }
-    flags.push({
-      kind: "upgrade",
-      severity: inPts - outPts >= 4 ? "high" : "med",
-      slot: ch.slotCode,
-      playerId: ch.out && !empty(ch.out) ? ch.out : null,
-      otherId: ch.in,
-      pts: r1(outPts),
-      otherPts: r1(inPts),
-      note: `bench player projects +${r1(inPts - outPts)} more`,
-    });
-  }
-
-  // IR spots: someone healthy (or no longer IR-eligible) sitting there, or Sleeper projecting him to play.
-  for (const id of c.reserve) {
-    if (c.locked(id)) continue; // his game already started — nothing to decide this week
-    const inj = c.injOf(id);
-    const p = c.proj(id);
-    // Doubtful counts as fine here: the bulk tools never move a Doubtful player to IR, but leaving one there is the league's call.
-    if (!irAllowed(c.settings, inj) && inj !== "Doubtful") {
-      flags.push({
-        kind: "irActive",
-        severity: "high",
-        playerId: id,
-        pts: r1(p),
-        note:
-          (c.hasTeam && !c.hasTeam(id) ? "in an IR spot with no NFL team — release him" : inj ? `in an IR spot but listed ${inj} — no longer IR-eligible` : "in an IR spot but healthy — bring him back") +
-          " (Sleeper can block adds while he's there)",
+  // Pair who comes in with who goes out. Prefer the starter whose slot the newcomer takes directly; otherwise the weakest
+  // leaving starter (then other starters slide over — the lineup total changes by exactly in − out either way).
+  const pairUp = (
+    entering: string[],
+    leaving: string[],
+    kind: FlagKind,
+    inPts: (id: string) => number,
+    before: string[], // lineup the leaving players are in
+    after: string[] // lineup the newcomers are in
+  ): LineupFlag[] => {
+    const ins = [...entering].sort((x, y) => inPts(y) - inPts(x));
+    const outs = [...leaving].sort((x, y) => eff(x) - eff(y));
+    const slotIn = (list: string[], id: string) => {
+      const i = list.indexOf(id);
+      return i >= 0 ? c.slotCodes[i] : undefined;
+    };
+    const out: LineupFlag[] = [];
+    for (const inId of ins) {
+      const inSlot = slotIn(after, inId);
+      const direct = outs.findIndex((o) => slotIn(before, o) === inSlot);
+      const pick = direct >= 0 ? direct : outs.length ? 0 : -1;
+      const outId = pick >= 0 ? outs.splice(pick, 1)[0] : null;
+      const outPts = outId ? eff(outId) : 0;
+      const outSlot = outId ? slotIn(before, outId) : inSlot;
+      out.push({
+        kind,
+        inId,
+        inPts: r1(inPts(inId)),
+        outId,
+        outPts: r1(outPts),
+        outNote: outNote(outId),
+        outSlot,
+        inSlot,
+        shift: !!outId && !!inSlot && !!outSlot && inSlot !== outSlot,
+        slideId: outId && inSlot !== outSlot ? after[before.indexOf(outId)] : undefined,
+        gain: r1(inPts(inId) - outPts),
       });
-    } else if (p >= IR_PROJ) {
-      flags.push({ kind: "irActive", severity: "med", playerId: id, pts: r1(p), note: `on IR but Sleeper projects ${r1(p)} — may be back` });
+    }
+    return out.filter((x) => x.gain >= MIN_GAIN);
+  };
+
+  // 1. Bench: best lineup from the active roster.
+  const current = c.starters.filter((id) => !empty(id));
+  const active = c.players.filter((id) => !reserve.has(id));
+  const best = optimizeLineup({ slotCodes: c.slotCodes, starters: c.starters, candidates: active, posOf: c.posOf, points: c.proj, unavailable: cantPlay, locked: c.locked });
+  const bestIds = best.starters.filter((id) => !empty(id));
+  const flags = pairUp(
+    bestIds.filter((id) => !current.includes(id)),
+    current.filter((id) => !bestIds.includes(id)),
+    "bench",
+    eff,
+    c.starters,
+    best.starters
+  );
+
+  // 2. IR: same, but IR players are allowed in (judged by Sleeper's projection — 0 for someone not expected to play),
+  //    compared against the best bench lineup.
+  const irIds = c.reserve.filter((id) => !c.locked(id) && !c.onBye(id) && c.proj(id) > 0);
+  if (irIds.length) {
+    const irSet = new Set(irIds);
+    const withIr = optimizeLineup({
+      slotCodes: c.slotCodes,
+      starters: best.starters,
+      candidates: [...active, ...irIds],
+      posOf: c.posOf,
+      points: c.proj,
+      unavailable: (id) => (irSet.has(id) ? false : cantPlay(id)),
+      locked: c.locked,
+    });
+    const withIds = withIr.starters.filter((id) => !empty(id));
+    const enteringIr = withIds.filter((id) => irSet.has(id));
+    if (enteringIr.length) {
+      const leaving = bestIds.filter((id) => !withIds.includes(id));
+      flags.push(...pairUp(enteringIr, leaving, "ir", (id) => c.proj(id), best.starters, withIr.starters));
     }
   }
-
-  return { flags, gain: r1(res.gain) };
+  return { flags };
 }
