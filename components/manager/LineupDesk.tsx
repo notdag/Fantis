@@ -24,9 +24,8 @@ import { PlayerAvatar } from "./Avatar";
 import { cantPlayStarters } from "@/lib/gameDay";
 import { useLiveRosters } from "@/lib/useLiveRosters";
 import { formatCountdown, formatPacific } from "@/lib/waiverSchedule";
-import { checkLineup } from "@/lib/lineupCheck";
+import { checkLineup, type LineupFlag } from "@/lib/lineupCheck";
 import { makeProjector } from "@/lib/customScore";
-import LineupCheck, { type CheckResult } from "./LineupCheck";
 
 export interface DeskLeague extends LineupLeagueInfo {
   group: string | null;
@@ -147,7 +146,8 @@ export default function LineupDesk({
   const [now, setNow] = useState(() => Date.now());
   const [kick, setKick] = useState<Record<string, string> | null>(null);
   const [wenv, setWenv] = useState<Awaited<ReturnType<typeof loadWeekEnv>> | null>(null);
-  const [checkAt, setCheckAt] = useState<number | null>(null); // when "Check all my lineups" was pressed (null = panel closed)
+  // "Projected more" filter: leagues where a bench / IR player out-projects a starter he can actually replace.
+  const [onlyLook, setOnlyLook] = useState(false);
   const [walk, setWalk] = useState<Walk | null>(null);
   const [walkMode, setWalkMode] = useState<"proj" | "rank" | "tiers">("proj");
 
@@ -210,21 +210,21 @@ export default function LineupDesk({
     return m;
   }, [liveLeagues, pmap, week, liveIssues]);
 
-  // "Check all my lineups": every league's LIVE lineup against this week's projections (each league's own scoring).
-  const checkResults = useMemo<CheckResult[] | null>(() => {
-    if (checkAt == null || !pmap || !wenv || liveState.loading) return null;
+  // "Projected more": every league's LIVE lineup against this week's projections (each league's own scoring), slot-aware.
+  const lookMap = useMemo(() => {
+    const m = new Map<string, LineupFlag[]>();
+    if (!pmap || !wenv || liveState.loading) return m;
     const started = (id: string) => {
       const k = wenv.kick[pmap[id]?.t ?? ""];
-      const t = k ? Date.parse(k) : NaN;
-      return Number.isFinite(t) && t <= checkAt;
+      const at = k ? Date.parse(k) : NaN;
+      return Number.isFinite(at) && at <= now;
     };
-    return liveLeagues.map((l) => {
+    for (const l of liveLeagues) {
       const proj = makeProjector(wenv.raw, wenv.proj, l.settings);
       const slotCodes = buildStartingSlots(l.rosterPositions).map((x) => x.code);
-      const starters = slotCodes.map((_, i) => l.starters[i] ?? "0");
       const { flags } = checkLineup({
         slotCodes,
-        starters,
+        starters: slotCodes.map((_, i) => l.starters[i] ?? "0"),
         players: l.players,
         reserve: l.reserve,
         posOf: (id) => pmap[id]?.p ?? null,
@@ -233,9 +233,10 @@ export default function LineupDesk({
         proj,
         locked: started,
       });
-      return { leagueId: l.id, leagueName: l.name, flags };
-    });
-  }, [checkAt, pmap, wenv, liveState.loading, liveLeagues, week]);
+      if (flags.length) m.set(l.id, flags.sort((a, b) => b.gain - a.gain));
+    }
+    return m;
+  }, [pmap, wenv, liveState.loading, liveLeagues, week, now]);
 
   // Game-day check: which starters can't play, in how many leagues — only games that haven't kicked off (a started game
   // is locked, nothing to do there). Leagues already fixed on this screen drop off via the live report.
@@ -335,12 +336,13 @@ export default function LineupDesk({
         (!onlyIssues || issues.has(l.id)) &&
         (!onlyInj || injOk(l.id)) &&
         (!onlyRoom || roomLeagues.has(l.id)) &&
+        (!onlyLook || lookMap.has(l.id)) &&
         (!player ||
           (pFocus
             ? !!roleIn.get(l.id)?.some(([p, r]) => p === pFocus && (!pNotStart || r === "bench"))
             : roleIn.has(l.id) && (!pNotStart || notStarting(l.id))))
     );
-  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, player, roleIn, pNotStart, notStarting, pFocus]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, player, roleIn, pNotStart, notStarting, pFocus]);
 
   // Players you roster anywhere, for the "Filter by player" search (most leagues first).
   const exposure = useMemo(() => {
@@ -455,11 +457,12 @@ export default function LineupDesk({
     const v: SavedFilters = { onlyIssues, onlyInj, injMin, injWithIr, injFewer, onlyRoom, walkMode, players, pNotStart };
     try { window.localStorage.setItem(FILTERS_KEY, JSON.stringify(v)); } catch { /* storage blocked */ }
   }, [onlyIssues, onlyInj, injMin, injWithIr, injFewer, onlyRoom, walkMode, players, pNotStart]);
-  const filtersOn = onlyIssues || onlyInj || onlyRoom || player || pNotStart || !!q;
+  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || player || pNotStart || !!q;
   const resetFilters = () => {
     setOnlyIssues(false);
     setOnlyInj(false);
     setOnlyRoom(false);
+    setOnlyLook(false);
     setQ("");
     setPFocus(null);
     setPicked([]);
@@ -557,28 +560,35 @@ export default function LineupDesk({
   const filterTools = (
     <>
     <div className="ldk-chips">
-      <button className={`chip-filter ${!onlyIssues && !onlyInj && !onlyRoom ? "on" : ""}`} onClick={() => { setOnlyIssues(false); setOnlyInj(false); setOnlyRoom(false); }}>All ({leagues.length})</button>
-      <button className={`chip-filter ${onlyIssues ? "on" : ""}`} onClick={() => { setOnlyIssues(true); setOnlyInj(false); setOnlyRoom(false); }}>Needs a fix ({issues.size})</button>
+      <button className={`chip-filter ${!onlyIssues && !onlyInj && !onlyRoom && !onlyLook ? "on" : ""}`} onClick={() => { setOnlyIssues(false); setOnlyInj(false); setOnlyRoom(false); setOnlyLook(false); }}>All ({leagues.length})</button>
+      <button className={`chip-filter ${onlyIssues ? "on" : ""}`} onClick={() => { setOnlyIssues(true); setOnlyInj(false); setOnlyRoom(false); setOnlyLook(false); }}>Needs a fix ({issues.size})</button>
       <button
         className={`chip-filter ${onlyInj && injMin === 1 ? "on" : ""}`}
-        onClick={() => { setOnlyInj(true); setInjMin(1); setInjFewer(false); setOnlyIssues(false); setOnlyRoom(false); }}
+        onClick={() => { setOnlyInj(true); setInjMin(1); setInjFewer(false); setOnlyIssues(false); setOnlyRoom(false); setOnlyLook(false); }}
         title="Every league where at least one of your players is listed Out, IR, PUP, Suspended, NA, DNR or COVID (not Doubtful or Questionable)"
       >
         Any Out/IR ({liveState.loading ? "…" : anyInj})
       </button>
       <button
         className={`chip-filter ${onlyInj && injMin !== 1 ? "on" : ""}`}
-        onClick={() => { setOnlyInj(true); setInjMin((v) => (v === 1 ? 3 : v)); setOnlyIssues(false); setOnlyRoom(false); }}
+        onClick={() => { setOnlyInj(true); setInjMin((v) => (v === 1 ? 3 : v)); setOnlyIssues(false); setOnlyRoom(false); setOnlyLook(false); }}
         title="Leagues where at least this many of your players are listed Out, IR, PUP, Suspended, NA, DNR or COVID (not Doubtful or Questionable)"
       >
         {onlyInj && injMin !== 1 ? (injFewer ? `1–${injMin}` : `${injMin}+`) : "3+"} Out/IR ({liveState.loading ? "…" : onlyInj && injMin !== 1 ? injMatches : threeInj})
       </button>
       <button
         className={`chip-filter ${onlyRoom ? "on" : ""}`}
-        onClick={() => { setOnlyRoom(true); setOnlyInj(false); setOnlyIssues(false); }}
+        onClick={() => { setOnlyRoom(true); setOnlyInj(false); setOnlyIssues(false); setOnlyLook(false); }}
         title="Leagues where an Out / IR / PUP / Sus / NA player on your roster can go to IR without dropping anyone: an open IR spot (e.g. 2 of 3 used), or a spot held by someone who no longer qualifies (healthy / Questionable / Doubtful) who goes back to your bench"
       >
         Room on IR ({liveState.loading ? "…" : roomLeagues.size})
+      </button>
+      <button
+        className={`chip-filter ${onlyLook ? "on" : ""}`}
+        onClick={() => { setOnlyLook((v) => !v); setOnlyInj(false); setOnlyIssues(false); setOnlyRoom(false); }}
+        title="Quick check: leagues where someone on your bench or in an IR spot projects 1.5+ more than a starter he could actually replace (positions respected, games that started left out)"
+      >
+        Projected more ({liveState.loading || !wenv ? "…" : lookMap.size})
       </button>
     </div>
     {onlyInj && (
@@ -798,13 +808,6 @@ export default function LineupDesk({
             {isGameDay(now) ? " · auto-refreshes every 10 min today" : ""}
           </span>
           <button className="btn ghost sm" disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh injuries"}</button>
-          <button
-            className={`btn sm lc-btn${checkAt != null ? " on" : ""}`}
-            onClick={() => setCheckAt((v) => (v == null ? Date.now() : null))}
-            title="Quick check: leagues where someone on your bench or in an IR spot projects 1.5+ more than a starter he could actually replace (positions respected, games that started left out)"
-          >
-            {checkAt != null ? "Hide lineup check" : "🔎 Check all my lineups"}
-          </button>
           {alertPlayers.length > 0 && (
             <>
               <button className="btn ghost sm" onClick={() => startWalk(leagues.filter((l) => alert.leagueIds.has(l.id)).map((l) => l.id), "proj")} disabled={!!walk && !walk.done}>
@@ -888,27 +891,6 @@ export default function LineupDesk({
         </div>
       )}
 
-      {checkAt != null &&
-        (checkResults ? (
-          <LineupCheck
-            results={checkResults}
-            pmap={pmap}
-            busy={!!walk && !walk.done}
-            onClose={() => setCheckAt(null)}
-            onOpen={(id) => {
-              select(id);
-              rememberLeague(id);
-              document.querySelector(".ldk-main")?.scrollIntoView({ behavior: "smooth", block: "start" });
-            }}
-            onFix={(ids) => {
-              startWalk(ids, "proj");
-              document.querySelector(".ldk-main")?.scrollIntoView({ behavior: "smooth", block: "start" });
-            }}
-          />
-        ) : (
-          <div className="lc lc-wait">Checking {leagues.length} lineups… {liveState.loading ? `reading Sleeper ${liveState.done}/${liveState.total}` : "loading projections"}</div>
-        ))}
-
       <div className="ldk">
         <aside className="ldk-side">
           <div className="fixall">
@@ -948,6 +930,16 @@ export default function LineupDesk({
                         {injured.get(l.id)!.active.length} injured on roster
                         {injured.get(l.id)!.onIr.length ? ` · ${injured.get(l.id)!.onIr.length} in IR spot${injured.get(l.id)!.onIr.length === 1 ? "" : "s"}` : ""}
                         {irOpenOf(l) > 0 ? <span className="ld-iropen"> · {irOpenOf(l)} IR open</span> : <span className="ld-irfull"> · IR full</span>}
+                      </em>
+                    ) : null}
+                    {onlyLook && lookMap.get(l.id) ? (
+                      <em className="ld-look" title={lookMap.get(l.id)!.map((f) => `${f.kind === "ir" ? "On IR: " : ""}${pmap?.[f.inId]?.n} (${f.inPts}) → ${f.inSlot ?? ""} instead of ${f.outId ? pmap?.[f.outId]?.n : "an empty slot"} (${f.outNote ?? f.outPts})${f.shift && f.slideId ? `, ${pmap?.[f.slideId]?.n} moves to ${f.outSlot}` : ""} · +${f.gain}`).join("\n")}>
+                        {lookMap.get(l.id)!.slice(0, 2).map((f, i) => (
+                          <span key={i} className={f.kind}>
+                            {f.kind === "ir" ? "IR " : ""}
+                            {pmap?.[f.inId]?.n?.split(" ").slice(-1)[0]} over {f.outId ? pmap?.[f.outId]?.n?.split(" ").slice(-1)[0] : "empty"} <b>+{f.gain}</b>
+                          </span>
+                        ))}
                       </em>
                     ) : null}
                     {player && roleIn.has(l.id) ? <RoleTags rows={roleIn.get(l.id)!} name={(id) => pmap?.[id]?.n ?? id} multi={players.length > 1} /> : null}

@@ -2220,43 +2220,8 @@ button.wb-claim:disabled{opacity:.45;cursor:default}
 .wpc-pinfo b .wpc-wt.fa,.wpc-menutxt b .wpc-wt.fa{color:var(--mint)}
 .wpc-pinfo b .wpc-wt.claim,.wpc-menutxt b .wpc-wt.claim{color:var(--amber)}
 
-/* Set lineups: "Check all my lineups" (LineupCheck.tsx) */
-.lc-btn.on{background:transparent;color:var(--amber);border:1px solid color-mix(in srgb,var(--amber) 50%,var(--line))}
-.lc{margin:0 0 16px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
-.lc-wait{color:var(--muted);font-size:13px}
-.lc-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.lc-head>b{font-size:15px;color:var(--bone)}
-.lc-sub{font-size:12px;color:var(--dim)}
-.lc-sp{flex:1}
-.lc-kinds{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px;align-items:center}
-.lc-kind{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:5px 10px 5px 6px;border:1px solid var(--line);border-radius:999px;font-size:12.5px;font-weight:700;color:var(--muted);transition:border-color .15s,color .15s,background .15s}
-.lc-kind b{color:var(--bone);font-weight:800}
-.lc-kind i{font-style:normal;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:10.5px;font-weight:800;background:#1a2130;color:var(--muted)}
-.lc-kind:hover{border-color:#3a4454;color:var(--bone)}
-.lc-kind.on{border-color:var(--amber);color:var(--bone);background:color-mix(in srgb,var(--amber) 8%,transparent)}
-.lc-kind:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
-.k-cantPlay i,.lc-flag.k-cantPlay .lc-ic,.k-empty i,.lc-flag.k-empty .lc-ic{background:color-mix(in srgb,#ff5d5d 18%,transparent);color:#ff8a8a}
-.k-upgrade i,.lc-flag.k-upgrade .lc-ic{background:color-mix(in srgb,var(--mint) 16%,transparent);color:var(--mint)}
-.k-irActive i,.lc-flag.k-irActive .lc-ic,.k-questionable i,.lc-flag.k-questionable .lc-ic,.k-lowProj i,.lc-flag.k-lowProj .lc-ic{background:color-mix(in srgb,var(--amber) 16%,transparent);color:var(--amber)}
-.lc-list{display:flex;flex-direction:column;gap:8px;margin-top:10px;max-height:min(620px,70vh);overflow:auto;padding-right:2px}
-.lc-card{border:1px solid var(--line-soft);border-radius:12px;padding:10px 12px;background:#0f141d}
-.lc-lg{display:flex;align-items:flex-start;gap:10px;margin-bottom:8px}
-.lc-lg .wpc-lg{flex:1;min-width:0}
-.lc-flags{display:flex;flex-direction:column;gap:6px}
-.lc-flag{display:grid;grid-template-columns:22px 46px minmax(150px,1.1fr) minmax(0,1.2fr) minmax(150px,1fr);align-items:center;gap:10px;padding:5px 6px;border-radius:9px}
-.lc-flag.high{background:color-mix(in srgb,#ff5d5d 5%,transparent)}
-.lc-ic{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:10.5px;font-weight:800}
-.lc-note{font-size:12.5px;color:var(--muted);min-width:0}
-.lc-flag.high .lc-note{color:var(--bone)}
-.lc-in{display:flex;align-items:center;gap:8px;min-width:0;color:var(--amber)}
-.lc-more{align-self:center;margin-top:4px}
-@media (max-width:900px){.lc-flag{grid-template-columns:22px 40px minmax(0,1fr)}.lc-note,.lc-in{grid-column:3}}
-
-/* Lineup check v2: two kinds only */
-.lc-flag{grid-template-columns:62px minmax(170px,1fr) auto minmax(170px,1fr) 56px}
-.lc-tag{justify-self:start;font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
-.lc-tag.k-bench{color:var(--mint);border-color:color-mix(in srgb,var(--mint) 40%,var(--line))}
-.lc-tag.k-ir{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 45%,var(--line))}
-.lc-over{font-size:12px;color:var(--dim);white-space:nowrap}
-.lc-gain{justify-self:end;font-size:16px;font-weight:800;color:var(--mint);font-variant-numeric:tabular-nums}
-@media (max-width:900px){.lc-flag{grid-template-columns:56px minmax(0,1fr) 48px}.lc-over{display:none}.lc-flag>.wpc-mini:nth-of-type(2){grid-column:2}}
+/* Set lineups: "Projected more" filter — the swap under each league name */
+.ld-look{display:flex;flex-direction:column;gap:1px;font-style:normal;margin-top:2px}
+.ld-look span{color:var(--muted);font-size:11.5px}
+.ld-look span.ir{color:var(--amber)}
+.ld-look b{color:var(--mint);font-weight:800}
