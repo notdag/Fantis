@@ -2239,3 +2239,21 @@ button.wb-claim:disabled{opacity:.45;cursor:default}
 .sl-irhint{color:var(--mint);font-weight:800}
 .sl-irbtn.swap{color:#ffe2a8;border-color:color-mix(in srgb,var(--amber) 55%,var(--line));background:color-mix(in srgb,var(--amber) 14%,#121823)}
 .sl-irbtn.swap:hover{background:color-mix(in srgb,var(--amber) 26%,#121823);color:#fff}
+
+/* Set lineups: this league's pending waiver claims (LineupClaims.tsx) */
+.sl-claims .sl-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sl-claimlist{display:flex;flex-direction:column;margin:0 18px 14px;border:1px solid color-mix(in srgb,var(--amber) 30%,var(--line));border-radius:12px;overflow:hidden}
+.sl-claim{display:grid;grid-template-columns:28px minmax(0,1.3fr) minmax(0,1fr) 56px auto;align-items:center;gap:12px;padding:9px 12px;background:var(--sl-row,var(--panel))}
+.sl-claim+.sl-claim{border-top:1px solid var(--line-soft,var(--line))}
+.sl-claim-n{width:22px;height:22px;border-radius:999px;display:grid;place-items:center;font-size:11px;font-weight:800;color:#1a1204;background:var(--amber)}
+.sl-claim-p{display:flex;align-items:center;gap:9px;min-width:0}
+.sl-claim-p>span,.sl-claim-d{display:flex;flex-direction:column;min-width:0}
+.sl-claim b{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl-claim-p b{color:var(--mint)}
+.sl-claim-d b{color:#ff8f8f}
+.sl-claim small{font-size:11px;color:var(--muted)}
+.sl-claim-d.none small{color:var(--dim,var(--muted));font-style:italic}
+.sl-claim-bid{font-weight:800;font-variant-numeric:tabular-nums;color:var(--amber);text-align:right}
+.sl-claim-act{display:flex;align-items:center;gap:8px;justify-content:flex-end}
+.sl-add-hint.warn{color:var(--amber)}
+@media (max-width:640px){.sl-claim{grid-template-columns:24px minmax(0,1fr) 48px;row-gap:4px}.sl-claim-d{grid-column:2}.sl-claim-act{grid-column:1 / -1}}

@@ -49,6 +49,8 @@ export default function AddPlayerPanel(props: {
   locked: (id: string) => boolean;
   token: string | null;
   faabLeft: number | null;
+  /** Pending claims in this league that have NO drop (they're counting on an open spot); null = unknown. */
+  noDropClaims?: number | null;
   onDone: () => void;
 }) {
   const { pmap, projOf, allRostered, token, faabLeft, players, reserve, lineup, locked } = props;
@@ -118,6 +120,9 @@ export default function AddPlayerPanel(props: {
   }, [pmap, allRostered, q, trending, projOf, mode, pos, freeByPos, OFFENSE]);
 
   const full = props.activeCount >= props.rosterSize;
+  const openSpots = Math.max(0, props.rosterSize - props.activeCount);
+  // Open spots not already spoken for by a pending no-drop claim. When it's 0, an extra claim needs a drop to win too.
+  const spotsLeft = openSpots - (props.noDropClaims ?? 0);
   const dropOptions = useMemo(() => {
     const active = players.filter((id) => !reserve.includes(id) && !locked(id));
     const benchFirst = (id: string) => (lineup.includes(id) ? 1 : 0);
@@ -130,7 +135,7 @@ export default function AddPlayerPanel(props: {
   const choose = (id: string) => {
     setPick(id);
     setMsg(null);
-    setDrop(full ? dropOptions[0] ?? "" : "");
+    setDrop(full || spotsLeft <= 0 ? dropOptions[0] ?? "" : "");
   };
 
   const send = async () => {
@@ -179,7 +184,8 @@ export default function AddPlayerPanel(props: {
       <div className="sl-add-head">
         <b>Add a player</b>
         <span>
-          {full ? "Roster full — you'll pick someone to drop" : `${props.rosterSize - props.activeCount} open roster spot${props.rosterSize - props.activeCount === 1 ? "" : "s"}`}
+          {full ? "Roster full — you'll pick someone to drop" : `${openSpots} open roster spot${openSpots === 1 ? "" : "s"}`}
+          {!full && props.noDropClaims ? ` · ${props.noDropClaims} pending claim${props.noDropClaims === 1 ? "" : "s"} already counting on ${props.noDropClaims === 1 ? "it" : "them"}` : ""}
           {faabLeft != null ? ` · $${faabLeft} FAAB left` : ""}
         </span>
         <input className="input" placeholder={`Search ${pos === "ALL" ? "free agents" : `free ${pos}s`} in this league…`} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -234,10 +240,10 @@ export default function AddPlayerPanel(props: {
           <span className="sl-add-pick">
             <PlayerAvatar playerId={pick} pos={p.p} size={30} /> <b>{p.n}</b>
           </span>
-          {full ? (
-            <label>
+          <label>
               Drop
               <select className="input" value={drop} onChange={(e) => setDrop(e.target.value)}>
+                {!full && <option value="">No drop — use the open spot</option>}
                 {dropOptions.map((id) => (
                   <option key={id} value={id}>
                     {pmap?.[id]?.n ?? id} · {pmap?.[id]?.p} · {pmap?.[id]?.rk ? `Sleeper #${pmap[id].rk}` : "unranked"}{props.lineup.includes(id) ? " · starting" : ""}
@@ -245,8 +251,8 @@ export default function AddPlayerPanel(props: {
                 ))}
               </select>
             </label>
-          ) : (
-            <span className="sl-add-nodrop">No drop needed</span>
+          {!full && !drop && spotsLeft <= 0 && (
+            <span className="sl-add-hint warn">Your pending claims already use the open spot{openSpots === 1 ? "" : "s"} — with no drop, this claim only goes through if one of them loses. Pick a drop to make it an add/drop claim.</span>
           )}
           {faabLeft != null && (
             <label title="Used only if he's on waivers">
@@ -255,7 +261,7 @@ export default function AddPlayerPanel(props: {
             </label>
           )}
           <button className="btn sm" disabled={!token || busy || (full && !drop)} onClick={() => void send()}>
-            {busy ? "Sending…" : full ? `Add ${p.n.split(" ").slice(-1)[0]} · drop ${pmap?.[drop]?.n.split(" ").slice(-1)[0] ?? "…"}` : `Add ${p.n}`}
+            {busy ? "Sending…" : drop ? `Add ${p.n.split(" ").slice(-1)[0]} · drop ${pmap?.[drop]?.n.split(" ").slice(-1)[0] ?? "…"}` : full ? "Pick a drop" : `Add ${p.n}`}
           </button>
           <button className="btn ghost sm" onClick={() => setPick(null)}>Cancel</button>
           {!token && <span className="sl-add-hint">Connect Sleeper above to send.</span>}

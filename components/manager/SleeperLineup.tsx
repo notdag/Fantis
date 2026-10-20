@@ -23,6 +23,8 @@ import { activateFromIR, moveToIR, setStarters, swapIR, SleeperGraphQLError, res
 import { irAllowed, irSlots } from "@/lib/bulkPlan";
 import { waiverBudget } from "@/lib/manager";
 import AddPlayerPanel from "./LineupAddPlayer";
+import LineupClaims from "./LineupClaims";
+import type { Claim } from "@/lib/inbox";
 import { fetchLiveLeague, MSG_UNREADABLE } from "@/lib/liveRosters";
 import { logActivity } from "@/lib/bulkOps";
 import { winProb } from "@/lib/winProb";
@@ -313,6 +315,8 @@ function LineupBody({
   const [irMsg, setIrMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [swapOpen, setSwapOpen] = useState<string | null>(null); // player whose IR-swap picker is open
   const [adding, setAdding] = useState(false);
+  // This league's pending waiver claims (read by LineupClaims; null = not read / no token).
+  const [claims, setClaims] = useState<Claim[] | null>(null);
   const [cardId, setCardId] = useState<string | null>(null);
   const [history, setHistory] = useState<{ at: number; from: string[]; to: string[] }[]>([]);
   const [showOpp, setShowOpp] = useState(false);
@@ -1149,6 +1153,7 @@ function LineupBody({
           locked={locked}
           token={token}
           faabLeft={(() => { const b = waiverBudget(league.settings); return b == null ? null : Math.max(0, b - (faabUsed ?? 0)); })()}
+          noDropClaims={claims ? claims.filter((c) => !c.dropId).length : null}
           onDone={() => void loadLeague()}
         />
       )}
@@ -1158,6 +1163,7 @@ function LineupBody({
           <ConnectWriteAccess onTokenReady={setToken} startOpen />
         </details>
       )}
+      <LineupClaims leagueId={league.id} leagueName={league.name} rosterId={league.rosterId} token={token} pmap={pmap} refreshKey={loadedAt ?? 0} onClaims={setClaims} />
 
       <div className="sl-head">
         <span>STARTERS<small>Tap a position button, then the player to swap in</small></span>
