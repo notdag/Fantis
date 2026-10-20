@@ -462,3 +462,29 @@ export const cancelWaiverClaim = (t: string, p: { leagueId: string; transactionI
 
 // Fast-follow candidates using this same gql() transport, not built yet:
 // move_to_taxi, propose_trade.
+
+// An IR change that may involve a current starter. Sleeper has two rules that pull in opposite directions:
+//  - while a player who no longer qualifies sits in IR (e.g. healthy), it refuses EVERY lineup change ("You have players
+//    on your IR slot that are no longer IR eligible") — so clearing the starter's slot first fails;
+//  - a starter may need to leave the lineup before he can go to IR.
+// So the IR write goes first (it's what makes the IR valid again); only if Sleeper refuses it do we clear the slot and
+// try once more (owner, 2026-10-19: league #179, Ladd → IR / Omar Cooper back, failed 5 times on the old order).
+export async function reserveFirst<T>(
+  token: string,
+  params: { leagueId: string; rosterId: number; week: number; clearedStarters: string[] | null },
+  write: () => Promise<T>
+): Promise<{ result: T; clearedFirst: boolean }> {
+  try {
+    return { result: await write(), clearedFirst: false };
+  } catch (e1) {
+    if (!params.clearedStarters) throw e1;
+    try {
+      await setStarters(token, { leagueId: params.leagueId, rosterId: params.rosterId, starters: params.clearedStarters, week: params.week });
+      return { result: await write(), clearedFirst: true };
+    } catch (e2) {
+      const m1 = e1 instanceof Error ? e1.message : String(e1);
+      const m2 = e2 instanceof Error ? e2.message : String(e2);
+      throw new Error(m1 === m2 ? m1 : `${m1} (then, after clearing his lineup slot: ${m2})`);
+    }
+  }
+}

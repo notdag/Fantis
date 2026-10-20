@@ -10,7 +10,7 @@ import { useMemo, useRef, useState } from "react";
 import { planIrSweep, type SweepLeague } from "@/lib/irSweep";
 import { irSlots } from "@/lib/bulkPlan";
 import { fetchLiveLeague } from "@/lib/liveRosters";
-import { setStarters, updateReserve } from "@/lib/sleeperWrite";
+import { reserveFirst, setStarters, updateReserve } from "@/lib/sleeperWrite";
 import { decodeJwtUnverified, getStoredToken, isExpired } from "@/lib/sleeperToken";
 import { logActivity } from "@/lib/bulkOps";
 import { bulkResultTone } from "@/lib/bulkRun";
@@ -140,11 +140,21 @@ export default function IrSweep({
             continue;
           }
           const starting = add.filter((id) => live.starters.includes(id));
+          const cleared = live.starters.map((id) => (starting.includes(id) ? "0" : id));
+          // One write: Out players onto IR, players who no longer qualify back to the bench. IR write FIRST — while a
+          // player who no longer qualifies sits in IR, Sleeper refuses lineup changes; the slot is cleared first only
+          // if Sleeper refuses the IR write (lib/sleeperWrite.ts reserveFirst).
+          await reserveFirst(tok, { leagueId: r.leagueId, rosterId: r.rosterId, week, clearedStarters: starting.length ? cleared : null }, () =>
+            updateReserve(tok, { leagueId: r.leagueId, rosterId: r.rosterId, add, remove: backs })
+          );
+          // He's on IR now: make sure his old slot doesn't still list him (no-op if Sleeper already cleared it).
           if (starting.length) {
-            await setStarters(tok, { leagueId: r.leagueId, rosterId: r.rosterId, starters: live.starters.map((id) => (starting.includes(id) ? "0" : id)), week });
+            try {
+              await setStarters(tok, { leagueId: r.leagueId, rosterId: r.rosterId, starters: cleared, week });
+            } catch {
+              /* the IR move itself went through; the lineup screen will show the empty slot */
+            }
           }
-          // One write: Out players onto IR, players who no longer qualify back to the bench.
-          await updateReserve(tok, { leagueId: r.leagueId, rosterId: r.rosterId, add, remove: backs });
           const after = await fetchLiveLeague(r.leagueId, r.rosterId).catch(() => null);
           const ok = after ? add.every((id) => after.reserve.includes(id)) && backs.every((id) => !after.reserve.includes(id)) : null;
           const take2 = add;

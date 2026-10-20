@@ -19,7 +19,7 @@ import { buildStartingSlots, eligiblePositions } from "@/lib/rosterSlots";
 import { applyPick, diffLineups, type EditCtx } from "@/lib/lineupEdit";
 import { optimizeLineup } from "@/lib/lineupOptimizer";
 import { kickoffSlot } from "@/lib/kickoffSlot";
-import { activateFromIR, moveToIR, setStarters, swapIR, SleeperGraphQLError } from "@/lib/sleeperWrite";
+import { activateFromIR, moveToIR, setStarters, swapIR, SleeperGraphQLError, reserveFirst } from "@/lib/sleeperWrite";
 import { irAllowed, irSlots } from "@/lib/bulkPlan";
 import { waiverBudget } from "@/lib/manager";
 import AddPlayerPanel from "./LineupAddPlayer";
@@ -731,16 +731,14 @@ function LineupBody({
     const action = `IR swap: ${outName} → IR, ${inName} activated`;
     const slot = lineup.indexOf(toIrId);
     try {
-      let cur = lineup;
-      if (slot >= 0) {
-        // A starter has to leave the lineup before Sleeper lets him go to IR.
-        const next = [...lineup];
-        next[slot] = EMPTY;
-        const r = await setStarters(token, { leagueId: league.id, rosterId: league.rosterId, starters: next, week });
-        cur = pad(r.starters ?? next, n);
-        markSaved(cur);
-      }
-      await swapIR(token, { leagueId: league.id, rosterId: league.rosterId, toIrId, activateId });
+      // IR write first (a player who no longer qualifies sitting in IR makes Sleeper refuse every lineup change); only if
+      // Sleeper refuses it is the starter's slot cleared first and the swap tried again (lib/sleeperWrite.ts reserveFirst).
+      const cleared = slot >= 0 ? lineup.map((x, i) => (i === slot ? EMPTY : x)) : null;
+      await reserveFirst(token, { leagueId: league.id, rosterId: league.rosterId, week, clearedStarters: cleared }, () =>
+        swapIR(token, { leagueId: league.id, rosterId: league.rosterId, toIrId, activateId })
+      );
+      const cur = cleared ? pad(cleared, n) : lineup;
+      if (cleared) markSaved(cur);
       // If he left a starting slot, put the returning player straight into it when he fits and can play.
       let placed = false;
       const pos = pmap?.[activateId]?.p;
@@ -753,6 +751,14 @@ function LineupBody({
           placed = true;
         } catch {
           // the swap itself went through; the slot is just left empty (said below)
+        }
+      }
+      // Not placed: make sure the lineup no longer lists the player who just went to IR (no-op if Sleeper already did).
+      if (!placed && cleared) {
+        try {
+          await setStarters(token, { leagueId: league.id, rosterId: league.rosterId, starters: cleared, week });
+        } catch {
+          /* the swap went through; Refresh shows Sleeper's lineup */
         }
       }
       setIrMsg({

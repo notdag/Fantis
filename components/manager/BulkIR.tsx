@@ -5,7 +5,7 @@ import { buildIrPlan, irAllowed, irSlots, type IrRow, type PlanLeague } from "@/
 import { errorMessage, bulkResultTone, type BulkTask, type TaskStatus } from "@/lib/bulkRun";
 import { preflightRosters, fetchLiveLeague } from "@/lib/liveRosters";
 import { runBulkOps, opsSummaryExtra } from "@/lib/bulkOps";
-import { addDropFreeAgent, moveToIR, setStarters, swapIR } from "@/lib/sleeperWrite";
+import { addDropFreeAgent, moveToIR, reserveFirst, setStarters, swapIR } from "@/lib/sleeperWrite";
 import { posChipStyle } from "@/lib/players";
 import type { PlayerMap } from "@/lib/types";
 import type { PlayerPrefs } from "@/lib/playerPrefs";
@@ -238,15 +238,18 @@ export default function BulkIR({
         if (toBench && out) {
           // One write: he goes to IR, the IR player comes back to the bench. A starter leaves the lineup first (Sleeper rule).
           const lg = planLeagues.find((l) => l.leagueId === r.leagueId);
-          if (r.inStarters && lg) {
-            await setStarters(token, {
-              leagueId: r.leagueId,
-              rosterId: r.rosterId,
-              starters: lg.starters.map((id) => (id === r.playerId ? "0" : id)),
-              week: currentWeek,
-            });
+          const cleared = r.inStarters && lg ? lg.starters.map((id) => (id === r.playerId ? "0" : id)) : null;
+          // IR write first (an ineligible player sitting in IR blocks lineup changes); clear his slot only if Sleeper refuses.
+          await reserveFirst(token, { leagueId: r.leagueId, rosterId: r.rosterId, week: currentWeek, clearedStarters: cleared }, () =>
+            swapIR(token, { leagueId: r.leagueId, rosterId: r.rosterId, toIrId: r.playerId, activateId: out })
+          );
+          if (cleared) {
+            try {
+              await setStarters(token, { leagueId: r.leagueId, rosterId: r.rosterId, starters: cleared, week: currentWeek });
+            } catch {
+              /* the swap went through; the slot just shows empty */
+            }
           }
-          await swapIR(token, { leagueId: r.leagueId, rosterId: r.rosterId, toIrId: r.playerId, activateId: out });
           return `swapped: ${nameOf(pmap, out)} back to bench${r.inStarters ? " (his lineup slot is now empty)" : ""}`;
         } else if (drop) {
           await addDropFreeAgent(token, { leagueId: r.leagueId, rosterId: r.rosterId, dropPlayerId: drop });
