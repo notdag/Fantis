@@ -2233,3 +2233,9 @@ button.wb-claim:disabled{opacity:.45;cursor:default}
 .ld-lookok{all:unset;position:absolute;right:0;top:0;cursor:pointer;font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px;border:1px solid color-mix(in srgb,var(--mint) 40%,var(--line));color:var(--mint)}
 .ld-lookok:hover{background:color-mix(in srgb,var(--mint) 12%,transparent)}
 .ld-lookok:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+
+/* IR players light up as swap targets when an Out starter is selected (Set lineups) */
+.sl-row.sl-irtarget{cursor:pointer}
+.sl-irhint{color:var(--mint);font-weight:800}
+.sl-irbtn.swap{color:#ffe2a8;border-color:color-mix(in srgb,var(--amber) 55%,var(--line));background:color-mix(in srgb,var(--amber) 14%,#121823)}
+.sl-irbtn.swap:hover{background:color-mix(in srgb,var(--amber) 26%,#121823);color:#fff}

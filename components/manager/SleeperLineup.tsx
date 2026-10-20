@@ -778,7 +778,7 @@ function LineupBody({
   const swapButton = (id: string) => (
     <button
       type="button"
-      className={`sl-irbtn ${swapOpen === id ? "armed" : ""}`}
+      className={`sl-irbtn swap ${swapOpen === id ? "armed" : ""}`}
       disabled={irBusy != null}
       onClick={(e) => {
         e.stopPropagation();
@@ -789,6 +789,25 @@ function LineupBody({
     >
       {irBusy === id ? "…" : "⇄ IR swap"}
     </button>
+  );
+  // Tap an Out / IR-eligible starter (or bench player), then an IR player who can play that slot: one IR swap puts the
+  // first on IR and brings the second back into the same slot (owner, 2026-10-19: "in league 179 I can't swap Ladd for
+  // O Cooper, even though he's healthy and Ladd is out"). Before this, IR players never lit up as swap targets.
+  const irSwapFrom = (() => {
+    if (!sel || !token) return null;
+    const from = sel.t === "slot" ? lineup[sel.i] : sel.id;
+    if (isEmpty(from) || !irEligibleActive(from)) return null;
+    return from;
+  })();
+  const irT = new Set<string>(
+    irSwapFrom
+      ? roster.reserve.filter((x) => {
+          if (locked(x) || unavailable(x)) return false; // he has to be able to play (not Out / IR / on bye)
+          if (sel?.t !== "slot") return true; // a bench player swapped onto IR: the returning player goes to the bench
+          const pos = pmap?.[x]?.p;
+          return !!pos && eligiblePositions(slots[sel.i].code).includes(pos);
+        })
+      : []
   );
   const swapPanel = (id: string) => {
     if (swapOpen !== id) return null;
@@ -1191,12 +1210,24 @@ function LineupBody({
 
       {roster.reserve.length > 0 && (
         <>
-          <div className="sl-head"><span>INJURED RESERVE<small>{irSlots(league.settings) ? `${roster.reserve.length} of ${irSlots(league.settings)} IR spots used` : ""}{irSlots(league.settings) ? (irOpen > 0 ? ` · ${irOpen} open — tap "Move to IR" on an Out player` : " · IR full — use ⇄ IR swap") : ""}{staleOnIr.length ? ` · ${staleOnIr.map((x) => nm(x)).join(", ")} no longer qualif${staleOnIr.length === 1 ? "ies" : "y"} for IR — tap ⇄ IR swap on an Out player to bring ${staleOnIr.length === 1 ? "him" : "them"} back` : ""}{activeCount >= rosterSize ? (activeIds.some(irEligibleActive) ? " · roster full: to bring someone back, use ⇄ IR swap on him" : " · roster full: make room to activate") : ""}</small></span></div>
+          <div className="sl-head"><span>INJURED RESERVE<small>{irT.size > 0 && irSwapFrom ? <b className="sl-irhint">Tap a lit IR player to swap him in for {nm(irSwapFrom)} (who goes to IR) · </b> : null}{irSlots(league.settings) ? `${roster.reserve.length} of ${irSlots(league.settings)} IR spots used` : ""}{irSlots(league.settings) ? (irOpen > 0 ? ` · ${irOpen} open — tap "Move to IR" on an Out player` : " · IR full — use ⇄ IR swap") : ""}{staleOnIr.length ? ` · ${staleOnIr.map((x) => nm(x)).join(", ")} no longer qualif${staleOnIr.length === 1 ? "ies" : "y"} for IR — tap ⇄ IR swap on an Out player to bring ${staleOnIr.length === 1 ? "him" : "them"} back` : ""}{activeCount >= rosterSize ? (activeIds.some(irEligibleActive) ? " · roster full: to bring someone back, use ⇄ IR swap on him" : " · roster full: make room to activate") : ""}</small></span></div>
           <div className="sl-list">
             {roster.reserve.map((id) => (
               <Fragment key={id}>
-              <div className="sl-row is-locked">
-                <span className="sl-badge sl-badge-locked"><span className="sl-solid sl-ir">IR</span></span>
+              <div
+                className={`sl-row ${irT.has(id) ? "is-target sl-irtarget" : "is-locked"}`}
+                onClick={
+                  irT.has(id) && irSwapFrom
+                    ? () => {
+                        const from = irSwapFrom;
+                        setSel(null);
+                        void swapAction(from, id);
+                      }
+                    : undefined
+                }
+                title={irT.has(id) && irSwapFrom ? `Put ${nm(irSwapFrom)} on IR and bring ${nm(id)} back${sel?.t === "slot" ? ` into ${slots[sel.i].label}` : " to your bench"}` : undefined}
+              >
+                <span className={`sl-badge ${irT.has(id) ? "sl-badge-target" : "sl-badge-locked"}`}><span className="sl-solid sl-ir">IR</span></span>
                 <span className="sl-cells">{playerCells(id, null, token && activeCount < rosterSize ? irButton(id, "out") : swapOutFor(id).length ? swapButton(id) : null)}</span>
               </div>
               {swapPanel(id)}
