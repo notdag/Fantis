@@ -19,7 +19,7 @@ import { buildStartingSlots, eligiblePositions } from "@/lib/rosterSlots";
 import { applyPick, diffLineups, type EditCtx } from "@/lib/lineupEdit";
 import { optimizeLineup } from "@/lib/lineupOptimizer";
 import { kickoffSlot } from "@/lib/kickoffSlot";
-import { activateFromIR, moveToIR, setStarters, swapIR, SleeperGraphQLError, reserveFirst } from "@/lib/sleeperWrite";
+import { activateFromIR, addDropFreeAgent, moveToIR, setStarters, swapIR, SleeperGraphQLError, reserveFirst } from "@/lib/sleeperWrite";
 import { irAllowed, irSlots } from "@/lib/bulkPlan";
 import { waiverBudget } from "@/lib/manager";
 import AddPlayerPanel from "./LineupAddPlayer";
@@ -709,14 +709,62 @@ function LineupBody({
               projOf(b) - projOf(a)
           );
   // The IR controls for an active player: Move to IR (open spot) and/or ⇄ IR swap (a spot held by someone who no longer qualifies).
+  // ---- Drop (owner, 2026-10-20: "add ability to drop player in set lineups") ----
+  // Releases him to waivers right away (Sleeper has no queued drop). Two clicks; never once his game has started.
+  const [dropArmed, setDropArmed] = useState<string | null>(null);
+  const dropAction = async (id: string) => {
+    if (!token) return;
+    if (dropArmed !== id) {
+      setDropArmed(id);
+      return;
+    }
+    setDropArmed(null);
+    setIrBusy(id);
+    setIrMsg(null);
+    const name = pmap?.[id]?.n ?? id;
+    try {
+      const rosters = await getRosters(league.id);
+      const mine = rosters.find((r) => r.roster_id === league.rosterId);
+      if (!mine || !(mine.players ?? []).includes(id)) throw new Error(`${name} is no longer on your roster.`);
+      await addDropFreeAgent(token, { leagueId: league.id, rosterId: league.rosterId, dropPlayerId: id });
+      const after = await getRosters(league.id).catch(() => null);
+      const still = after?.find((r) => r.roster_id === league.rosterId)?.players?.includes(id);
+      if (still) throw new Error(`Sleeper accepted the drop but still lists ${name} on your roster — press ↻ Refresh from Sleeper in a few seconds.`);
+      setIrMsg({ ok: true, text: `${name} dropped — he's on waivers now.${lineup.includes(id) ? " His lineup slot is empty; fill it above." : ""}` });
+      void logActivity([{ kind: "execute", tool: "lineup", status: "ok", leagueId: league.id, leagueName: league.name, playerId: id, playerName: name, action: "Drop" }]);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setIrMsg({ ok: false, text: `${name} was not dropped: ${msg}` });
+      void logActivity([{ kind: "execute", tool: "lineup", status: "failed", leagueId: league.id, leagueName: league.name, playerId: id, playerName: name, action: "Drop", message: msg }]);
+    } finally {
+      setIrBusy(null);
+      void loadLeague();
+    }
+  };
+  const dropButton = (id: string) =>
+    !token || locked(id) ? null : (
+      <button
+        type="button"
+        className={`sl-irbtn sl-dropbtn ${dropArmed === id ? "armed" : ""}`}
+        disabled={irBusy != null}
+        onClick={(e) => {
+          e.stopPropagation();
+          void dropAction(id);
+        }}
+        onBlur={() => setDropArmed((v) => (v === id ? null : v))}
+        title={`Release ${pmap?.[id]?.n ?? id} to waivers now (not a claim)${lineup.includes(id) ? " — he's in your lineup, his slot will be empty" : ""}`}
+      >
+        {irBusy === id ? "…" : dropArmed === id ? `Drop ${(pmap?.[id]?.n ?? "").split(" ").slice(-1)[0]}?` : "Drop"}
+      </button>
+    );
   const irControls = (id: string) => {
     const mv = canIR(id);
     const sw = swapInFor(id).length > 0;
-    if (!mv && !sw) return null;
     return (
       <>
         {mv && irButton(id, "in")}
         {sw && swapButton(id)}
+        {dropButton(id)}
       </>
     );
   };
@@ -1240,7 +1288,7 @@ function LineupBody({
                 title={irT.has(id) && irSwapFrom ? `Put ${nm(irSwapFrom)} on IR and bring ${nm(id)} back${sel?.t === "slot" ? ` into ${slots[sel.i].label}` : " to your bench"}` : undefined}
               >
                 <span className={`sl-badge ${irT.has(id) ? "sl-badge-target" : "sl-badge-locked"}`}><span className="sl-solid sl-ir">IR</span></span>
-                <span className="sl-cells">{playerCells(id, null, token && activeCount < rosterSize ? irButton(id, "out") : swapOutFor(id).length ? swapButton(id) : null)}</span>
+                <span className="sl-cells">{playerCells(id, null, <>{token && activeCount < rosterSize ? irButton(id, "out") : swapOutFor(id).length ? swapButton(id) : null}{dropButton(id)}</>)}</span>
               </div>
               {swapPanel(id)}
               </Fragment>
