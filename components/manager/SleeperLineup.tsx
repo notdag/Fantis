@@ -1211,7 +1211,7 @@ function LineupBody({
           <ConnectWriteAccess onTokenReady={setToken} startOpen />
         </details>
       )}
-      <LineupClaims leagueId={league.id} leagueName={league.name} rosterId={league.rosterId} token={token} pmap={pmap} refreshKey={loadedAt ?? 0} onClaims={setClaims} />
+      <LineupClaims leagueId={league.id} leagueName={league.name} rosterId={league.rosterId} token={token} pmap={pmap} refreshKey={loadedAt ?? 0} onClaims={setClaims} faabLeft={(() => { const b = waiverBudget(league.settings); return b == null ? null : Math.max(0, b - (faabUsed ?? 0)); })()} bidMin={(() => { const inner = (league.settings as { settings?: { waiver_bid_min?: number } } | null)?.settings; return typeof inner?.waiver_bid_min === "number" ? inner.waiver_bid_min : 0; })()} />
 
       <div className="sl-head">
         <span>STARTERS<small>Tap a position button, then the player to swap in</small></span>
