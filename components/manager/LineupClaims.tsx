@@ -81,39 +81,56 @@ export default function LineupClaims(props: {
     }
   };
 
-  // Sleeper has no "edit bid" call: changing a bid = cancel the claim, then place the same add/drop again at the new
-  // bid. The re-placed claim goes to the END of your claim order in this league (said on the page).
+  // Claim order = the order claims were placed (Sleeper has no reorder / edit-bid call). To keep your claims ordered
+  // highest bid first (owner, 2026-10-20: "make sure the claim order is according to the highest price"), a bid change or
+  // "Order by highest bid" cancels this league's claims and places them again, highest bid first (ties keep their
+  // current order). Cancels run first; anyone whose cancel fails stays where he is and is named in the result.
+  const ordered = (list: Claim[]) => list.every((c, i) => i === 0 || (list[i - 1].bid ?? 0) >= (c.bid ?? 0));
+  const replaceByBid = async (bidOf: (c: Claim) => number | null, label: string) => {
+    if (!token || !claims) return;
+    const list = claims.filter((c) => c.addId);
+    setBusy("__all");
+    setNote(null);
+    const cancelled: Claim[] = [];
+    const stuck: string[] = [];
+    for (const c of list) {
+      try {
+        await cancelWaiverClaim(token, { leagueId: c.leagueId, transactionId: c.transactionId, leg: c.leg });
+        cancelled.push(c);
+      } catch {
+        stuck.push(nm(c.addId) ?? c.addId!);
+      }
+    }
+    const target = cancelled
+      .map((c, i) => ({ c, i, bid: bidOf(c) }))
+      .sort((a, b) => (b.bid ?? 0) - (a.bid ?? 0) || a.i - b.i);
+    const failed: string[] = [];
+    for (const { c, bid } of target) {
+      try {
+        await claimWaiver(token, { leagueId: c.leagueId, rosterId, addPlayerId: c.addId!, dropPlayerId: c.dropId ?? undefined, bid: bid ?? 0 });
+      } catch (e) {
+        failed.push(`${nm(c.addId)} ($${bid ?? 0}: ${e instanceof Error ? e.message : String(e)})`);
+      }
+    }
+    const placed = target.length - failed.length;
+    const order = target.filter((t) => !failed.some((f) => f.startsWith(`${nm(t.c.addId)} (`))).map((t) => `${nm(t.c.addId)} $${t.bid ?? 0}`).join(" › ");
+    if (failed.length || stuck.length) {
+      setNote({
+        ok: false,
+        text: `${label}: ${placed} of ${target.length} placed again${order ? ` (${order})` : ""}.${failed.length ? ` NOT placed again — add them back with + Add player: ${failed.join("; ")}.` : ""}${stuck.length ? ` Couldn't cancel ${stuck.join(", ")}, so ${stuck.length === 1 ? "he stays" : "they stay"} ahead of the others.` : ""}`,
+      });
+    } else {
+      setNote({ ok: true, text: `✓ ${label}. Claim order now: ${order}.` });
+    }
+    void logActivity([{ kind: "execute", tool: "lineup", status: failed.length || stuck.length ? "failed" : "submitted", leagueId, leagueName: props.leagueName, action: `${label}: ${order}`, message: failed.length || stuck.length ? [...failed, ...stuck.map((s) => `${s} not cancelled`)].join("; ") : undefined }]);
+    setBids({});
+    setBusy(null);
+    setBump((b) => b + 1);
+  };
   const saveBid = async (c: Claim) => {
-    if (!token || !c.addId) return;
     const bid = bids[c.key];
     if (bid == null || bid === c.bid) return;
-    const name = nm(c.addId) ?? c.addId;
-    setBusy(c.key);
-    setNote(null);
-    try {
-      await cancelWaiverClaim(token, { leagueId: c.leagueId, transactionId: c.transactionId, leg: c.leg });
-    } catch (e) {
-      setNote({ ok: false, text: `Bid not changed — cancelling the old claim failed: ${e instanceof Error ? e.message : String(e)}. Nothing changed.` });
-      setBusy(null);
-      return;
-    }
-    try {
-      await claimWaiver(token, { leagueId: c.leagueId, rosterId, addPlayerId: c.addId, dropPlayerId: c.dropId ?? undefined, bid });
-      setNote({ ok: true, text: `✓ ${name} re-placed at ${bid} (now last in your claim order here).` });
-      void logActivity([{ kind: "execute", tool: "lineup", status: "submitted", leagueId, leagueName: props.leagueName, playerId: c.addId, playerName: name, action: `Change bid ${c.bid ?? 0} → ${bid}` }]);
-    } catch (e) {
-      const m = e instanceof Error ? e.message : String(e);
-      setNote({ ok: false, text: `The old claim for ${name} was cancelled, but placing it again at ${bid} failed: ${m}. Add him again with + Add player.` });
-      void logActivity([{ kind: "execute", tool: "lineup", status: "failed", leagueId, leagueName: props.leagueName, playerId: c.addId, playerName: name, action: "Change bid", message: m }]);
-    } finally {
-      setBids((b) => {
-        const n = { ...b };
-        delete n[c.key];
-        return n;
-      });
-      setBusy(null);
-      setBump((b) => b + 1);
-    }
+    await replaceByBid((x) => (x.key === c.key ? bid : x.bid), `${nm(c.addId)} bid $${c.bid ?? 0} → $${bid}, claims re-ordered by highest bid`);
   };
   const minBid = props.bidMin ?? 0;
   const maxBid = props.faabLeft ?? null;
@@ -124,10 +141,23 @@ export default function LineupClaims(props: {
         <span>
           PENDING CLAIMS
           <small>
-            {claims == null ? (err ? "" : "Reading your claims from Sleeper…") : claims.length === 0 ? "None in this league." : `${claims.length} in this league · in the order you placed them`}
+            {claims == null ? (err ? "" : "Reading your claims from Sleeper…") : claims.length === 0 ? "None in this league." : `${claims.length} in this league · in the order you placed them${claims.some((c) => c.bid != null) ? (ordered(claims) ? " · ✓ highest bid first" : " · not in highest-bid order") : ""}`}
           </small>
         </span>
-        <button type="button" className="link" onClick={() => setBump((b) => b + 1)}>Refresh</button>
+        <span style={{ display: "inline-flex", gap: 10, alignItems: "center" }}>
+          {claims && claims.length > 1 && claims.some((c) => c.bid != null) && !ordered(claims) && (
+            <button
+              type="button"
+              className="btn sm"
+              disabled={busy != null}
+              title="Cancels this league's claims and places them again, highest bid first (ties keep their current order)"
+              onClick={() => void replaceByBid((c) => c.bid, "Re-ordered by highest bid")}
+            >
+              {busy === "__all" ? "Re-ordering…" : "Order by highest bid"}
+            </button>
+          )}
+          <button type="button" className="link" onClick={() => setBump((b) => b + 1)}>Refresh</button>
+        </span>
       </div>
       {err && <div className="err" style={{ margin: "6px 18px" }}>{err}</div>}
       {note && <div className={note.ok ? "sl-note ok" : "err"} style={{ margin: "6px 18px" }}>{note.text}</div>}
@@ -158,7 +188,7 @@ export default function LineupClaims(props: {
                 </span>
                 <span className="sl-claim-bid">
                   {c.bid != null && c.addId ? (
-                    <label className="sl-claim-bidedit" title={`Change the bid (cancels this claim and places it again — it moves to the end of your claim order)${maxBid != null ? ` · ${maxBid} FAAB left` : ""}`}>
+                    <label className="sl-claim-bidedit" title={`Change the bid — your claims here are then placed again, highest bid first${maxBid != null ? ` · $${maxBid} FAAB left` : ""}`}>
                       $
                       <input
                         type="number"
@@ -177,7 +207,7 @@ export default function LineupClaims(props: {
                       />
                     </label>
                   ) : c.bid != null ? (
-                    `${c.bid}`
+                    `$${c.bid}`
                   ) : (
                     "—"
                   )}
@@ -185,12 +215,12 @@ export default function LineupClaims(props: {
                 <span className="sl-claim-act">
                   {bids[c.key] != null && bids[c.key] !== c.bid && (
                     <button type="button" className="btn sm" disabled={busy != null} onClick={() => void saveBid(c)}>
-                      {busy === c.key ? "Saving…" : `Save ${bids[c.key]}`}
+                      {busy === "__all" ? "Saving…" : `Save $${bids[c.key]}`}
                     </button>
                   )}
                   {armed === c.key ? (
                     <>
-                      <button type="button" className="btn sm" disabled={busy === c.key} onClick={() => void cancel(c)}>{busy === c.key ? "Cancelling…" : "Yes, cancel"}</button>
+                      <button type="button" className="btn sm" disabled={busy != null} onClick={() => void cancel(c)}>{busy === c.key ? "Cancelling…" : "Yes, cancel"}</button>
                       <button type="button" className="link" onClick={() => setArmed(null)}>Keep</button>
                     </>
                   ) : (
