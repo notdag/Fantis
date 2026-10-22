@@ -9,7 +9,7 @@ import Link from "next/link";
 // across every league, with one click to walk through just those leagues. Injury data refreshes itself every 10 minutes
 // on game days while the tab is open. "Fix all" walks through leagues one by one: the suggested lineup is shown,
 // Enter accepts (saved to Sleeper), → skips, leagues already set are passed by themselves.
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { usePlayerMap } from "@/lib/usePlayerMap";
 import { kickoffSlot } from "@/lib/kickoffSlot";
 import { rememberLeague } from "@/lib/recentLeagues";
@@ -453,6 +453,39 @@ export default function LineupDesk({
     return c;
   }, [nextLock, liveLeagues, liveState.loading]);
 
+  // Every game this week that hasn't kicked off, with the players you roster in it — pick one game (or several) to see
+  // exactly those players' leagues (owner, 2026-10-21: "I can't find each individual game for the Thursday players").
+  const [gamesOpen, setGamesOpen] = useState(false);
+  const games = useMemo(() => {
+    if (!pmap || !kick) return [];
+    const ctx = wenv?.ctx ?? {};
+    const seen = new Set<string>();
+    const out: { key: string; label: string; slot: string; t: number; iso: string; ids: string[] }[] = [];
+    for (const [team, iso] of Object.entries(kick)) {
+      const t = Date.parse(iso);
+      if (!Number.isFinite(t) || t <= now) continue;
+      const c = ctx[team];
+      const opp = c?.opponent ?? null;
+      const home = c ? (c.homeAway === "home" ? team : opp!) : team;
+      const away = c ? (c.homeAway === "home" ? opp! : team) : null;
+      const key = [home, away].filter(Boolean).sort().join("-");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const teams = new Set([home, away].filter(Boolean) as string[]);
+      const ids = [...exposure.entries()]
+        .filter(([id]) => !!pmap[id]?.t && teams.has(pmap[id].t))
+        .sort((a, b) => b[1] - a[1])
+        .map(([id]) => id);
+      out.push({ key, label: away ? `${away} @ ${home}` : home, slot: kickoffSlot(iso) ?? "", t, iso, ids });
+    }
+    return out.sort((a, b) => a.t - b.t || a.label.localeCompare(b.label));
+  }, [pmap, kick, wenv, exposure, now]);
+  const gameOn = (g: { ids: string[] }) => g.ids.length > 0 && g.ids.every((id) => players.includes(id));
+  const toggleGame = (g: { ids: string[] }) => {
+    if (gameOn(g)) setPicked(players.filter((id) => !g.ids.includes(id)));
+    else setPicked([...players, ...g.ids.filter((id) => !players.includes(id))]);
+  };
+
   // Saved player groups (browser-local): e.g. "Thursday guys", "Questionables".
   const [groups, setGroups] = useState<{ name: string; ids: string[] }[]>([]);
   const [groupName, setGroupName] = useState<string | null>(null);
@@ -745,6 +778,17 @@ export default function LineupDesk({
                 {nextLock.name} games · {thursdayIds.length} player{thursdayIds.length === 1 ? "" : "s"}
               </button>
             )}
+            {games.length > 0 && (
+              <button
+                type="button"
+                className={`chip-filter ${gamesOpen ? "on" : ""}`}
+                onClick={() => setGamesOpen((v) => !v)}
+                aria-expanded={gamesOpen}
+                title="Pick one game (or several) and see only those players' leagues"
+              >
+                Pick a game {gamesOpen ? "▴" : "▾"}
+              </button>
+            )}
             {groups.map((g) => {
               const on = g.ids.length === players.length && g.ids.every((id) => players.includes(id));
               return (
@@ -757,6 +801,31 @@ export default function LineupDesk({
               );
             })}
           </div>
+          {gamesOpen && games.length > 0 && (
+            <div className="pf-games">
+              {games.map((g, i) => {
+                const head = i === 0 || games[i - 1].slot !== g.slot;
+                const on = gameOn(g);
+                return (
+                  <Fragment key={g.key}>
+                    {head && <div className="pf-gslot">{SLOT_NAME[g.slot] ?? "Games"} · {formatPacific(new Date(g.iso))}</div>}
+                    <button
+                      type="button"
+                      className={`pf-game ${on ? "on" : ""}`}
+                      disabled={g.ids.length === 0}
+                      onClick={() => toggleGame(g)}
+                      title={g.ids.length ? g.ids.map((id) => pmap?.[id]?.n ?? id).join("\n") : "You don't roster anyone in this game"}
+                    >
+                      <b>{g.label}</b>
+                      <span>{g.ids.length ? `${g.ids.length} player${g.ids.length === 1 ? "" : "s"}` : "none of yours"}</span>
+                      {on && <i aria-hidden>✓</i>}
+                    </button>
+                  </Fragment>
+                );
+              })}
+              <p className="pf-ghint">Tap a game to add its players to the filter (tap again to remove). Each player then shows Starting / Bench counts — tap one to see only his leagues.</p>
+            </div>
+          )}
           {player && (
             <div className="pf pf-multi">
               <div className="pf-mhead">

@@ -2269,3 +2269,17 @@ button.wb-claim:disabled{opacity:.45;cursor:default}
 .sl-claim-bidedit input{width:58px;padding:4px 6px;border-radius:7px;border:1px solid color-mix(in srgb,var(--amber) 40%,var(--line));background:var(--ink);color:var(--bone);font:inherit;font-variant-numeric:tabular-nums;text-align:right}
 .sl-claim-bidedit input:focus{outline:2px solid var(--amber);outline-offset:1px}
 @media (max-width:640px){.sl-claim{grid-template-columns:24px minmax(0,1fr) 72px}}
+
+/* Set lineups: "Pick a game" — every game this week that hasn't started */
+.pf-games{display:flex;flex-direction:column;gap:4px;margin:8px 0 4px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--panel);max-height:340px;overflow:auto}
+.pf-gslot{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:6px 2px 2px}
+.pf-gslot:first-child{margin-top:0}
+.pf-game{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--bone);font:inherit;cursor:pointer;text-align:left}
+.pf-game b{font-size:13px;font-weight:700}
+.pf-game span{margin-left:auto;font-size:11.5px;color:var(--muted)}
+.pf-game i{font-style:normal;color:var(--mint);font-weight:800}
+.pf-game:hover:not(:disabled){border-color:var(--amber)}
+.pf-game.on{border-color:var(--mint);background:color-mix(in srgb,var(--mint) 10%,transparent)}
+.pf-game:disabled{opacity:.45;cursor:default}
+.pf-game:focus-visible{outline:2px solid var(--amber);outline-offset:1px}
+.pf-ghint{font-size:11px;color:var(--muted);margin:6px 2px 0}
