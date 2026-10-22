@@ -853,6 +853,12 @@ export default function LineupDesk({
                   <button className="btn ghost sm" type="button" onClick={() => setGroupName(null)}>Cancel</button>
                 </form>
               )}
+              <div className="pf-phead" aria-hidden>
+                <span>Player · tap for his leagues</span>
+                <span>Start</span>
+                <span>Bench</span>
+                <span>IR</span>
+              </div>
               <div className="pf-plist">
                 {players.map((id) => {
                   const c = perPlayer.get(id) ?? { start: 0, bench: 0, ir: 0 };
@@ -868,20 +874,20 @@ export default function LineupDesk({
                       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setPFocus(pFocus === id ? null : id))}
                       title={pFocus === id ? "Showing only his leagues — click to show all picked players again" : "Show only his leagues"}
                     >
-                      <PlayerAvatar playerId={id} pos={pmap?.[id]?.p} size={28} />
-                      <div className="pf-txt">
+                      <PlayerAvatar playerId={id} pos={pmap?.[id]?.p} size={22} />
+                      <span
+                        className="pf-txt"
+                        title={`${pmap?.[id]?.n ?? id} · ${pmap?.[id]?.p} · ${t || "FA"}${pmap?.[id]?.inj ? ` · ${pmap[id].inj}` : ""}${k ? ` · ${formatPacific(new Date(k))}${Date.parse(k) > now ? ` (in ${formatCountdown(Date.parse(k) - now)})` : " · started"}` : ""}\nStarting in ${c.start} · Bench in ${c.bench} · IR in ${c.ir}`}
+                      >
                         <b>{pmap?.[id]?.n ?? id}</b>
                         <small>
-                          {pmap?.[id]?.p} · {t || "FA"}
-                          {pmap?.[id]?.inj ? <em> · {pmap[id].inj}</em> : null}
-                          {k ? ` · ${formatPacific(new Date(k))}${Date.parse(k) > now ? ` (in ${formatCountdown(Date.parse(k) - now)})` : " · started"}` : ""}
+                          {pmap?.[id]?.p}
+                          {pmap?.[id]?.inj ? <em> {pmap[id].inj}</em> : null}
                         </small>
-                        <span className="pf-counts">
-                          <i className="st">Starting {c.start}</i>
-                          <i className={c.bench ? "bn" : ""}>Bench {c.bench}</i>
-                          {c.ir > 0 && <i>IR {c.ir}</i>}
-                        </span>
-                      </div>
+                      </span>
+                      <span className="pf-num st" title="Starting">{c.start}</span>
+                      <span className={`pf-num ${c.bench ? "bn" : "zero"}`} title="On your bench">{c.bench}</span>
+                      <span className={`pf-num ${c.ir ? "" : "zero"}`} title="In an IR spot">{c.ir}</span>
                       <button type="button" className="pf-x" onClick={(e) => { e.stopPropagation(); removePlayer(id); }} aria-label={`Remove ${pmap?.[id]?.n ?? id}`} title="Remove">×</button>
                     </div>
                   );
