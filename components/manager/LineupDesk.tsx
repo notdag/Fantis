@@ -135,6 +135,29 @@ const subOk = (f: () => void) => {
   okSubs.add(f);
   return () => okSubs.delete(f);
 };
+// The "starters can't play" banner can be closed (owner, 2026-10-23: "i still want it to pop up but make it so i can X
+// it"). What's remembered is the exact set of player × league problems it showed; a new one makes it pop up again.
+const GD_KEY = "fantis_gd_dismissed_v1";
+const gdSubs = new Set<() => void>();
+const readGd = (): string => {
+  try {
+    return localStorage.getItem(GD_KEY) ?? "";
+  } catch {
+    return "";
+  }
+};
+const writeGd = (v: string) => {
+  try {
+    localStorage.setItem(GD_KEY, v);
+  } catch {
+    /* private window: the close still works for this visit */
+  }
+  gdSubs.forEach((f) => f());
+};
+const subGd = (f: () => void) => {
+  gdSubs.add(f);
+  return () => gdSubs.delete(f);
+};
 export const lookKey = (week: number, leagueId: string, f: { inId: string; outId: string | null }) => `${week}:${leagueId}:${f.inId}>${f.outId ?? "0"}`;
 
 export default function LineupDesk({
@@ -631,6 +654,7 @@ export default function LineupDesk({
 
   // Start a walkthrough requested by the link once the data it needs is in (alerts need injuries + kickoffs).
   const autoWalked = useRef(false);
+  const gdDismissed = useSyncExternalStore(subGd, readGd, () => "");
   useEffect(() => {
     if (!initialWalk || autoWalked.current || !pmap) return;
     if (initialWalk === "alerts" && (!kick || liveState.loading)) return;
@@ -653,6 +677,15 @@ export default function LineupDesk({
   }
 
   const alertPlayers = alert.players.map((p) => [p.id, p] as const);
+  // Signature of what the banner shows: every player × league pair, or "clear" when nothing is wrong.
+  const gdSig = alertPlayers.length
+    ? alertPlayers.flatMap(([id, e]) => e.leagues.map((l) => `${id}@${l}`)).sort().join(",")
+    : "clear";
+  // Closed and nothing new since → hidden. Each problem the banner showed when closed stays acknowledged; any new one reopens it.
+  const gdHidden =
+    !liveState.loading &&
+    !!gdDismissed &&
+    (gdSig === "clear" ? gdDismissed === "clear" : gdSig.split(",").every((k) => gdDismissed.split(",").includes(k)));
 
   // The filter chips + Move-everyone-to-IR panel: in the sidebar on wide screens, above the lineup on phones (the sidebar is hidden under 900px).
   const filterTools = (
@@ -958,6 +991,7 @@ export default function LineupDesk({
 
   return (
     <section className="sec">
+      {!gdHidden && (
       <div className={`gd ${liveState.loading ? "busy" : alertPlayers.length ? "warn" : "ok"}`}>
         <div className="gd-head">
           <span className="gd-ic" aria-hidden>{liveState.loading ? "…" : alertPlayers.length ? "!" : "✓"}</span>
@@ -1019,7 +1053,19 @@ export default function LineupDesk({
             {alertPlayers.length > 14 && <span className="gd-more">+{alertPlayers.length - 14} more</span>}
           </div>
         )}
+        {!liveState.loading && (
+          <button
+            type="button"
+            className="gd-x"
+            onClick={() => writeGd(alertPlayers.length ? Array.from(new Set([...gdSig.split(","), ...(gdDismissed && gdDismissed !== "clear" ? gdDismissed.split(",") : [])])).join(",") : "clear")}
+            aria-label="Close this banner"
+            title="Close — it pops up again when a new starter can't play"
+          >
+            ×
+          </button>
+        )}
       </div>
+      )}
 
       {nextLock && lockBench > 0 && nextLock.at - now < 36 * 3600_000 && (
         <div className={`lockwarn ${nextLock.at - now < 3 * 3600_000 ? "soon" : ""}`}>
@@ -1069,6 +1115,11 @@ export default function LineupDesk({
               <option value="tiers">My tiers + projection</option>
             </select>
           </div>
+          {gdHidden && alertPlayers.length > 0 && (
+            <button type="button" className="gd-reopen" onClick={() => writeGd("")} title="Show the can't-play banner again">
+              <span aria-hidden>!</span> {alertPlayers.length} starter{alertPlayers.length === 1 ? "" : "s"} can&apos;t play · {alert.leagueIds.size} league{alert.leagueIds.size === 1 ? "" : "s"}
+            </button>
+          )}
           <button type="button" className={`ldk-fold ${toolsOpen ? "open" : ""}`} onClick={() => setToolsOpen((o) => !o)} aria-expanded={toolsOpen}>
             <span>{toolsOpen ? "Hide filters" : "Filters & players"}</span>
             {!toolsOpen && filtersOn && <em>Showing {shown.length} of {leagues.length}</em>}

@@ -135,6 +135,15 @@ export default function LineupClaims(props: {
   const minBid = props.bidMin ?? 0;
   const maxBid = props.faabLeft ?? null;
 
+  // Nothing pending: one quiet line, so the lineup sits higher on the screen.
+  if (claims && claims.length === 0 && !err && !note) {
+    return (
+      <div className="sl-claims sl-claims-empty">
+        <span>No pending claims in this league</span>
+        <button type="button" className="link" onClick={() => setBump((b) => b + 1)}>Refresh</button>
+      </div>
+    );
+  }
   return (
     <div className="sl-claims">
       <div className="sl-head">

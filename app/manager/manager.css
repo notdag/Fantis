@@ -2341,3 +2341,15 @@ button.wb-claim:disabled{opacity:.45;cursor:default}
 .cbs-theme ::-webkit-scrollbar-button{display:none;width:0;height:0}
 .cbs-theme ::-webkit-scrollbar-corner{background:transparent}
 html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
+
+/* Game-day banner close (2026-10-23) */
+.gd{position:relative}
+.gd-x{all:unset;box-sizing:border-box;position:absolute;top:8px;right:8px;width:26px;height:26px;display:grid;place-items:center;border-radius:8px;cursor:pointer;font-size:18px;line-height:1;color:var(--muted);transition:background .15s,color .15s}
+.gd-x:hover{background:rgba(255,255,255,.07);color:var(--bone)}
+.gd-x:focus-visible{outline:2px solid var(--amber);outline-offset:1px}
+.gd .gd-head{padding-right:34px}
+.gd-reopen{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:8px;width:100%;padding:7px 12px;border:1px solid color-mix(in srgb,var(--red) 45%,var(--line));border-radius:10px;background:color-mix(in srgb,var(--red) 10%,#121823);font-size:12.5px;font-weight:700;color:#ffc9c9}
+.gd-reopen span{display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--red);color:#fff;font-size:11px}
+.gd-reopen:hover{border-color:var(--red)}
+.sl-claims-empty{display:flex;align-items:center;gap:12px;padding:6px 18px;font-size:12px;color:var(--muted)}
+.sl-claims-empty .link{font-size:12px}
