@@ -12,6 +12,7 @@ import { applyPick, diffLineups, slotLocked, slotOptions, type EditCtx } from "@
 import { TIER_LABELS } from "@/lib/players";
 import { type BulkTask, type TaskStatus } from "@/lib/bulkRun";
 import { setStarters } from "@/lib/sleeperWrite";
+import { irAllowed } from "@/lib/bulkPlan";
 import { preflightRosters, fetchLiveLeague } from "@/lib/liveRosters";
 import { runBulkOps, opsSummaryExtra } from "@/lib/bulkOps";
 import { kickoffSlot, kickoffSlotLabel } from "@/lib/kickoffSlot";
@@ -716,9 +717,34 @@ export default function BulkOptimize({
       })
     );
     setSummary("");
-    const tasks: BulkTask[] = selectedRows.map((r) => ({
+    // Leagues Sleeper refuses ANY lineup change in until something is fixed there (owner, 2026-10-23: "this broke the whole
+    // script … just skip it"): over the roster limit, or someone in an IR spot who no longer qualifies. They're skipped up
+    // front (nothing sent, one clear reason per league) instead of failing once per week. Read from the fresh pre-flight
+    // roster when there is one. If Sleeper still refuses a league for one of these reasons mid-run, its remaining weeks are
+    // skipped too.
+    const nm = (id: string) => pmap?.[id]?.n ?? id;
+    const leagueBlock = new Map<string, string>();
+    for (const leagueId of new Set(selectedRows.map((r) => r.leagueId))) {
+      const l = leagueById.get(leagueId);
+      const ro = pre[leagueId]?.fresh ?? l?.roster;
+      if (!l || !ro) continue;
+      const active = ro.players.length - ro.reserve.length;
+      const allowed = l.rosterPositions.length;
+      const stale = ro.reserve.filter((id) => !irAllowed(l.league.settings, pmap?.[id]?.inj));
+      if (allowed > 0 && active > allowed)
+        leagueBlock.set(leagueId, `over the roster limit (${active} active, ${allowed} allowed) — drop someone or move him to IR first`);
+      else if (stale.length)
+        leagueBlock.set(leagueId, `${stale.map(nm).join(", ")} ${stale.length === 1 ? "is" : "are"} in an IR spot but no longer qualif${stale.length === 1 ? "ies" : "y"} — move ${stale.length === 1 ? "him" : "them"} off IR first`);
+    }
+    const blockedRe = /over the roster limit|no longer IR eligible|do not own/i;
+    const runtimeBlock = new Map<string, string>();
+    const runRows = selectedRows.filter((r) => !leagueBlock.has(r.leagueId));
+    const preSkipped = selectedRows.filter((r) => leagueBlock.has(r.leagueId));
+    const tasks: BulkTask[] = runRows.map((r) => ({
       key: r.key,
       run: async () => {
+        const already = runtimeBlock.get(r.leagueId);
+        if (already) throw new Error(`Skipped — Sleeper refused this league earlier in the run: ${already}`);
         const p = pre[r.leagueId];
         let starters = view(r).starters;
         let note = "";
@@ -732,18 +758,31 @@ export default function BulkOptimize({
             if (removed > 0) note = `, ${removed} slot${removed === 1 ? "" : "s"} left empty (player no longer on roster)`;
           } else throw new Error(p.blocked);
         }
-        await setStarters(token, {
-          leagueId: r.leagueId,
-          rosterId: r.rosterId,
-          starters,
-          week: r.week,
-        });
+        try {
+          await setStarters(token, {
+            leagueId: r.leagueId,
+            rosterId: r.rosterId,
+            starters,
+            week: r.week,
+          });
+        } catch (e) {
+          const m = e instanceof Error ? e.message : String(e);
+          if (blockedRe.test(m) && !runtimeBlock.has(r.leagueId)) runtimeBlock.set(r.leagueId, m);
+          throw e;
+        }
         const n = view(r).changes.length;
         return `${n} swap${n === 1 ? "" : "s"}${note}`;
       },
     }));
     const doneKeys: string[] = [];
     const rowOf = new Map(selectedRows.map((r) => [r.key, r]));
+    if (preSkipped.length) {
+      setStatus((prev) => {
+        const next = { ...prev };
+        for (const r of preSkipped) next[r.key] = { kind: "skipped", reason: `Not sent — ${leagueBlock.get(r.leagueId)}` };
+        return next;
+      });
+    }
     const norm = (a: string[]) => a.map((id) => id || "0").join(",");
     // Shared bulk framework: duplicate guard across reloads, honest uncertain/unverified outcomes, activity log.
     // The current week is re-read to confirm the lineup stuck; later weeks aren't re-read (Sleeper has no roster for a
@@ -784,10 +823,15 @@ export default function BulkOptimize({
     // Re-sync just the leagues that changed so the Action Queue, banners and
     // rosters reflect it right away (keys are "leagueId" or "leagueId:playerId").
     const refreshed = result.done > 0 ? await refresh(doneKeys.map((k) => k.split(":")[0])) : null;
+    const blockedNames = [...new Map([...leagueBlock.keys(), ...runtimeBlock.keys()].map((id) => [id, leagueById.get(id)?.league.name ?? id])).values()];
+    const skippedAll = result.skipped + preSkipped.length;
     setSummary(
       `${result.done} lineups set${result.failed ? `, ${result.failed} failed` : ""}${
-        result.skipped ? `, ${result.skipped} skipped` : ""
+        skippedAll ? `, ${skippedAll} skipped` : ""
       }.${result.stoppedForAuth ? " Stopped early — Sleeper rejected the login token; reconnect above." : ""}` +
+        (blockedNames.length
+          ? ` Skipped ${blockedNames.length} league${blockedNames.length === 1 ? "" : "s"} Sleeper won't change until you fix something there (over the roster limit, or a player in IR who no longer qualifies): ${blockedNames.slice(0, 12).join(", ")}${blockedNames.length > 12 ? ` and ${blockedNames.length - 12} more` : ""}. Fix those, then run again — the rest went through.`
+          : "") +
         (refreshed === null ? "" : refreshed ? " Fantis's data was refreshed for those leagues." : " Couldn't auto-refresh Fantis's data — press Refresh (top right).") +
         opsSummaryExtra(result)
     );
@@ -888,10 +932,10 @@ export default function BulkOptimize({
       {overLimit.length > 0 && (
         <div className="card sync" style={{ maxWidth: "none", margin: "0 0 14px", padding: "12px 16px", borderColor: "var(--amber)" }}>
           <b style={{ color: "var(--amber)" }}>
-            ⚠ {overLimit.length} league{overLimit.length === 1 ? "" : "s"} over the roster limit — Sleeper won&rsquo;t accept lineup changes there until you drop
+            ⚠ {overLimit.length} league{overLimit.length === 1 ? "" : "s"} over the roster limit — {overLimit.length === 1 ? "it" : "they"}&rsquo;ll be skipped (the rest still go through)
           </b>
           <span className="portmeta" style={{ display: "block", margin: "2px 0 8px" }}>
-            Active roster (not counting IR) is bigger than the league allows. Drop or move players to IR first, then Reload rosters. Counts update live.
+            Active roster (not counting IR) is bigger than the league allows, so Sleeper refuses lineup changes there. Drop or move a player to IR, then Reload rosters to include it again. Counts update live.
           </span>
           {overLimit.slice(0, 40).map(({ l, over }) => (
             <div key={l.league.id} style={{ display: "flex", gap: 10, alignItems: "baseline", padding: "3px 0", borderTop: "1px solid var(--line-soft)" }}>
