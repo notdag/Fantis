@@ -2301,3 +2301,10 @@ button.wb-claim:disabled{opacity:.45;cursor:default}
 .pf-phead,.pf-prow{grid-template-columns:22px minmax(0,1fr) 28px 28px 22px 18px;gap:5px}
 .pf-txt{flex-direction:row-reverse;justify-content:flex-end}
 .pf-txt small{font-size:10px;font-weight:700}
+
+/* Move to IR with IR full: who makes room (back to bench / release) */
+.sl-roomopt{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:5px 6px 5px 11px;background:#121823}
+.sl-roomopt>b{font-size:13px}
+.sl-roomopt>small{font-size:11px;color:var(--muted);font-weight:600}
+.sl-roomopt .sl-swapopt{padding:4px 9px;font-size:12px}
+.sl-roomopt .sl-swapopt.rel:hover:not(:disabled){border-color:var(--red);background:color-mix(in srgb,var(--red) 10%,#121823)}

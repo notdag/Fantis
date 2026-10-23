@@ -19,7 +19,7 @@ import { buildStartingSlots, eligiblePositions } from "@/lib/rosterSlots";
 import { applyPick, diffLineups, type EditCtx } from "@/lib/lineupEdit";
 import { optimizeLineup } from "@/lib/lineupOptimizer";
 import { kickoffSlot } from "@/lib/kickoffSlot";
-import { activateFromIR, addDropFreeAgent, moveToIR, setStarters, swapIR, SleeperGraphQLError, reserveFirst } from "@/lib/sleeperWrite";
+import { activateFromIR, addDropFreeAgent, setStarters, swapIR, SleeperGraphQLError, reserveFirst, updateReserve } from "@/lib/sleeperWrite";
 import { irAllowed, irSlots } from "@/lib/bulkPlan";
 import { waiverBudget } from "@/lib/manager";
 import AddPlayerPanel from "./LineupAddPlayer";
@@ -640,34 +640,75 @@ function LineupBody({
   const irOpen = irSlots(league.settings) - roster.reserve.length;
   const rosterSize = league.rosterPositions.length;
   const activeCount = roster.players.length - roster.reserve.length;
-  const canIR = (id: string) => !!token && irOpen > 0 && !locked(id) && irAllowed(league.settings, pmap?.[id]?.inj);
+  const canIR = (id: string) => !!token && irSlots(league.settings) > 0 && !locked(id) && irAllowed(league.settings, pmap?.[id]?.inj);
   const irAction = async (id: string, dir: "in" | "out") => {
     if (!token) return;
     if (armed !== id) return setArmed(id);
     setArmed(null);
+    // Into IR goes through moveInIr (open spot; with IR full the button opens the make-room choice instead).
+    if (dir === "in") return void moveInIr(id, null);
     setIrBusy(id);
     setIrMsg(null);
     const name = pmap?.[id]?.n ?? id;
     try {
-      if (dir === "in") {
-        const slot = lineup.indexOf(id);
-        if (slot >= 0) {
-          // A starter has to leave the lineup before Sleeper lets him go to IR.
-          const next = [...lineup];
-          next[slot] = EMPTY;
-          const r = await setStarters(token, { leagueId: league.id, rosterId: league.rosterId, starters: next, week });
-          markSaved(pad(r.starters ?? next, n));
-        }
-        await moveToIR(token, { leagueId: league.id, rosterId: league.rosterId, playerId: id });
-      } else {
-        await activateFromIR(token, { leagueId: league.id, rosterId: league.rosterId, playerId: id });
-      }
-      setIrMsg({ ok: true, text: dir === "in" ? `${name} moved to IR — a roster spot is open.` : `${name} activated to your bench.` });
-      void logActivity([{ kind: "execute", tool: "lineup", status: "ok", leagueId: league.id, leagueName: league.name, playerId: id, playerName: name, action: dir === "in" ? "Move to IR" : "Activate from IR" }]);
+      await activateFromIR(token, { leagueId: league.id, rosterId: league.rosterId, playerId: id });
+      setIrMsg({ ok: true, text: `${name} activated to your bench.` });
+      void logActivity([{ kind: "execute", tool: "lineup", status: "ok", leagueId: league.id, leagueName: league.name, playerId: id, playerName: name, action: "Activate from IR" }]);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      setIrMsg({ ok: false, text: `Couldn't ${dir === "in" ? "move" : "activate"} ${name}: ${msg}` });
-      void logActivity([{ kind: "execute", tool: "lineup", status: "failed", leagueId: league.id, leagueName: league.name, playerId: id, playerName: name, action: dir === "in" ? "Move to IR" : "Activate from IR", message: msg }]);
+      setIrMsg({ ok: false, text: `Couldn't activate ${name}: ${msg}` });
+      void logActivity([{ kind: "execute", tool: "lineup", status: "failed", leagueId: league.id, leagueName: league.name, playerId: id, playerName: name, action: "Activate from IR", message: msg }]);
+    } finally {
+      setIrBusy(null);
+      void loadLeague();
+    }
+  };
+  // Move an Out / IR-eligible player to IR in one go (owner, 2026-10-23: "if someone's listed as out, have the ability to
+  // move to IR, without needing to swap"). With an open IR spot he just goes in — if someone in IR no longer qualifies,
+  // Sleeper refuses any IR write while he's there, so that player comes back to the bench in the same write. With IR full,
+  // "room" says who makes room: { back: id } returns that IR player to the bench, { release: id } drops him first.
+  // A starter's slot is left empty (reserveFirst clears it only if Sleeper insists).
+  const moveInIr = async (id: string, room: { back?: string; release?: string } | null) => {
+    if (!token) return;
+    setSwapOpen(null);
+    setIrBusy(id);
+    setIrMsg(null);
+    const name = pmap?.[id]?.n ?? id;
+    const back = room?.back ?? (irOpen > 0 ? staleOnIr[0] : undefined);
+    const rel = room?.release;
+    const action = `Move to IR${back ? ` (${pmap?.[back]?.n ?? back} back to bench)` : ""}${rel ? ` (released ${pmap?.[rel]?.n ?? rel})` : ""}`;
+    const slot = lineup.indexOf(id);
+    const cleared = slot >= 0 ? lineup.map((x, i) => (i === slot ? EMPTY : x)) : null;
+    let released = false;
+    try {
+      if (rel) {
+        await addDropFreeAgent(token, { leagueId: league.id, rosterId: league.rosterId, dropPlayerId: rel });
+        released = true;
+      }
+      await reserveFirst(token, { leagueId: league.id, rosterId: league.rosterId, week, clearedStarters: cleared }, () =>
+        updateReserve(token, { leagueId: league.id, rosterId: league.rosterId, add: [id], remove: back ? [back] : [] })
+      );
+      if (cleared) {
+        try {
+          const r = await setStarters(token, { leagueId: league.id, rosterId: league.rosterId, starters: cleared, week });
+          markSaved(pad(r.starters ?? cleared, n));
+        } catch {
+          /* he's on IR; Refresh shows Sleeper's lineup */
+        }
+      }
+      setIrMsg({
+        ok: true,
+        text:
+          `${name} moved to IR` +
+          (back ? `, ${pmap?.[back]?.n ?? back} back on your bench` : "") +
+          (rel ? `, ${pmap?.[rel]?.n ?? rel} released` : "") +
+          (slot >= 0 ? `. Your ${slots[slot].label} slot is empty — fill it.` : back ? "." : " — a roster spot is open."),
+      });
+      void logActivity([{ kind: "execute", tool: "lineup", status: "ok", leagueId: league.id, leagueName: league.name, playerId: id, playerName: name, action }]);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setIrMsg({ ok: false, text: `Couldn't move ${name} to IR: ${msg}${released ? ` (${pmap?.[rel!]?.n ?? rel} WAS released already)` : ""}` });
+      void logActivity([{ kind: "execute", tool: "lineup", status: "failed", leagueId: league.id, leagueName: league.name, playerId: id, playerName: name, action, message: msg }]);
     } finally {
       setIrBusy(null);
       void loadLeague();
@@ -680,11 +721,16 @@ function LineupBody({
       disabled={irBusy != null}
       onClick={(e) => {
         e.stopPropagation();
+        if (dir === "in" && irOpen <= 0) {
+          setArmed(null);
+          setSwapOpen((o) => (o === id ? null : id));
+          return;
+        }
         void irAction(id, dir);
       }}
-      title={dir === "in" ? "Move to IR (frees a roster spot)" : "Activate to your bench"}
+      title={dir === "in" ? (irOpen > 0 ? `Move to IR (frees a roster spot)${staleOnIr.length ? ` — ${nm(staleOnIr[0])} no longer qualifies and comes back to your bench` : ""}` : "IR is full — pick who makes room") : "Activate to your bench"}
     >
-      {irBusy === id ? "…" : armed === id ? "Confirm" : dir === "in" ? "Move to IR" : "Activate"}
+      {irBusy === id ? "…" : armed === id ? "Confirm" : dir === "in" ? (irOpen > 0 ? "Move to IR" : "Move to IR…") : "Activate"}
     </button>
   );
 
@@ -763,7 +809,7 @@ function LineupBody({
     return (
       <>
         {mv && irButton(id, "in")}
-        {sw && swapButton(id)}
+        {!mv && sw && swapButton(id)}
         {dropButton(id)}
       </>
     );
@@ -871,6 +917,29 @@ function LineupBody({
     if (swapOpen !== id) return null;
     const onIr = roster.reserve.includes(id);
     const partners = onIr ? swapOutFor(id) : swapInFor(id);
+    if (!onIr && canIR(id) && irOpen <= 0) {
+      return (
+        <div className="sl-swaprow" onClick={(e) => e.stopPropagation()}>
+          <span className="sl-swaplbl">IR is full — to put <b>{nm(id)}</b> on IR, make room by:</span>
+          {partners.map((p) => {
+            const ok = !irAllowed(league.settings, pmap?.[p]?.inj);
+            return (
+              <span key={p} className="sl-roomopt">
+                <b>{nm(p)}</b>
+                <small>{pmap?.[p]?.p} · {pmap?.[p]?.inj ?? "healthy"}{ok ? " · no longer IR-eligible" : ""}</small>
+                <button type="button" className="sl-swapopt" disabled={irBusy != null} onClick={() => void moveInIr(id, { back: p })} title={`${nm(id)} goes to IR, ${nm(p)} comes back to your bench`}>
+                  Back to bench
+                </button>
+                <button type="button" className="sl-swapopt rel" disabled={irBusy != null} onClick={() => void moveInIr(id, { release: p })} title={`Release ${nm(p)} to waivers, then ${nm(id)} goes to IR`}>
+                  Release
+                </button>
+              </span>
+            );
+          })}
+          <button type="button" className="sl-swapx" onClick={() => setSwapOpen(null)}>Cancel</button>
+        </div>
+      );
+    }
     return (
       <div className="sl-swaprow" onClick={(e) => e.stopPropagation()}>
         <span className="sl-swaplbl">
@@ -1270,7 +1339,7 @@ function LineupBody({
 
       {roster.reserve.length > 0 && (
         <>
-          <div className="sl-head"><span>INJURED RESERVE<small>{irT.size > 0 && irSwapFrom ? <b className="sl-irhint">Tap a lit IR player to swap him in for {nm(irSwapFrom)} (who goes to IR) · </b> : null}{irSlots(league.settings) ? `${roster.reserve.length} of ${irSlots(league.settings)} IR spots used` : ""}{irSlots(league.settings) ? (irOpen > 0 ? ` · ${irOpen} open — tap "Move to IR" on an Out player` : " · IR full — use ⇄ IR swap") : ""}{staleOnIr.length ? ` · ${staleOnIr.map((x) => nm(x)).join(", ")} no longer qualif${staleOnIr.length === 1 ? "ies" : "y"} for IR — tap ⇄ IR swap on an Out player to bring ${staleOnIr.length === 1 ? "him" : "them"} back` : ""}{activeCount >= rosterSize ? (activeIds.some(irEligibleActive) ? " · roster full: to bring someone back, use ⇄ IR swap on him" : " · roster full: make room to activate") : ""}</small></span></div>
+          <div className="sl-head"><span>INJURED RESERVE<small>{irT.size > 0 && irSwapFrom ? <b className="sl-irhint">Tap a lit IR player to swap him in for {nm(irSwapFrom)} (who goes to IR) · </b> : null}{irSlots(league.settings) ? `${roster.reserve.length} of ${irSlots(league.settings)} IR spots used` : ""}{irSlots(league.settings) ? (irOpen > 0 ? ` · ${irOpen} open — tap "Move to IR" on an Out player` : " · IR full — “Move to IR…” on an Out player lets you send someone back to the bench or release him") : ""}{staleOnIr.length ? ` · ${staleOnIr.map((x) => nm(x)).join(", ")} no longer qualif${staleOnIr.length === 1 ? "ies" : "y"} for IR` : ""}{activeCount >= rosterSize ? (activeIds.some(irEligibleActive) ? " · roster full: to bring someone back, use ⇄ IR swap on him" : " · roster full: make room to activate") : ""}</small></span></div>
           <div className="sl-list">
             {roster.reserve.map((id) => (
               <Fragment key={id}>
