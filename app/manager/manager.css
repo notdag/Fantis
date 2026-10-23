@@ -2308,3 +2308,4 @@ button.wb-claim:disabled{opacity:.45;cursor:default}
 .sl-roomopt>small{font-size:11px;color:var(--muted);font-weight:600}
 .sl-roomopt .sl-swapopt{padding:4px 9px;font-size:12px}
 .sl-roomopt .sl-swapopt.rel:hover:not(:disabled){border-color:var(--red);background:color-mix(in srgb,var(--red) 10%,#121823)}
+.sl-irbtn.to-ir.off{opacity:.45;cursor:not-allowed}

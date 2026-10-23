@@ -803,6 +803,25 @@ function LineupBody({
         {irBusy === id ? "…" : dropArmed === id ? `Drop ${(pmap?.[id]?.n ?? "").split(" ").slice(-1)[0]}?` : "Drop"}
       </button>
     );
+  // An injured player (Out / IR / PUP / Sus / NA / DNR / COV / Doubtful) always gets a Move to IR button, greyed out with the
+  // reason when it can't be used, so it never just vanishes (owner, 2026-10-23: "i dont see the button").
+  const IR_STATUSES = ["Out", "IR", "PUP", "Sus", "NA", "DNR", "COV", "Doubtful"];
+  const irBlocked = (id: string) => {
+    const inj = pmap?.[id]?.inj;
+    if (!inj || !IR_STATUSES.includes(inj)) return null;
+    const why = !token
+      ? "Connect Sleeper (top of this screen) to move him"
+      : locked(id)
+        ? "His game has started — Sleeper locks him until it ends"
+        : !irSlots(league.settings)
+          ? "This league has no IR spots"
+          : `This league's IR doesn't allow ${inj} players`;
+    return (
+      <button type="button" className="sl-irbtn to-ir off" disabled title={why} onClick={(e) => e.stopPropagation()}>
+        {!token ? "Move to IR · connect Sleeper" : locked(id) ? "IR · game started" : "IR not allowed"}
+      </button>
+    );
+  };
   const irControls = (id: string) => {
     const mv = canIR(id);
     const sw = swapInFor(id).length > 0;
@@ -810,6 +829,7 @@ function LineupBody({
       <>
         {mv && irButton(id, "in")}
         {!mv && sw && swapButton(id)}
+        {!mv && !sw && irBlocked(id)}
         {dropButton(id)}
       </>
     );
