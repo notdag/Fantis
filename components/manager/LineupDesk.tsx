@@ -1115,6 +1115,16 @@ export default function LineupDesk({
               <option value="tiers">My tiers + projection</option>
             </select>
           </div>
+          {week < 17 && (
+            <Link
+              href="/manager/lineups?tab=optimize&ahead=1"
+              className="ldk-ahead"
+              title={`Sets weeks ${week + 1}–17 in every league to the highest Sleeper projection. This week (week ${week}) is not touched. You review one summary before anything is sent.`}
+            >
+              <span>Set future weeks {week + 1}–17 by projection</span>
+              <small>this week untouched ›</small>
+            </Link>
+          )}
           {gdHidden && alertPlayers.length > 0 && (
             <button type="button" className="gd-reopen" onClick={() => writeGd("")} title="Show the can't-play banner again">
               <span aria-hidden>!</span> {alertPlayers.length} starter{alertPlayers.length === 1 ? "" : "s"} can&apos;t play · {alert.leagueIds.size} league{alert.leagueIds.size === 1 ? "" : "s"}

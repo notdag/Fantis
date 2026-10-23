@@ -2353,3 +2353,9 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .gd-reopen:hover{border-color:var(--red)}
 .sl-claims-empty{display:flex;align-items:center;gap:12px;padding:6px 18px;font-size:12px;color:var(--muted)}
 .sl-claims-empty .link{font-size:12px}
+
+/* Set lineups → one-click future weeks (2026-10-23) */
+.ldk-ahead{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid color-mix(in srgb,var(--mint) 35%,var(--line));border-radius:10px;background:color-mix(in srgb,var(--mint) 7%,#121823);color:var(--bone);font-size:13px;font-weight:700;text-decoration:none;transition:border-color .15s,background .15s}
+.ldk-ahead small{margin-left:auto;font-size:11.5px;font-weight:600;color:var(--mint);white-space:nowrap}
+.ldk-ahead:hover{border-color:var(--mint);background:color-mix(in srgb,var(--mint) 12%,#121823)}
+.ldk-ahead:focus-visible{outline:2px solid var(--amber);outline-offset:2px}

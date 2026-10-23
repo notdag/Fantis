@@ -327,7 +327,9 @@ export default function LineupManager({
   const [showAll, setShowAll] = useState(false);
   type Tab = "lineups" | "optimize" | "players" | "ir" | "add" | "drop";
   // ?tab=ir etc. opens straight on that tool (Set lineups' "Move these to IR" link).
-  const tabParam = useSearchParams().get("tab");
+  const sp = useSearchParams();
+  const tabParam = sp.get("tab");
+  const aheadParam = sp.get("ahead") === "1";
   const initialTab: Tab = (["optimize", "players", "ir", "add", "drop"] as const).find((t) => t === tabParam) ?? "lineups";
   const [tab, setTab] = useState<Tab>(initialTab);
   // Tabs are mounted the first time they're opened and then kept alive
@@ -426,6 +428,7 @@ export default function LineupManager({
             prefsDirty={JSON.stringify(prefs) !== savedJson}
             onEditPrefs={() => go("players")}
             onSent={liveRosters.reload}
+            autoAhead={aheadParam}
           />
           </div>
         )}

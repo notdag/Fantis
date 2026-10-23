@@ -74,6 +74,7 @@ export default function BulkOptimize({
   prefsDirty,
   onEditPrefs,
   onSent,
+  autoAhead = false,
 }: {
   leagues: LineupLeague[];
   pmap: PlayerMap | null;
@@ -85,6 +86,8 @@ export default function BulkOptimize({
   onEditPrefs: () => void;
   // Called after at least one lineup was sent, so the page can re-read live rosters.
   onSent?: () => void;
+  // Opened from Set lineups' "Set future weeks" button: start the one-click flow by highest projection straight away.
+  autoAhead?: boolean;
 }) {
   // Which week(s) to optimize: a single real week number, or every remaining
   // week of the season (currentWeek..18) at once — e.g. setting lineups a
@@ -605,17 +608,27 @@ export default function BulkOptimize({
   useEffect(() => {
     if (autoConfirm && showConfirm) confirmRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [autoConfirm, showConfirm]);
-  const runAhead = () => {
+  const runAhead = (modeOverride?: "rankings" | "tiers" | "projections") => {
+    const m = modeOverride ?? aheadMode;
+    if (modeOverride) setAheadMode(modeOverride);
     // Highest Sleeper projection each week, FLEX never holding a Thu–Sat game (hard rule), early-Sunday games leaning to
     // true slots and later Sunday / Monday leaning to FLEX (tie-breaks only). Your Priority / Avoid / Never-start lists
     // still apply; nothing is sent until you confirm the summary.
-    setMode(aheadMode);
+    setMode(m);
     setLockEarlyFlex(true);
     setHideLosing(false);
     setDeselected(new Set());
     setSelectedWeek("ahead");
     setAutoConfirm(true);
   };
+  // ?ahead=1 (from Set lineups): weeks after this one only, highest projection; still nothing sends until the confirm.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoAhead || autoStarted.current || !token || currentWeek >= AHEAD_LAST) return;
+    autoStarted.current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time start requested by the link
+    runAhead("projections");
+  }, [autoAhead, token, currentWeek]); // eslint-disable-line react-hooks/exhaustive-deps
   const name = (id: string | null) => (id ? pmap?.[id]?.n ?? id : "empty");
   const flag = (id: string | null) => {
     if (!id) return "";
@@ -908,7 +921,7 @@ export default function BulkOptimize({
               to confirm, then it sends.
             </p>
           </div>
-          <button className="btn" onClick={runAhead} disabled={!token || running || currentWeek >= AHEAD_LAST}>
+          <button className="btn" onClick={() => runAhead()} disabled={!token || running || currentWeek >= AHEAD_LAST}>
             {autoConfirm && !aheadReady ? "Preparing…" : `Set weeks ${currentWeek + 1}–${AHEAD_LAST}${onlyIds.length ? ` (${onlyIds.length} league${onlyIds.length === 1 ? "" : "s"})` : ""}`}
           </button>
         </div>
