@@ -1091,6 +1091,12 @@ export default function LineupDesk({
               Clear filters ×
             </button>
           )}
+          {toolsOpen && (
+            <button type="button" className="ldk-fold ldk-fold-near" onClick={() => setToolsOpen(false)}>
+              <span>▴ Hide filters to see more leagues</span>
+              <em>{shown.length} shown</em>
+            </button>
+          )}
           <div className={`ldk-list ${toolsOpen ? "" : "tall"}`} ref={listRef}>
             {shown.map((l) => (
               <div key={l.id} className={`ld-item ${l.id === activeId ? "on" : ""} ${walk && !walk.done && walk.ids.indexOf(l.id) >= 0 && walk.ids.indexOf(l.id) < walk.i ? "walked" : ""}`} onClick={() => { select(l.id); rememberLeague(l.id); if (filtersOn) setToolsOpen(false); }}>

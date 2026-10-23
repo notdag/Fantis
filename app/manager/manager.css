@@ -2322,3 +2322,10 @@ button.wb-claim:disabled{opacity:.45;cursor:default}
 /* picked-player header: room for the Start / Bench / IR labels */
 .pf-phead,.pf-prow{grid-template-columns:22px minmax(0,1fr) 38px 38px 26px 18px}
 .pf-phead{font-size:9.5px;letter-spacing:.03em}
+
+/* Second fold handle right above the league list (2026-10-23: "this box is still too small") */
+.ldk-fold-near{padding:6px 12px;font-size:12.5px;color:var(--amber);border-style:dashed}
+.ldk-fold-near em{margin-left:auto;color:var(--muted)}
+.ldk-side>.ldk-fold:first-of-type{position:sticky;top:0;z-index:2}
+.ldk-side>.ldk-list{min-height:min(480px,58vh)}
+.ldk-side>.ldk-list.tall{min-height:calc(100vh - 250px)}
