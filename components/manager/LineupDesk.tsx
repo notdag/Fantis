@@ -154,6 +154,9 @@ export default function LineupDesk({
 }) {
   const { pmap, refresh, refreshing, updatedAt, newsAt } = usePlayerMap();
   const [q, setQ] = useState("");
+  // Filters panel can fold away so the league list gets the sidebar (owner, 2026-10-23: "the leagues on the left is
+  // small … after i filter can u collapse"). Folds by itself when you open a league from a filtered list.
+  const [toolsOpen, setToolsOpen] = useState(true);
   const [onlyIssues, setOnlyIssues] = useState(false);
   // Injured filter: leagues with at least injMin players listed Out / IR / PUP / Sus / NA / DNR / COV on the active roster
   // (players already in an IR spot only when injWithIr is on).
@@ -1066,17 +1069,31 @@ export default function LineupDesk({
               <option value="tiers">My tiers + projection</option>
             </select>
           </div>
-          {playerTools}
-          <input className="input" placeholder={`Search ${player ? shown.length : leagues.length} leagues…`} value={q} onChange={(e) => setQ(e.target.value)} />
-          {filtersOn && (
+          <button type="button" className={`ldk-fold ${toolsOpen ? "open" : ""}`} onClick={() => setToolsOpen((o) => !o)} aria-expanded={toolsOpen}>
+            <span>{toolsOpen ? "Hide filters" : "Filters & players"}</span>
+            {!toolsOpen && filtersOn && <em>Showing {shown.length} of {leagues.length}</em>}
+            <b aria-hidden>{toolsOpen ? "▴" : "▾"}</b>
+          </button>
+          {toolsOpen && (
+            <>
+              {playerTools}
+              <input className="input" placeholder={`Search ${player ? shown.length : leagues.length} leagues…`} value={q} onChange={(e) => setQ(e.target.value)} />
+              {filtersOn && (
+                <button type="button" className="ldk-reset" onClick={resetFilters} title="Turn off every filter and show all leagues">
+                  Showing {shown.length} of {leagues.length} · Clear filters ×
+                </button>
+              )}
+              {filterTools}
+            </>
+          )}
+          {!toolsOpen && filtersOn && (
             <button type="button" className="ldk-reset" onClick={resetFilters} title="Turn off every filter and show all leagues">
-              Showing {shown.length} of {leagues.length} · Clear filters ×
+              Clear filters ×
             </button>
           )}
-          {filterTools}
-          <div className="ldk-list" ref={listRef}>
+          <div className={`ldk-list ${toolsOpen ? "" : "tall"}`} ref={listRef}>
             {shown.map((l) => (
-              <div key={l.id} className={`ld-item ${l.id === activeId ? "on" : ""} ${walk && !walk.done && walk.ids.indexOf(l.id) >= 0 && walk.ids.indexOf(l.id) < walk.i ? "walked" : ""}`} onClick={() => { select(l.id); rememberLeague(l.id); }}>
+              <div key={l.id} className={`ld-item ${l.id === activeId ? "on" : ""} ${walk && !walk.done && walk.ids.indexOf(l.id) >= 0 && walk.ids.indexOf(l.id) < walk.i ? "walked" : ""}`} onClick={() => { select(l.id); rememberLeague(l.id); if (filtersOn) setToolsOpen(false); }}>
                 <span className={`ld-dot ${issues.has(l.id) ? "bad" : ""}`} title={issues.has(l.id) ? `${issues.get(l.id)} starter(s) out / bye / empty` : "Lineup looks set"} />
                 <span className="ld-n">
                   <LeagueName name={l.name} />

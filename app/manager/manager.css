@@ -2309,3 +2309,16 @@ button.wb-claim:disabled{opacity:.45;cursor:default}
 .sl-roomopt .sl-swapopt{padding:4px 9px;font-size:12px}
 .sl-roomopt .sl-swapopt.rel:hover:not(:disabled){border-color:var(--red);background:color-mix(in srgb,var(--red) 10%,#121823)}
 .sl-irbtn.to-ir.off{opacity:.45;cursor:not-allowed}
+
+/* Set lineups: fold the filters so the league list gets the sidebar (2026-10-23) */
+.ldk-fold{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:8px;width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:#121823;font-size:13px;font-weight:700;color:var(--bone);transition:border-color .15s,background .15s}
+.ldk-fold:hover{border-color:color-mix(in srgb,var(--amber) 45%,var(--line))}
+.ldk-fold:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.ldk-fold em{font-style:normal;font-size:12px;font-weight:600;color:var(--amber)}
+.ldk-fold b{margin-left:auto;color:var(--muted);font-size:11px}
+.ldk-list.tall{min-height:calc(100vh - 290px)}
+.cbs-compact .ldk-list.tall{min-height:calc(100vh - 230px)}
+.ld-item{padding-top:11px;padding-bottom:11px}
+/* picked-player header: room for the Start / Bench / IR labels */
+.pf-phead,.pf-prow{grid-template-columns:22px minmax(0,1fr) 38px 38px 26px 18px}
+.pf-phead{font-size:9.5px;letter-spacing:.03em}
