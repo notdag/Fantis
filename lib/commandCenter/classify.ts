@@ -16,6 +16,7 @@ export interface RawTxn {
   type: string;
   status: string;
   created: number;
+  status_updated?: number;
   drops: Record<string, number> | null;
 }
 
@@ -89,7 +90,8 @@ export async function fetchSnapshot(
       for (const t of txns ?? []) {
         if (t.status !== "complete" || !t.drops) continue;
         for (const pid of Object.keys(t.drops)) {
-          if (!(pid in recent) || t.created > recent[pid]) recent[pid] = t.created;
+          const at = t.status_updated ?? t.created; // a claim's drop happens when waivers process, not when it was placed
+          if (!(pid in recent) || at > recent[pid]) recent[pid] = at;
         }
       }
     } catch (e) {

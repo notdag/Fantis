@@ -73,7 +73,7 @@ export function useWaiverStatus(
             const m = new Map<string, number>();
             for (const t of txs) {
               if (t.status !== "complete" || !t.drops) continue;
-              for (const pid of Object.keys(t.drops)) m.set(pid, Math.max(m.get(pid) ?? 0, t.created));
+              for (const pid of Object.keys(t.drops)) m.set(pid, Math.max(m.get(pid) ?? 0, t.status_updated ?? t.created));
             }
             out.set(id, m);
           } catch {
