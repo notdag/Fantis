@@ -18,6 +18,7 @@ export const LEAGUE_SUB_ROUTES = [
 // used to tell "/manager/teams" (portfolio) apart from "/manager/<leagueId>"
 // (league-scoped), since both are a single path segment after /manager.
 const PORTFOLIO_SLUGS = new Set([
+  "available",
   "teams",
   "lineup",
   "gameday",

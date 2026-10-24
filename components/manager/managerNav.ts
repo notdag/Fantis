@@ -32,6 +32,7 @@ export const NAV_ENTRIES: NavEntry[] = [
     icon: "search",
     label: "Player Operations",
     links: [
+      { href: "/manager/available", label: "Where's he available", blurb: "Type a player, see every league he's free or on waivers in" },
       { href: "/manager/player", label: "Find a player", blurb: "Where you have him, and where he's free" },
       { href: "/manager/waiver", label: "Waivers & adds", blurb: "Waiver plan, best available, pending claims" },
       { href: "/manager/inbox", label: "Trades & claims", blurb: "Offers to you, your offers, claims" },
@@ -77,6 +78,7 @@ export const GO_KEYS: { key: string; href: string; label: string }[] = [
   { key: "o", href: "/manager/lineups", label: "Lineups & weekly planner" },
   { key: "e", href: "/manager/open-spots", label: "Empty roster spots" },
   { key: "p", href: "/manager/player", label: "Find a player" },
+  { key: "a", href: "/manager/available", label: "Where's he available" },
   { key: "t", href: "/manager/inbox", label: "Trades & claims" },
   { key: "r", href: "/manager/teams", label: "Leagues & record" },
   { key: "m", href: "/manager/more", label: "More" },
