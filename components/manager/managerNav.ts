@@ -43,6 +43,7 @@ export const NAV_ENTRIES: NavEntry[] = [
     icon: "flag",
     label: "Intelligence",
     links: [
+      { href: "/manager/overview", label: "Portfolio overview", blurb: "Records, playoff outlook, league breakdown, sync" },
       { href: "/manager/teams", label: "Leagues & record", blurb: "Every league, filters, week-by-week strip" },
       { href: "/manager/record", label: "Weekly record", blurb: "Won / lost per week, by record" },
       { href: "/manager/playoffs", label: "Playoff odds", blurb: "Simulated chances, this week's swing" },

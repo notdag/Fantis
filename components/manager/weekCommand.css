@@ -182,3 +182,6 @@
 .cb-embed .cb-foot{padding:18px 0 0}
 .cb-extra{margin-top:40px;padding-top:8px;border-top:1px solid var(--line)}
 @media (max-width:760px){.cb .cb-strip{display:grid;grid-template-columns:1fr 1fr}.cb .cb-strip div{margin:0;padding:10px 12px 10px 0;border-right:0;border-bottom:1px solid var(--line2)}}
+.cb-moved{margin:0 0 14px;font-size:13px;color:var(--muted)}
+.cb-moved a{color:var(--amber);font-weight:700;text-decoration:none}
+.cb-moved a:hover{text-decoration:underline}

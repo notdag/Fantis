@@ -87,7 +87,10 @@ export default function ManagerDashboard({
   rosters,
   leagueRostersByLeague,
   currentWeek,
+  part = "all",
 }: {
+  /** "exposure" = only the Player Exposure section (Command Center → Portfolio); "overview" = everything else (/manager/overview). */
+  part?: "all" | "exposure" | "overview";
   accounts: ManagedAccount[];
   leagues: ManagedLeague[];
   lastRun: ManagedSyncRun | null;
@@ -509,8 +512,11 @@ export default function ManagerDashboard({
     return { totalLeagues: leagues.length, activeLeagues, upcomingDrafts, completedDrafts };
   }, [leagues, draftsByLeague]);
 
+  const showOverview = part !== "exposure";
+  const showExposure = part !== "overview";
   return (
     <>
+      {showOverview && (
       <section className="sec" style={{ paddingTop: 12, paddingBottom: detailsOpen ? undefined : 12 }}>
         <div className="field" style={{ alignItems: "center", gap: 10 }}>
           <span className="hint" style={{ margin: 0 }}>
@@ -609,8 +615,9 @@ export default function ManagerDashboard({
           </div>
         )}
       </section>
+      )}
 
-      {leagues.length > 0 && (
+      {showOverview && leagues.length > 0 && (
         <section className="sec">
           <StatCardGrid variant="grid">
             <StatCard icon={IconUsers} color="var(--muted)" label="Total leagues" value={portfolioComposition.totalLeagues} />
@@ -623,7 +630,9 @@ export default function ManagerDashboard({
 
       {rosters.length > 0 && (
         <section className="sec">
-          <SectionHead title="My Portfolio" right="playoff outlook, league breakdown, and player exposure across everything" />
+          {showOverview && (
+          <>
+          <SectionHead title="My Portfolio" right="playoff outlook and league breakdown across everything" />
 
           <BreakdownCardGrid>
             <BreakdownCard
@@ -732,7 +741,11 @@ export default function ManagerDashboard({
             )}
           </div>
 
-          <div style={{ marginTop: 20 }}>
+          </>
+          )}
+
+          {showExposure && (
+          <div style={{ marginTop: showOverview ? 20 : 0 }}>
             <SectionHead
               level={3}
               title="Player Exposure"
@@ -905,6 +918,7 @@ export default function ManagerDashboard({
               </div>
             )}
           </div>
+          )}
         </section>
       )}
 

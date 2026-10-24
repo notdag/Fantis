@@ -245,7 +245,7 @@ export default function WeekCommand({ data, portfolioExtra }: { data: ProtoData;
             <h1>{view === "portfolio" ? "My portfolio" : `Week ${week}`}</h1>
             <p>
               {view === "portfolio"
-                ? `${active.length} in-season leagues, best ball left out.`
+                ? `Player exposure across ${active.length} in-season leagues, best ball left out.`
                 : `${queue.length} decision${queue.length === 1 ? "" : "s"} left${nextLock ? ` · next lock ${formatPacific(nextLock)}` : ""}.`}
             </p>
           </div>
@@ -265,7 +265,8 @@ export default function WeekCommand({ data, portfolioExtra }: { data: ProtoData;
           </div>
         </div>
 
-        {/* Every number opens the place where you act on it. */}
+        {/* Every number opens the place where you act on it. Not on Portfolio, which is player exposure only. */}
+        {view !== "portfolio" && (
         <div className="cb-strip cb-strip-links">
           <Link className="cb-stat" href="/manager/gameday" title="Open the Game day checklist"><span className="k">Lineup fixes</span><span className={lineupCount ? "v warn" : "v"}>{lineupCount}</span></Link>
           <Link className="cb-stat" href="/manager/lineup" title="Open Set lineups"><span className="k">Next lock</span><span className="v">{nextLock ? formatPacific(nextLock) : "—"}</span></Link>
@@ -274,6 +275,7 @@ export default function WeekCommand({ data, portfolioExtra }: { data: ProtoData;
           <Link className="cb-stat" href="/manager/review" title="Open the Review queue"><span className="k">Plans to review</span><span className="v">{data.plansWaiting}</span></Link>
           <button type="button" className="cb-stat" onClick={() => (setView("matchups"), setSheet(false))} title="Show win chances for every league"><span className="k">Expected wins</span><span className="v">{expectedWins == null ? "—" : expectedWins.toFixed(1)}</span></button>
         </div>
+        )}
 
         {view === "week" && (!kick || !pmap) && (
           <div className="cb-board" aria-busy="true" aria-label="Loading game times">
@@ -371,7 +373,9 @@ export default function WeekCommand({ data, portfolioExtra }: { data: ProtoData;
 
         {view === "portfolio" && (
           <>
-            <Portfolio leagues={active} />
+            <p className="cb-moved">
+              Records, playoff outlook, league breakdown and sync details are on <Link href="/manager/overview">Portfolio overview ›</Link>
+            </p>
             <ExposureMap exposure={data.exposure} pmap={pmap} leagueCount={active.length} leagues={data.leagues} />
             {portfolioExtra && <div className="cb-extra">{portfolioExtra}</div>}
           </>
@@ -388,7 +392,7 @@ export default function WeekCommand({ data, portfolioExtra }: { data: ProtoData;
   );
 }
 
-function Portfolio({ leagues }: { leagues: ProtoLeague[] }) {
+export function Portfolio({ leagues }: { leagues: ProtoLeague[] }) {
   const [only, setOnly] = useState<"all" | "in" | "out" | "fix">("all");
   const [all, setAll] = useState(false);
   const inSpot = (l: ProtoLeague) => !!(l.rank && l.playoffTeams && l.rank <= l.playoffTeams);
