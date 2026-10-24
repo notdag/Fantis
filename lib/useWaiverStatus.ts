@@ -18,6 +18,8 @@ import { usePlayerMap } from "@/lib/usePlayerMap";
 import { nextWaiverRun } from "@/lib/waiverSchedule";
 
 const DAY = 86_400_000;
+const isDaily = (settings: unknown) =>
+  !!settings && typeof settings === "object" && (settings as { settings?: { daily_waivers?: unknown } }).settings?.daily_waivers === 1;
 
 export type WaiverKind = "fa" | "waiver" | "unknown";
 export interface WaiverInfo {
@@ -98,10 +100,20 @@ export function useWaiverStatus(
     const now = Date.now();
     let leftMs = 0;
     // (a) dropped recently
-    const at = m.get(playerId);
-    if (at != null) leftMs = Math.max(leftMs, at + (clearDaysOf(leagueId) ?? 2) * DAY - now);
-    // (b) game lock: his game has started and this league's waivers haven't run since.
     const settings = settingsOf?.(leagueId);
+    const at = m.get(playerId);
+    if (at != null) {
+      let until = at + (clearDaysOf(leagueId) ?? 2) * DAY;
+      // Daily-waiver leagues: he clears at the first daily run after his waiver days are up, not at that instant
+      // (real data: 14 of 15 free-agent pickups of recently dropped players in daily leagues came after that run;
+      // weekly leagues do clear at the instant — 419/412 pickups either side of the next run).
+      if (isDaily(settings)) {
+        const run = nextWaiverRun(settings, new Date(until));
+        if (run) until = run.at.getTime();
+      }
+      leftMs = Math.max(leftMs, until - now);
+    }
+    // (b) game lock: his game has started and this league's waivers haven't run since.
     const team = pmap?.[playerId]?.t;
     if (settings && team) {
       if (kicks === undefined) return { kind: "unknown" }; // still loading
