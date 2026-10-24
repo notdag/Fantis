@@ -2482,8 +2482,10 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .av-cnt.wv{background:color-mix(in srgb,var(--amber) 16%,transparent);color:var(--amber)}
 .av-of{font-size:11.5px;color:var(--dim)}
 .av-pop{display:none;position:absolute;left:-10px;top:100%;z-index:20;padding-top:8px;width:400px;max-width:calc(100vw - 32px)}
-.av-free:hover .av-pop,.av-free.open .av-pop,.av-free:focus-within .av-pop{display:block}
-.av-pop>*{background:#151a24}
+@media (hover:hover){.av-free:hover .av-pop{display:block}}
+.av-pop .av-fl{background:#1b2230;border:1px solid #3a4558;border-radius:12px;box-shadow:0 18px 48px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.4);overflow:hidden}
+.av-pop .av-pophead,.av-pop .av-poplist,.av-pop .av-popgo{border:0}
+.av-pop .av-poplist{border-top:1px solid #2c3546;border-bottom:1px solid #2c3546}
 .av-pophead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid var(--line);border-bottom:0;border-radius:10px 10px 0 0;font-size:13px}
 .av-pophead b{color:var(--bone)}
 .av-pophead .av-tag{margin-left:4px}
@@ -2503,3 +2505,14 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .av-popgo:hover{background:#1c2331}
 .av-popgo:focus-visible{outline:2px solid var(--amber);outline-offset:-2px}
 @media (max-width:900px){.av-brow{grid-template-columns:minmax(0,1fr) auto auto}.av-brow>:nth-child(3),.av-brow>:nth-child(4),.av-brow>:nth-child(5){display:none}.av-pop{left:auto;right:-40px;width:340px}}
+.av-chev{font-size:10px;color:var(--dim);margin-left:2px}
+.av-free.open .av-chev{color:var(--amber)}
+.av-bitem.popped{background:#171d29;box-shadow:inset 3px 0 0 var(--amber)}
+.av-bexp{position:relative;padding:4px 14px 14px 52px;background:#171d29;border-top:0;box-shadow:inset 3px 0 0 var(--amber)}
+.av-bexp .av-fl{max-width:640px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel)}
+.av-bexp .av-pophead,.av-bexp .av-poplist,.av-bexp .av-popgo{border:0;border-radius:0}
+.av-bexp .av-poplist{border-top:1px solid var(--line-soft,#1c1f27);border-bottom:1px solid var(--line-soft,#1c1f27);max-height:340px}
+.av-bexpx{all:unset;cursor:pointer;position:absolute;top:10px;right:14px;font-size:12px;font-weight:700;color:var(--muted)}
+.av-bexpx:hover{color:var(--amber)}
+.av-bexpx:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+@media (max-width:900px){.av-bexp{padding-left:14px;padding-top:30px}}

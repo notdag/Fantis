@@ -9,7 +9,7 @@
 // to click drop down to see my current lineup … click on a player and it directs to set lineups") and a Lineup ▾ view of
 // your roster there; "Open on Set lineups" opens those leagues with + Add player already on him.
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getRosters } from "@/lib/sleeper";
 import { addDropFreeAgent, claimWaiver } from "@/lib/sleeperWrite";
 import { logActivity } from "@/lib/bulkOps";
@@ -236,41 +236,53 @@ function hoursText(h?: number) {
   return h < 1 ? "clears < 1h" : `clears ~${Math.round(h)}h`;
 }
 
+/** The leagues a board player is free in: FA first, then waivers, each with a Sleeper link. */
+function FreeList({ r, checking, onOpenPlayer }: { r: BoardRow; checking: boolean; onOpenPlayer: () => void }) {
+  return (
+    <div className="av-fl">
+      <div className="av-pophead">
+        <b>Free in {r.free} of your leagues</b>
+        <span>
+          {r.fa > 0 && <span className="av-tag fa">{r.fa} free agent</span>}
+          {r.wv > 0 && <span className="av-tag wv">{r.wv} on waivers</span>}
+        </span>
+      </div>
+      <ul className="av-poplist">
+        {r.where.map((w) => (
+          <li key={w.l.id}>
+            <span className={`av-dot ${w.kind}`} aria-hidden />
+            <LeagueLabel name={w.l.name} />
+            <span className={`av-ptag ${w.kind}`}>{w.kind === "fa" ? "FA · add now" : w.kind === "waiver" ? `Claim · ${hoursText(w.hours)}` : checking ? "checking…" : "free"}</span>
+            <a className="av-plink" href={sleeperTeamUrl(w.l.id)} target="_blank" rel="noopener noreferrer" title="Open this league in Sleeper">
+              Sleeper ↗
+            </a>
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="av-popgo" onClick={onOpenPlayer}>
+        Add / Claim from Fantis ›
+      </button>
+    </div>
+  );
+}
+
 /** "Free in" cell on the board: FA / waiver counts, with a hover (or tap) list of those leagues + Sleeper links. */
 function FreeCell({ r, total, checking, open, onToggle, onOpenPlayer }: { r: BoardRow; total: number; checking: boolean; open: boolean; onToggle: () => void; onOpenPlayer: () => void }) {
   const unknown = r.free - r.fa - r.wv;
   return (
     <div className={`av-free${open ? " open" : ""}`}>
-      <button type="button" className="av-freebtn" onClick={onToggle} aria-expanded={open} title="Show the leagues he's free in">
+      <button type="button" className="av-freebtn" onClick={onToggle} aria-expanded={open} title={open ? "Hide the league list" : "Show the leagues he's free in"}>
         {r.fa > 0 && <span className="av-cnt fa">{r.fa} FA</span>}
         {r.wv > 0 && <span className="av-cnt wv">{r.wv} claim</span>}
         {unknown > 0 && <span className="av-cnt">{unknown}{checking ? " …" : " ?"}</span>}
         <span className="av-of">of {total}</span>
+        <span className="av-chev" aria-hidden>{open ? "▴" : "▾"}</span>
       </button>
-      <div className="av-pop" role="dialog" aria-label={`Leagues where ${r.n} is free`}>
-        <div className="av-pophead">
-          <b>{r.n}</b>
-          <span>
-            {r.fa > 0 && <span className="av-tag fa">{r.fa} free agent</span>}
-            {r.wv > 0 && <span className="av-tag wv">{r.wv} on waivers</span>}
-          </span>
+      {!open && (
+        <div className="av-pop" role="tooltip">
+          <FreeList r={r} checking={checking} onOpenPlayer={onOpenPlayer} />
         </div>
-        <ul className="av-poplist">
-          {r.where.map((w) => (
-            <li key={w.l.id}>
-              <span className={`av-dot ${w.kind}`} aria-hidden />
-              <LeagueLabel name={w.l.name} />
-              <span className={`av-ptag ${w.kind}`}>{w.kind === "fa" ? "FA · add now" : w.kind === "waiver" ? `Claim · ${hoursText(w.hours)}` : checking ? "checking…" : "free"}</span>
-              <a className="av-plink" href={sleeperTeamUrl(w.l.id)} target="_blank" rel="noopener noreferrer" title="Open this league in Sleeper">
-                Sleeper ↗
-              </a>
-            </li>
-          ))}
-        </ul>
-        <button type="button" className="av-popgo" onClick={onOpenPlayer}>
-          Add / Claim from Fantis ›
-        </button>
-      </div>
+      )}
     </div>
   );
 }
@@ -309,15 +321,11 @@ export default function PlayerAvailability({ leagues, initialPlayer }: { leagues
 
   useEffect(() => {
     if (!popFor) return;
-    const close = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !(e.target as HTMLElement).closest?.(".av-free")) setPopFor(null);
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPopFor(null);
     };
-    document.addEventListener("mousedown", close);
     document.addEventListener("keydown", close);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", close);
-    };
+    return () => document.removeEventListener("keydown", close);
   }, [popFor]);
 
   const shownLeagues = useMemo(() => leagues.filter((l) => showBestBall || !l.bestBall), [leagues, showBestBall]);
@@ -621,7 +629,8 @@ export default function PlayerAvailability({ leagues, initialPlayer }: { leagues
                   <span className="av-r">Claim</span>
                 </div>
                 {boardShown.slice(0, limit).map((r) => (
-                  <div key={r.id} className={`av-brow av-bitem${popFor === r.id ? " popped" : ""}`}>
+                  <Fragment key={r.id}>
+                  <div className={`av-brow av-bitem${popFor === r.id ? " popped" : ""}`}>
                     <button type="button" className="av-bp" onClick={() => pick(r.id)} title="See every league he's free in, with Add / Claim">
                       <PlayerAvatar playerId={r.id} pos={r.p} size={34} />
                       <span>
@@ -645,6 +654,13 @@ export default function PlayerAvailability({ leagues, initialPlayer }: { leagues
                       </button>
                     </span>
                   </div>
+                  {popFor === r.id && (
+                    <div className="av-bexp">
+                      <FreeList r={r} checking={waiverLoading} onOpenPlayer={() => pick(r.id)} />
+                      <button type="button" className="av-bexpx" onClick={() => setPopFor(null)}>Close ✕</button>
+                    </div>
+                  )}
+                  </Fragment>
                 ))}
                 {boardShown.length === 0 && <p className="hint" style={{ padding: 14 }}>No player matches these filters.</p>}
               </div>
