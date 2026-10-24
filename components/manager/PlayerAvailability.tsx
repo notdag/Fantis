@@ -30,6 +30,7 @@ export interface AvailLeague {
   rosterId: number;
   bestBall: boolean;
   clearDays: number | null;
+  waiverSchedule: unknown; // { settings: { waiver_day_of_week, daily_waivers, daily_waivers_hour } } for the game-lock rule
   teams: Record<number, string>;
   rosterSize: number; // roster spots not counting IR (0 = unknown)
   faabBudget: number | null; // null = not a FAAB league
@@ -331,9 +332,11 @@ export default function PlayerAvailability({ leagues, initialPlayer }: { leagues
   const shownLeagues = useMemo(() => leagues.filter((l) => showBestBall || !l.bestBall), [leagues, showBestBall]);
   const bestBallCount = leagues.filter((l) => l.bestBall).length;
   const clearOf = useMemo(() => new Map(leagues.map((l) => [l.id, l.clearDays])), [leagues]);
+  const schedOf = useMemo(() => new Map(leagues.map((l) => [l.id, l.waiverSchedule])), [leagues]);
   const { statusOf, loading: waiverLoading } = useWaiverStatus(
     useMemo(() => leagues.map((l) => l.id), [leagues]),
-    (id) => clearOf.get(id) ?? null
+    (id) => clearOf.get(id) ?? null,
+    (id) => schedOf.get(id)
   );
 
   const loadPool = useCallback(async () => {

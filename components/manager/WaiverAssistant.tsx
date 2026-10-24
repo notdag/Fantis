@@ -351,7 +351,7 @@ export default function WaiverAssistant({
     const inner = st && typeof st === "object" ? (st as Record<string, unknown>).settings : null;
     const v = inner && typeof inner === "object" ? (inner as Record<string, unknown>).waiver_clear_days : null;
     return typeof v === "number" ? v : null;
-  });
+  }, (id) => multiAddSettingsByLeague.get(id));
 
   const searchResults = useMemo(() => {
     if (!pmap) return [];

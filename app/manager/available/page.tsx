@@ -48,6 +48,7 @@ export default async function AvailablePage({ searchParams }: { searchParams: Pr
       rosterId: rid,
       bestBall: isBestBall(lg.settings),
       clearDays: typeof s?.settings?.waiver_clear_days === "number" ? s.settings.waiver_clear_days : null,
+      waiverSchedule: { settings: pickSchedule(lg.settings) },
       rosterSize: rosterPositionsFromSettings(lg.settings).length,
       faabBudget: waiverBudget(lg.settings),
       bidMin: typeof s?.settings?.waiver_bid_min === "number" ? s.settings.waiver_bid_min : 0,
@@ -59,4 +60,14 @@ export default async function AvailablePage({ searchParams }: { searchParams: Pr
   if (order.size > 0) leagues.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity) || a.name.localeCompare(b.name));
   const initial = player && /^[A-Z0-9]{1,12}$/.test(player) ? player : null;
   return <PlayerAvailability leagues={leagues} initialPlayer={initial} />;
+}
+
+function pickSchedule(settings: unknown): Record<string, number> {
+  const inner = settings && typeof settings === "object" ? (settings as { settings?: Record<string, unknown> }).settings : undefined;
+  const out: Record<string, number> = {};
+  for (const k of ["waiver_day_of_week", "daily_waivers", "daily_waivers_hour"]) {
+    const v = inner?.[k];
+    if (typeof v === "number") out[k] = v;
+  }
+  return out;
 }
