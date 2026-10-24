@@ -15,6 +15,7 @@ import { useTradeValues } from "@/lib/useTradeValues";
 import { useFantasyCalcValues, fantasyCalcValue } from "@/lib/fantasyCalc";
 import { usePlayerMap } from "@/lib/usePlayerMap";
 import { posChipStyle } from "@/lib/players";
+import { PlayerLeaguesHover, PlayerLeaguesPanel, type PlayerLeagueRef } from "./PlayerLeaguesPop";
 import { computeStanding, type LeagueRosterRow } from "@/lib/leagueRank";
 import { IconFlag, IconCheck, IconUsers, IconCalendar, IconStar, IconArrowUp } from "./MgrIcons";
 import { StatCard, StatCardGrid } from "./StatCard";
@@ -138,6 +139,7 @@ export default function ManagerDashboard({
   const [breakdownTierFilter, setBreakdownTierFilter] = useState<"ALL" | PlayoffTierKey>("ALL");
   const [showAllBreakdown, setShowAllBreakdown] = useState(false);
   const [exposureView, setExposureView] = useState<"map" | "table">("map");
+  const [exposurePicked, setExposurePicked] = useState<string | null>(null);
   const [exposureQuery, setExposureQuery] = useState("");
   const [exposurePos, setExposurePos] = useState<"ALL" | "QB" | "RB" | "WR" | "TE">("ALL");
   const [exposureStatus, setExposureStatus] = useState<"ALL" | "INJURED" | "Questionable" | "Doubtful" | "Out" | "IR">("ALL");
@@ -319,7 +321,7 @@ export default function ManagerDashboard({
   const exposure = useMemo(() => {
     const map = new Map<
       string,
-      { playerId: string; name: string; pos: string; team: string; inj: string | null; count: number; fantisValue: number; fcValue: number; leagueNames: string[] }
+      { playerId: string; name: string; pos: string; team: string; inj: string | null; count: number; fantisValue: number; fcValue: number; leagueRefs: PlayerLeagueRef[] }
     >();
     let leaguesWithRoster = 0;
     for (const r of rosters) {
@@ -340,10 +342,10 @@ export default function ManagerDashboard({
           count: 0,
           fantisValue: tradeValues[entry.n]?.value ?? 0,
           fcValue: fcValues ? fantasyCalcValue(fcValues, { name: entry.n, pos: entry.p }) : 0,
-          leagueNames: [],
+          leagueRefs: [],
         };
         row.count += 1;
-        if (lg) row.leagueNames.push(lg.name);
+        if (lg) row.leagueRefs.push({ id: lg.id, name: lg.name });
         map.set(id, row);
       }
     }
@@ -805,6 +807,12 @@ export default function ManagerDashboard({
               </select>
             </div>
 
+            {(() => {
+              const row = exposurePicked ? exposure.rows.find((r) => r.playerId === exposurePicked) : null;
+              return row ? (
+                <PlayerLeaguesPanel playerId={row.playerId} name={row.name} pos={row.pos} team={row.team} leagues={row.leagueRefs} onClose={() => setExposurePicked(null)} />
+              ) : null;
+            })()}
             {exposureFiltered.length === 0 ? (
               <p className="hint">No players match these filters.</p>
             ) : exposureView === "table" ? (
@@ -817,7 +825,7 @@ export default function ManagerDashboard({
                   <span style={{ minWidth: 60, textAlign: "right" }}>Leagues</span>
                 </TableHeaderRow>
                 {exposureFiltered.map((row) => (
-                  <TableRow key={row.playerId}>
+                  <TableRow key={row.playerId} as="button" highlight={exposurePicked === row.playerId} onClick={() => setExposurePicked((p) => (p === row.playerId ? null : row.playerId))}>
                     <PlayerAvatar playerId={row.playerId} pos={row.pos} size={26} />
                     <span className="tname" style={{ flex: 1 }}>{row.name}</span>
                     <span className="portmeta" style={{ minWidth: 60, textAlign: "right" }}>
@@ -852,9 +860,13 @@ export default function ManagerDashboard({
                           {rows.map((row) => {
                             const size = row.count >= 6 ? 56 : row.count >= 3 ? 46 : 36;
                             return (
-                              <div
-                                key={row.playerId}
-                                title={`${row.name} — ${row.count} of ${exposure.totalLeagues} leagues`}
+                              <PlayerLeaguesHover key={row.playerId} name={row.name} leagues={row.leagueRefs}>
+                              <button
+                                type="button"
+                                className={`plp-icon${exposurePicked === row.playerId ? " on" : ""}`}
+                                onClick={() => setExposurePicked((p) => (p === row.playerId ? null : row.playerId))}
+                                aria-pressed={exposurePicked === row.playerId}
+                                aria-label={`${row.name} — ${row.count} of ${exposure.totalLeagues} leagues. Show his leagues`}
                                 style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, width: 64 }}
                               >
                                 <div style={{ position: "relative" }}>
@@ -882,7 +894,8 @@ export default function ManagerDashboard({
                                 >
                                   {row.name}
                                 </span>
-                              </div>
+                              </button>
+                              </PlayerLeaguesHover>
                             );
                           })}
                         </div>

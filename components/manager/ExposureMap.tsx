@@ -1,19 +1,38 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
-import type { ProtoExposure } from "@/lib/protoData";
+import type { ProtoExposure, ProtoLeague } from "@/lib/protoData";
+import { PlayerLeaguesHover, PlayerLeaguesPanel, type PlayerLeagueRef } from "./PlayerLeaguesPop";
 import type { PlayerMap } from "@/lib/types";
 import { playerPhotoUrl } from "@/lib/sleeper";
 
 // Player exposure (StatChasers-style bubble map): every player you roster, sized by how many of your in-season leagues
-// hold him, grouped by position; a dot marks a real injury designation. Clicking opens Find-a-player for him.
+// hold him, grouped by position; a dot marks a real injury designation. Hovering lists his leagues; clicking pins that
+// list (with Lineup / Sleeper links and "Adjust in Set lineups", which filters Set lineups to his leagues).
 const POS = ["QB", "RB", "WR", "TE"] as const;
 const POS_COLOR: Record<string, string> = { QB: "#5FDA9C", RB: "#59B4E8", WR: "#F0808A", TE: "#F0B876" };
 const LABEL: Record<string, string> = { QB: "Quarterbacks", RB: "Running backs", WR: "Wide receivers", TE: "Tight ends" };
 
-export default function ExposureMap({ exposure, pmap, leagueCount }: { exposure: ProtoExposure[]; pmap: PlayerMap | null; leagueCount: number }) {
+export default function ExposureMap({ exposure, pmap, leagueCount, leagues }: { exposure: ProtoExposure[]; pmap: PlayerMap | null; leagueCount: number; leagues: ProtoLeague[] }) {
   const [pos, setPos] = useState<string>("ALL");
+  const [picked, setPicked] = useState<string | null>(null);
+  // player id -> the (non-best-ball) leagues he's on, with where he sits — same scope as the exposure counts.
+  const where = useMemo(() => {
+    const m = new Map<string, PlayerLeagueRef[]>();
+    for (const l of leagues) {
+      if (l.bestBall) continue;
+      const add = (id: string, spot: PlayerLeagueRef["spot"]) => {
+        if (!id || id === "0") return;
+        m.set(id, [...(m.get(id) ?? []), { id: l.id, name: l.name, spot }]);
+      };
+      for (const id of l.starters) add(id, "starting");
+      for (const id of l.bench) add(id, "bench");
+      for (const id of l.reserve) add(id, "IR");
+    }
+    return m;
+  }, [leagues]);
+  const pickedP = picked ? pmap?.[picked] : null;
+  const toggle = (id: string) => setPicked((p) => (p === id ? null : id));
   const [status, setStatus] = useState<"all" | "injured">("all");
   const [view, setView] = useState<"map" | "table">("map");
   const by = useMemo(() => {
@@ -39,7 +58,7 @@ export default function ExposureMap({ exposure, pmap, leagueCount }: { exposure:
           <button className={view === "table" ? "on" : ""} onClick={() => setView("table")}>Table</button>
         </div>
       </div>
-      <p className="xm-note">How many of your {leagueCount} in-season leagues roster each player (best ball left out). Dot = injury designation.</p>
+      <p className="xm-note">How many of your {leagueCount} in-season leagues roster each player (best ball left out). Dot = injury designation. Hover a player to see his leagues; click to pin them with links.</p>
       <div className="xm-filters">
         {["ALL", ...POS].map((p) => (
           <button key={p} className={`chip-filter ${pos === p ? "on" : ""}`} onClick={() => setPos(p)}>{p === "ALL" ? "All" : p}</button>
@@ -49,6 +68,9 @@ export default function ExposureMap({ exposure, pmap, leagueCount }: { exposure:
         <button className={`chip-filter ${status === "injured" ? "on" : ""}`} onClick={() => setStatus("injured")}>Injured {injuredCount}</button>
       </div>
       {!pmap && <p className="xm-note">Loading players…</p>}
+      {picked && pickedP && (
+        <PlayerLeaguesPanel playerId={picked} name={pickedP.n} pos={pickedP.p} team={pickedP.t} leagues={where.get(picked) ?? []} onClose={() => setPicked(null)} />
+      )}
       {pmap && view === "map" && (
         <div className="xm-grid" style={{ gridTemplateColumns: cols.length === 1 ? "1fr" : ".8fr 1.4fr 1.4fr .8fr" }}>
           {cols.map((p) => (
@@ -58,7 +80,8 @@ export default function ExposureMap({ exposure, pmap, leagueCount }: { exposure:
                 {by[p].slice(0, cols.length === 1 ? 80 : p === "RB" || p === "WR" ? 32 : 14).map((b) => {
                   const d = 36 + Math.round(58 * Math.sqrt(b.n / max));
                   return (
-                    <Link key={b.id} href={`/manager/player?playerId=${b.id}`} className="xm-b" style={{ width: d, height: d }} title={`${b.name} (${b.team}) — on ${b.n} of your rosters, starting in ${b.s}${b.inj ? ` · ${b.inj}` : ""}`}>
+                    <PlayerLeaguesHover key={b.id} name={b.name} leagues={where.get(b.id) ?? []}>
+                    <button type="button" className={`xm-b${picked === b.id ? " on" : ""}`} style={{ width: d, height: d }} onClick={() => toggle(b.id)} aria-pressed={picked === b.id} aria-label={`${b.name} (${b.team}) — on ${b.n} of your rosters, starting in ${b.s}${b.inj ? ` · ${b.inj}` : ""}. Show his leagues`}>
                       {d > 56 && (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={playerPhotoUrl(b.id)} alt="" loading="lazy" />
@@ -66,7 +89,8 @@ export default function ExposureMap({ exposure, pmap, leagueCount }: { exposure:
                       <span className="nm">{b.name.split(" ").slice(-1)[0]}</span>
                       <span className="ct">{b.n}</span>
                       {b.inj && <span className={`inj ${/out|ir|doubt/i.test(b.inj) ? "r" : ""}`} />}
-                    </Link>
+                    </button>
+                    </PlayerLeaguesHover>
                   );
                 })}
                 {by[p].length === 0 && <p className="xm-note">None.</p>}
@@ -89,7 +113,7 @@ export default function ExposureMap({ exposure, pmap, leagueCount }: { exposure:
             .sort((a, b) => b.n - a.n)
             .slice(0, 150)
             .map((b) => (
-              <Link key={b.id} href={`/manager/player?playerId=${b.id}`} className="mgrrow">
+              <button type="button" key={b.id} className={`mgrrow xm-trow${picked === b.id ? " on" : ""}`} onClick={() => toggle(b.id)} title="Show his leagues">
                 <span style={{ flex: 1, display: "flex", gap: 10, alignItems: "center", minWidth: 0 }}>
                   <span className="xm-pos" style={{ ["--pc" as string]: POS_COLOR[b.pos] }}>{b.pos}</span>
                   <span className="tname">{b.name}</span>
@@ -99,7 +123,7 @@ export default function ExposureMap({ exposure, pmap, leagueCount }: { exposure:
                 <span className="portmeta" style={{ minWidth: 80, textAlign: "right" }}>{Math.round((b.n / Math.max(1, leagueCount)) * 100)}%</span>
                 <span className="portmeta" style={{ minWidth: 80, textAlign: "right" }}>{b.s}</span>
                 <span className="portmeta" style={{ minWidth: 110, textAlign: "right", color: b.inj ? "var(--amber)" : undefined }}>{b.inj ?? "—"}</span>
-              </Link>
+              </button>
             ))}
         </div>
       )}

@@ -372,7 +372,7 @@ export default function WeekCommand({ data, portfolioExtra }: { data: ProtoData;
         {view === "portfolio" && (
           <>
             <Portfolio leagues={active} />
-            <ExposureMap exposure={data.exposure} pmap={pmap} leagueCount={active.length} />
+            <ExposureMap exposure={data.exposure} pmap={pmap} leagueCount={active.length} leagues={data.leagues} />
             {portfolioExtra && <div className="cb-extra">{portfolioExtra}</div>}
           </>
         )}
