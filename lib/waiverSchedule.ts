@@ -70,9 +70,11 @@ function num(settings: unknown, key: string): number | null {
 
 export function nextWaiverRun(settings: unknown, now: Date): WaiverRun | null {
   const dow = num(settings, "waiver_day_of_week");
-  const hour = num(settings, "daily_waivers_hour") ?? 0;
-  if (dow == null || dow < 0 || dow > 6 || hour < 0 || hour > 23) return null;
   const daily = num(settings, "daily_waivers") === 1;
+  // Weekly leagues run at 00:00 PT on their day; `daily_waivers_hour` only applies to daily leagues
+  // (checked 2026-10-24: 9 weekly leagues with hour 21 all processed Wed 12:00 AM PT, same as hour 0).
+  const hour = daily ? (num(settings, "daily_waivers_hour") ?? 0) : 0;
+  if (dow == null || dow < 0 || dow > 6 || hour < 0 || hour > 23) return null;
   const jsDay = (dow + 1) % 7; // 0=Mon → JS 1; 6=Sun → JS 0
 
   const nowWall = wallInPacific(now);

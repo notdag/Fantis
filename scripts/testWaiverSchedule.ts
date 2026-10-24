@@ -16,10 +16,15 @@ ok(r?.at.toISOString() === "2026-10-07T07:00:00.000Z", "one minute before → th
 r = nextWaiverRun(wedMidnight, new Date("2026-10-07T07:00:00Z")); // exactly at the run
 ok(r?.at.toISOString() === "2026-10-14T07:00:00.000Z", "at/after the run → next week");
 
-// dow=1 (Tuesday), hr=21 → Tue 21:00 PT = Wed 04:00 UTC. Real: processed Wed 04:0x UTC.
-const tue9pm = L({ waiver_day_of_week: 1, daily_waivers_hour: 21, daily_waivers: 0 });
-r = nextWaiverRun(tue9pm, new Date("2026-10-05T12:00:00Z"));
-ok(r?.at.toISOString() === "2026-10-07T04:00:00.000Z", "Tue 21:00 PT = Wed 04:00 UTC", r?.at.toISOString());
+// Weekly league with hr=21: the hour is ignored — weekly runs are 00:00 PT on the day (checked 2026-10-24: 9 such
+// leagues all processed Wed 12:00 AM PT). dow=1 → Tue 00:00 PT = Tue 07:00 UTC.
+const weekly21 = L({ waiver_day_of_week: 1, daily_waivers_hour: 21, daily_waivers: 0 });
+r = nextWaiverRun(weekly21, new Date("2026-10-05T12:00:00Z"));
+ok(r?.at.toISOString() === "2026-10-06T07:00:00.000Z", "weekly: hour ignored, Tue 00:00 PT", r?.at.toISOString());
+// Daily league, hr=21: 21:00 PT = 04:00 UTC next day (real: processed 04:0x UTC).
+const daily21 = L({ waiver_day_of_week: 1, daily_waivers_hour: 21, daily_waivers: 1 });
+r = nextWaiverRun(daily21, new Date("2026-10-05T12:00:00Z"));
+ok(r?.at.toISOString() === "2026-10-06T04:00:00.000Z" && !!r.approximate, "daily: Mon 21:00 PT = Tue 04:00 UTC", r?.at.toISOString());
 
 // Winter (PST, UTC-8): same settings shift one hour later in UTC.
 r = nextWaiverRun(wedMidnight, new Date("2026-12-01T12:00:00Z")); // Tue Dec 1
