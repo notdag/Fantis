@@ -5,7 +5,7 @@
 // whether it's an instant free-agent add or a waiver claim: we try the add first and, if Sleeper says the player is on
 // waivers, place a claim with the bid instead (same pattern as Mass Add). Right before sending, the league is re-read
 // so we never add someone who was just taken or drop someone who's already gone.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getRosters, getTrendingAdds, type TrendingPlayer } from "@/lib/sleeper";
 import { addDropFreeAgent, claimWaiver } from "@/lib/sleeperWrite";
 import { logActivity } from "@/lib/bulkOps";
@@ -51,12 +51,14 @@ export default function AddPlayerPanel(props: {
   faabLeft: number | null;
   /** Pending claims in this league that have NO drop (they're counting on an open spot); null = unknown. */
   noDropClaims?: number | null;
+  /** Open with this player already picked (from "Where's he available" → Set lineups). */
+  initialPick?: string | null;
   onDone: () => void;
 }) {
   const { pmap, projOf, allRostered, token, faabLeft, players, reserve, lineup, locked } = props;
   const [trending, setTrending] = useState<TrendingPlayer[]>([]);
   const [q, setQ] = useState("");
-  const [pick, setPick] = useState<string | null>(null);
+  const [pick, setPick] = useState<string | null>(props.initialPick ?? null);
   const [drop, setDrop] = useState<string>("");
   const [bid, setBid] = useState<number>(() => bidMinOf(props.settings));
   const [busy, setBusy] = useState(false);
@@ -131,6 +133,15 @@ export default function AddPlayerPanel(props: {
     const rk = (id: string) => pmap?.[id]?.rk ?? 99999;
     return active.sort((a, b) => benchFirst(a) - benchFirst(b) || rk(b) - rk(a));
   }, [players, reserve, lineup, locked, pmap]);
+
+  // A pre-picked player gets the same default drop as a tapped one.
+  const preDropped = useRef(false);
+  useEffect(() => {
+    // Waits for the player list: before it loads every rank is "unranked" and the weakest-first order is meaningless.
+    if (preDropped.current || !props.initialPick || !pmap || dropOptions.length === 0) return;
+    preDropped.current = true;
+    setDrop(full || spotsLeft <= 0 ? dropOptions[0] ?? "" : "");
+  }, [props.initialPick, pmap, dropOptions, full, spotsLeft]);
 
   const choose = (id: string) => {
     setPick(id);

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
-import { isBestBall } from "@/lib/manager";
+import { isBestBall, rosterPositionsFromSettings, waiverBudget } from "@/lib/manager";
 import { getStateCached } from "@/lib/stateCache";
 import { sleeperLeagueOrder } from "@/lib/sleeperOrder";
 import PlayerAvailability, { type AvailLeague } from "@/components/manager/PlayerAvailability";
@@ -41,13 +41,16 @@ export default async function AvailablePage({ searchParams }: { searchParams: Pr
   for (const lg of leagueRows) {
     const rid = mine.get(lg.id);
     if (rid == null) continue;
-    const s = lg.settings as { settings?: { waiver_clear_days?: number } } | null;
+    const s = lg.settings as { settings?: { waiver_clear_days?: number; waiver_bid_min?: number } } | null;
     leagues.push({
       id: lg.id,
       name: lg.name,
       rosterId: rid,
       bestBall: isBestBall(lg.settings),
       clearDays: typeof s?.settings?.waiver_clear_days === "number" ? s.settings.waiver_clear_days : null,
+      rosterSize: rosterPositionsFromSettings(lg.settings).length,
+      faabBudget: waiverBudget(lg.settings),
+      bidMin: typeof s?.settings?.waiver_bid_min === "number" ? s.settings.waiver_bid_min : 0,
       teams: teams.get(lg.id) ?? {},
     });
   }

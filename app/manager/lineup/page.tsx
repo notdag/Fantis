@@ -11,8 +11,8 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function SetLineupPage({ searchParams }: { searchParams: Promise<{ league?: string; walk?: string; player?: string }> }) {
-  const { league: initialId, walk, player } = await searchParams;
+export default async function SetLineupPage({ searchParams }: { searchParams: Promise<{ league?: string; walk?: string; player?: string; add?: string; leagues?: string }> }) {
+  const { league: initialId, walk, player, add, leagues: addLeagues } = await searchParams;
   if (!process.env.DATABASE_URL) {
     return (
       <section className="sec">
@@ -61,6 +61,11 @@ export default async function SetLineupPage({ searchParams }: { searchParams: Pr
   if (order.size > 0) leagues.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity) || a.name.localeCompare(b.name));
   return <LineupDesk leagues={leagues} week={week} season={season} initialId={initialId ?? null} initialWalk={walk === "alerts" || walk === "all" ? walk : null}
       initialPlayers={(player ?? "").split(",").filter((p) => /^[A-Z0-9]{1,12}$/.test(p)).slice(0, 30)}
+      initialAdd={
+        add && /^[A-Z0-9]{1,12}$/.test(add)
+          ? { player: add, leagues: (addLeagues ?? "").split(",").filter((x) => /^[0-9]{1,25}$/.test(x)).slice(0, 300) }
+          : null
+      }
     />;
 }
 

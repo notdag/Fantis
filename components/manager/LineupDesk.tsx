@@ -167,6 +167,7 @@ export default function LineupDesk({
   initialId,
   initialWalk = null,
   initialPlayers = [],
+  initialAdd = null,
 }: {
   leagues: DeskLeague[];
   week: number;
@@ -174,6 +175,8 @@ export default function LineupDesk({
   initialId: string | null;
   initialWalk?: "alerts" | "all" | null;
   initialPlayers?: string[]; // ?player=<id>,<id>: show only the leagues where you have any of these players
+  // ?add=<id>&leagues=a,b,c (from "Where's he available"): only those leagues, each opening with + Add player on him.
+  initialAdd?: { player: string; leagues: string[] } | null;
 }) {
   const { pmap, refresh, refreshing, updatedAt, newsAt } = usePlayerMap();
   const [q, setQ] = useState("");
@@ -201,8 +204,14 @@ export default function LineupDesk({
   // One picked player tapped: only his leagues (and, with "Not starting", only where HE is on the bench).
   const [pFocus, setPFocus] = useState<string | null>(null);
   const [pQ, setPQ] = useState("");
+  const [addMode, setAddMode] = useState(initialAdd);
+  const addSet = useMemo(() => new Set(addMode?.leagues ?? []), [addMode]);
   const [activeId, setActiveId] = useState<string | null>(() => {
     if (initialId && leagues.some((l) => l.id === initialId)) return initialId;
+    if (initialAdd) {
+      const first = leagues.find((l) => initialAdd.leagues.includes(l.id));
+      if (first) return first.id;
+    }
     if (initialPlayers.length) {
       const first = leagues.find((l) => initialPlayers.some((p) => l.players.includes(p)));
       if (first) return first.id;
@@ -425,12 +434,13 @@ export default function LineupDesk({
         (!onlyInj || injOk(l.id)) &&
         (!onlyRoom || roomLeagues.has(l.id)) &&
         (!onlyLook || lookMap.has(l.id)) &&
+        (!addMode || addSet.has(l.id)) &&
         (!player ||
           (pFocus
             ? !!roleIn.get(l.id)?.some(([p, r]) => p === pFocus && (!pNotStart || r === "bench"))
             : roleIn.has(l.id) && (!pNotStart || notStarting(l.id))))
     );
-  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, player, roleIn, pNotStart, notStarting, pFocus]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
 
   // Players you roster anywhere, for the "Filter by player" search (most leagues first).
   const exposure = useMemo(() => {
@@ -556,7 +566,7 @@ export default function LineupDesk({
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore from localStorage after hydration
       if (Array.isArray(g)) setGroups(g.filter((x) => x && typeof x.name === "string" && Array.isArray(x.ids)));
       const v = JSON.parse(window.localStorage.getItem(FILTERS_KEY) ?? "null") as SavedFilters | null;
-      if (!v) return;
+      if (!v || initialAdd) return; // add mode shows exactly the leagues it was opened with
       setOnlyIssues(!!v.onlyIssues);
       setOnlyInj(!!v.onlyInj);
       if (typeof v.injMin === "number") setInjMin(v.injMin);
@@ -578,7 +588,7 @@ export default function LineupDesk({
     const v: SavedFilters = { onlyIssues, onlyInj, injMin, injWithIr, injFewer, onlyRoom, walkMode, players, pNotStart };
     try { window.localStorage.setItem(FILTERS_KEY, JSON.stringify(v)); } catch { /* storage blocked */ }
   }, [onlyIssues, onlyInj, injMin, injWithIr, injFewer, onlyRoom, walkMode, players, pNotStart]);
-  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || player || pNotStart || !!q;
+  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || player || pNotStart || !!q || !!addMode;
   const resetFilters = () => {
     setOnlyIssues(false);
     setOnlyInj(false);
@@ -587,6 +597,7 @@ export default function LineupDesk({
     setQ("");
     setPFocus(null);
     setPicked([]);
+    setAddMode(null);
   };
 
 
@@ -1213,6 +1224,16 @@ export default function LineupDesk({
           </div>
         </aside>
         <div className="ldk-main">
+          {addMode && (
+            <div className="ldk-addmode">
+              <span>
+                Adding <b>{pmap?.[addMode.player]?.n ?? "player"}</b> · {shown.length} league{shown.length === 1 ? "" : "s"} where he was free
+                {idx >= 0 ? ` · ${idx + 1} of ${nav.length}` : ""} — + Add player is open on him below; ‹ › for the next league
+              </span>
+              <Link href={`/manager/available?player=${addMode.player}`} className="ldk-addback">‹ Back to the list</Link>
+              <button type="button" className="link" onClick={() => setAddMode(null)}>Exit</button>
+            </div>
+          )}
           <div className="ldk-mobtools">
             {playerTools}
             {filterTools}
@@ -1233,7 +1254,8 @@ export default function LineupDesk({
               onIssues={reportIssues}
               onRefreshAll={liveState.reload}
               walk={walkInfo}
-              focusPlayers={players}
+              focusPlayers={addMode ? [addMode.player] : players}
+              addPlayer={addMode && addSet.has(active.id) ? addMode.player : undefined}
               position={idx >= 0 ? `${idx + 1} of ${nav.length}` : undefined}
             />
           )}

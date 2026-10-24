@@ -202,6 +202,7 @@ export default function SleeperLineup(props: {
   onRefreshAll?: () => void; // re-read every league's live roster too (Set lineups list), not just this one
   walk?: WalkInfo;
   focusPlayers?: string[]; // highlight these players (Set lineups player filter)
+  addPlayer?: string; // open "+ Add player" with this player picked (Set lineups add mode)
   position?: string; // "3 of 210"
   showSwitcher?: boolean;
 }) {
@@ -254,6 +255,7 @@ function LineupBody({
   onRefreshAll,
   walk,
   focusPlayers,
+  addPlayer,
   position,
   pmap,
   ranks,
@@ -272,6 +274,7 @@ function LineupBody({
   onRefreshAll?: () => void; // re-read every league's live roster too (Set lineups list), not just this one
   walk?: WalkInfo;
   focusPlayers?: string[]; // highlight these players (Set lineups player filter)
+  addPlayer?: string; // open "+ Add player" with this player picked (Set lineups add mode)
   position?: string;
   pmap: PlayerMap | null;
   ranks: Map<string, CuratedRank> | null;
@@ -314,7 +317,9 @@ function LineupBody({
   const [irBusy, setIrBusy] = useState<string | null>(null);
   const [irMsg, setIrMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [swapOpen, setSwapOpen] = useState<string | null>(null); // player whose IR-swap picker is open
-  const [adding, setAdding] = useState(false);
+  // Add mode (from "Where's he available"): each league opens with + Add player already open on that player
+  // (LineupBody is keyed by league, so this runs per league).
+  const [adding, setAdding] = useState(!!addPlayer);
   // This league's pending waiver claims (read by LineupClaims; null = not read / no token).
   const [claims, setClaims] = useState<Claim[] | null>(null);
   const [cardId, setCardId] = useState<string | null>(null);
@@ -1274,6 +1279,8 @@ function LineupBody({
       {irMsg && <div className={irMsg.ok ? "sl-note ok" : "err"} style={{ margin: "0 18px 10px" }}>{irMsg.text}</div>}
       {adding && (
         <AddPlayerPanel
+          key={`${league.id}:${addPlayer ?? ""}`}
+          initialPick={addPlayer ?? null}
           leagueId={league.id}
           leagueName={league.name}
           rosterId={league.rosterId}
