@@ -226,8 +226,54 @@ interface LeaguePool {
   mine: MyRoster | null;
 }
 type BoardSort = "rostered" | "free" | "rank" | "you";
+type FreeSpot = { l: AvailLeague; kind: "fa" | "waiver" | "unknown"; hours?: number };
+type BoardRow = { id: string; n: string; p: string; t: string; inj: string | null; rk: number; rostered: number; mine: number; free: number; fa: number; wv: number; where: FreeSpot[]; pct: number };
 const BOARD_POS = ["QB", "RB", "WR", "TE"] as const;
 const LONG_OUT = new Set(["IR", "PUP", "Sus", "NA", "DNR"]);
+
+function hoursText(h?: number) {
+  if (h == null) return "on waivers";
+  return h < 1 ? "clears < 1h" : `clears ~${Math.round(h)}h`;
+}
+
+/** "Free in" cell on the board: FA / waiver counts, with a hover (or tap) list of those leagues + Sleeper links. */
+function FreeCell({ r, total, checking, open, onToggle, onOpenPlayer }: { r: BoardRow; total: number; checking: boolean; open: boolean; onToggle: () => void; onOpenPlayer: () => void }) {
+  const unknown = r.free - r.fa - r.wv;
+  return (
+    <div className={`av-free${open ? " open" : ""}`}>
+      <button type="button" className="av-freebtn" onClick={onToggle} aria-expanded={open} title="Show the leagues he's free in">
+        {r.fa > 0 && <span className="av-cnt fa">{r.fa} FA</span>}
+        {r.wv > 0 && <span className="av-cnt wv">{r.wv} claim</span>}
+        {unknown > 0 && <span className="av-cnt">{unknown}{checking ? " …" : " ?"}</span>}
+        <span className="av-of">of {total}</span>
+      </button>
+      <div className="av-pop" role="dialog" aria-label={`Leagues where ${r.n} is free`}>
+        <div className="av-pophead">
+          <b>{r.n}</b>
+          <span>
+            {r.fa > 0 && <span className="av-tag fa">{r.fa} free agent</span>}
+            {r.wv > 0 && <span className="av-tag wv">{r.wv} on waivers</span>}
+          </span>
+        </div>
+        <ul className="av-poplist">
+          {r.where.map((w) => (
+            <li key={w.l.id}>
+              <span className={`av-dot ${w.kind}`} aria-hidden />
+              <LeagueLabel name={w.l.name} />
+              <span className={`av-ptag ${w.kind}`}>{w.kind === "fa" ? "FA · add now" : w.kind === "waiver" ? `Claim · ${hoursText(w.hours)}` : checking ? "checking…" : "free"}</span>
+              <a className="av-plink" href={sleeperTeamUrl(w.l.id)} target="_blank" rel="noopener noreferrer" title="Open this league in Sleeper">
+                Sleeper ↗
+              </a>
+            </li>
+          ))}
+        </ul>
+        <button type="button" className="av-popgo" onClick={onOpenPlayer}>
+          Add / Claim from Fantis ›
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export default function PlayerAvailability({ leagues, initialPlayer }: { leagues: AvailLeague[]; initialPlayer: string | null }) {
   const { pmap } = usePlayerMap();
@@ -250,6 +296,8 @@ export default function PlayerAvailability({ leagues, initialPlayer }: { leagues
   const [notMine, setNotMine] = useState(false);
   const [sortBy, setSortBy] = useState<BoardSort>("rostered");
   const [limit, setLimit] = useState(60);
+  const [onlyFa, setOnlyFa] = useState(false);
+  const [popFor, setPopFor] = useState<string | null>(null);
   const runId = useRef(0);
 
   useEffect(() => {
@@ -258,6 +306,19 @@ export default function PlayerAvailability({ leagues, initialPlayer }: { leagues
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from this browser's storage on mount
     setToken(t && d && !isExpired(d) ? t : null);
   }, []);
+
+  useEffect(() => {
+    if (!popFor) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !(e.target as HTMLElement).closest?.(".av-free")) setPopFor(null);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [popFor]);
 
   const shownLeagues = useMemo(() => leagues.filter((l) => showBestBall || !l.bestBall), [leagues, showBestBall]);
   const bestBallCount = leagues.filter((l) => l.bestBall).length;
@@ -362,22 +423,34 @@ export default function PlayerAvailability({ leagues, initialPlayer }: { leagues
         if (rid === l.rosterId) x.mine++;
       }
     }
-    const out: { id: string; n: string; p: string; t: string; inj: string | null; rk: number; rostered: number; mine: number; free: number; pct: number }[] = [];
+    const out: BoardRow[] = [];
     for (const [id, x] of stats) {
       const e = pmap[id];
       if (!e || !(BOARD_POS as readonly string[]).includes(e.p)) continue;
       const free = total - x.rostered;
       if (free <= 0) continue;
-      out.push({ id, n: e.n, p: e.p, t: e.t, inj: e.inj ?? null, rk: e.rk ?? 99999, rostered: x.rostered, mine: x.mine, free, pct: Math.floor((x.rostered / total) * 100) });
+      // Which leagues he's free in, split into instant adds (free agent) and waiver claims.
+      const where: FreeSpot[] = [];
+      for (const l of readLeagues) {
+        if (pool.get(l.id)!.owners.has(id)) continue;
+        const st = statusOf(l.id, id);
+        where.push({ l, kind: st.kind, hours: st.hoursLeft });
+      }
+      const rankK = (k: FreeSpot["kind"]) => (k === "fa" ? 0 : k === "waiver" ? 1 : 2);
+      where.sort((a, b) => rankK(a.kind) - rankK(b.kind) || (a.hours ?? 0) - (b.hours ?? 0));
+      const fa = where.filter((w) => w.kind === "fa").length;
+      const wv = where.filter((w) => w.kind === "waiver").length;
+      out.push({ id, n: e.n, p: e.p, t: e.t, inj: e.inj ?? null, rk: e.rk ?? 99999, rostered: x.rostered, mine: x.mine, free, fa, wv, where, pct: Math.floor((x.rostered / total) * 100) });
     }
     return out;
-  }, [pool, pmap, readLeagues]);
+  }, [pool, pmap, readLeagues, statusOf]);
 
   const boardShown = useMemo(() => {
     const t = bq.trim().toLowerCase();
     const list = board.filter(
       (r) =>
         r.free >= minFree &&
+        (!onlyFa || r.fa > 0) &&
         (bpos.size === 0 || bpos.has(r.p)) &&
         (!hideHurt || !LONG_OUT.has(r.inj ?? "")) &&
         (!notMine || r.mine === 0) &&
@@ -385,12 +458,12 @@ export default function PlayerAvailability({ leagues, initialPlayer }: { leagues
     );
     const by: Record<BoardSort, (a: (typeof list)[number], b: (typeof list)[number]) => number> = {
       rostered: (a, b) => b.pct - a.pct || a.rk - b.rk,
-      free: (a, b) => b.free - a.free || b.pct - a.pct,
+      free: (a, b) => b.free - a.free || b.fa - a.fa || b.pct - a.pct,
       rank: (a, b) => a.rk - b.rk,
       you: (a, b) => b.mine - a.mine || b.pct - a.pct,
     };
     return list.sort(by[sortBy]);
-  }, [board, bq, minFree, bpos, hideHurt, notMine, sortBy]);
+  }, [board, bq, minFree, bpos, hideHurt, notMine, sortBy, onlyFa]);
 
   // ---- One player ----
   const p = playerId ? pmap?.[playerId] : null;
@@ -523,6 +596,9 @@ export default function PlayerAvailability({ leagues, initialPlayer }: { leagues
               <option value={10}>10+ leagues</option>
               <option value={25}>25+ leagues</option>
             </select>
+            <button type="button" className={`chip-filter ${onlyFa ? "on" : ""}`} onClick={() => setOnlyFa((v) => !v)} title="Only players who are a free agent (instant add, no claim) in at least one league">
+              Free agent somewhere
+            </button>
             <button type="button" className={`chip-filter ${notMine ? "on" : ""}`} onClick={() => setNotMine((v) => !v)} title="Only players you don't have in any league">
               New to me
             </button>
@@ -545,7 +621,7 @@ export default function PlayerAvailability({ leagues, initialPlayer }: { leagues
                   <span className="av-r">Claim</span>
                 </div>
                 {boardShown.slice(0, limit).map((r) => (
-                  <div key={r.id} className="av-brow">
+                  <div key={r.id} className={`av-brow av-bitem${popFor === r.id ? " popped" : ""}`}>
                     <button type="button" className="av-bp" onClick={() => pick(r.id)} title="See every league he's free in, with Add / Claim">
                       <PlayerAvatar playerId={r.id} pos={r.p} size={34} />
                       <span>
@@ -556,18 +632,16 @@ export default function PlayerAvailability({ leagues, initialPlayer }: { leagues
                         </small>
                       </span>
                     </button>
-                    <span className="av-num2">
-                      <b>{r.free}</b> / {readLeagues.length}
-                    </span>
+                    <FreeCell r={r} total={readLeagues.length} checking={waiverLoading} open={popFor === r.id} onToggle={() => setPopFor((o) => (o === r.id ? null : r.id))} onOpenPlayer={() => pick(r.id)} />
                     <span className={`av-num2${r.mine ? " mint" : " dim"}`}>{r.mine || "—"}</span>
                     <span className="av-num2 pct">
                       <span className="av-bar"><i style={{ width: `${r.pct}%` }} /></span>
                       {r.pct}%
                     </span>
-                    <span className="av-num2 dim">{r.rk < 99999 ? `#${r.rk}` : "unranked"}</span>
+                    <span className="av-num2 dim">{r.rk < 99999 ? <span className="av-rk">#{r.rk}</span> : "unranked"}</span>
                     <span className="av-r">
-                      <button type="button" className="av-addbtn" onClick={() => pick(r.id)}>
-                        + Claim {r.free}
+                      <button type="button" className="av-addbtn" onClick={() => pick(r.id)} title="Open his leagues with Add / Claim buttons">
+                        {r.fa > 0 && r.wv > 0 ? `Add ${r.fa} · Claim ${r.wv}` : r.fa > 0 ? `+ Add in ${r.fa}` : r.wv > 0 ? `Claim in ${r.wv}` : `+ Add / Claim ${r.free}`}
                       </button>
                     </span>
                   </div>
