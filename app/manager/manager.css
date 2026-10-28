@@ -2556,3 +2556,14 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .plp-link{font-size:12px;font-weight:700;color:var(--bone);text-decoration:none;padding:3px 8px;border:1px solid var(--line);border-radius:6px;white-space:nowrap}
 .plp-link:hover{border-color:var(--amber);color:var(--amber)}
 @media (max-width:640px){.plp-list{grid-template-columns:1fr}}
+/* Next waiver run: click "N leagues" to list them (WaiverDeadlines compact line) */
+.wd-peek{all:unset;cursor:pointer;color:var(--amber);font-weight:800;border-bottom:1px dashed color-mix(in srgb,var(--amber) 55%,transparent)}
+.wd-peek:hover,.wd-peek.on{border-bottom-style:solid}
+.wd-peek:focus-visible{outline:2px solid var(--amber);outline-offset:2px;border-radius:3px}
+.wd-peeklist{margin-top:10px;border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:12px;background:var(--panel);padding:6px 0 4px}
+.wd-peekhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 14px 8px;font-size:13px;color:var(--muted);border-bottom:1px solid var(--line-soft,#1c1f27)}
+.wd-peekhead b{color:var(--bone)}
+.wd-peekx{all:unset;cursor:pointer;margin-left:auto;font-size:12px;font-weight:700;color:var(--muted)}
+.wd-peekx:hover{color:var(--amber)}
+.wd-peeklist .wd-body-in{max-height:320px;overflow-y:auto;padding:4px 6px}
+.wd-num{color:var(--amber)}

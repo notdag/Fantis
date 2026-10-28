@@ -42,6 +42,8 @@ export default function WaiverDeadlines({
   const [openKey, setOpenKey] = useState<string | null>(null);
   // Collapsed to one line by default so the waiver tools below start near the top of the page (owner, 2026-10).
   const [expanded, setExpanded] = useState(false);
+  // Compact line: which group's league list is shown under it (the soonest run, or the run most leagues share).
+  const [peek, setPeek] = useState<"next" | "big" | null>(null);
 
   const { groups, unknown } = useMemo(() => {
     const map = new Map<number, { at: Date; approximate: boolean; leagues: DeadlineLeague[] }>();
@@ -66,6 +68,38 @@ export default function WaiverDeadlines({
 
   const WEEK_MS = 7 * 24 * 3600_000;
 
+  // One row per league: name (#number first), pending claims once scanned, FAAB left, Sleeper link. Leagues with claims first.
+  const leagueRows = (ls: DeadlineLeague[], focusable: boolean) =>
+    [...ls]
+      .sort(
+        (a, b) =>
+          (claimsByLeague.get(b.leagueId)?.length ?? 0) - (claimsByLeague.get(a.leagueId)?.length ?? 0) ||
+          a.leagueName.localeCompare(b.leagueName, undefined, { numeric: true })
+      )
+      .map((l) => {
+        const n = claimsByLeague.get(l.leagueId)?.length ?? 0;
+        const left = faabRemaining.get(l.leagueId);
+        const m = l.leagueName.match(/#\s?(\d+)/);
+        return (
+          <div key={l.leagueId} className="wd-lg">
+            <span className="wd-lgname">
+              {m ? (
+                <>
+                  <b className="wd-num">#{m[1]}</b> {l.leagueName.replace(m[0], "").replace(/\s{2,}/g, " ").trim()}
+                </>
+              ) : (
+                l.leagueName
+              )}
+            </span>
+            {claimsScanned && <span className={`wd-pill ${n ? "ok" : "ghost"}`}>{n ? `${n} pending` : "no claim"}</span>}
+            {typeof left === "number" && <span className={`wd-pill ${left < 20 ? "warn" : "ghost"}`}>${left} left</span>}
+            <a className="ld-out" href={sleeperTeamUrl(l.leagueId)} target="_blank" rel="noreferrer" title="Open in Sleeper" tabIndex={focusable ? 0 : -1}>
+              <SleeperGlyph size={13} />
+            </a>
+          </div>
+        );
+      });
+
   return (
     <section className="sec wd" style={{ paddingBottom: 0 }}>
       <div className={`wd-head ${expanded ? "" : "wd-head-compact"}`}>
@@ -80,13 +114,19 @@ export default function WaiverDeadlines({
                 return (
                   <span className={`wd-next ${tone}`}>
                     {tone === "urgent" && <i className="wd-live" aria-hidden />}
-                    <b>in {formatCountdown(ms)}</b> · {formatPacific(g.at)} · {g.leagues.length} league{g.leagues.length === 1 ? "" : "s"}
+                    <b>in {formatCountdown(ms)}</b> · {g.approximate ? "earliest " : ""}{formatPacific(g.at)} ·{" "}
+                    <button type="button" className={`wd-peek${peek === "next" ? " on" : ""}`} aria-expanded={peek === "next"} onClick={() => setPeek((p) => (p === "next" ? null : "next"))} title="Show which leagues">
+                      {g.leagues.length} league{g.leagues.length === 1 ? "" : "s"} {peek === "next" ? "▴" : "▾"}
+                    </button>
                     {(() => {
                       // The run most of your leagues share, when it is not the soonest one (e.g. 197 leagues on Wednesday).
                       const big = groups.reduce((m, x) => (x.leagues.length > m.leagues.length ? x : m), groups[0]);
                       return big !== g ? (
                         <span className="wd-big">
-                          {" "}· most leagues: <b>{formatPacific(big.at)}</b> ({big.leagues.length})
+                          {" "}· most leagues: <b>{formatPacific(big.at)}</b>{" "}
+                          <button type="button" className={`wd-peek${peek === "big" ? " on" : ""}`} aria-expanded={peek === "big"} onClick={() => setPeek((p) => (p === "big" ? null : "big"))} title="Show which leagues">
+                            ({big.leagues.length}) {peek === "big" ? "▴" : "▾"}
+                          </button>
                         </span>
                       ) : null;
                     })()}
@@ -124,6 +164,20 @@ export default function WaiverDeadlines({
           </button>
         )}
       </div>
+
+      {!expanded && peek && groups[0] && (() => {
+        const g = peek === "next" ? groups[0] : groups.reduce((m, x) => (x.leagues.length > m.leagues.length ? x : m), groups[0]);
+        return (
+          <div className="wd-peeklist">
+            <div className="wd-peekhead">
+              <b>{g.leagues.length} league{g.leagues.length === 1 ? "" : "s"}</b> process {g.approximate ? "at the earliest " : ""}{formatPacific(g.at)}
+              {g.approximate && <span className="wd-pill ghost" title="Daily waivers — the time shown is the earliest possible run">daily</span>}
+              <button type="button" className="wd-peekx" onClick={() => setPeek(null)}>Close ✕</button>
+            </div>
+            <div className="wd-body-in">{leagueRows(g.leagues, true)}</div>
+          </div>
+        );
+      })()}
 
       {expanded && (
       <div className="wd-list">
@@ -182,26 +236,7 @@ export default function WaiverDeadlines({
               )}
               <div className="wd-body" aria-hidden={!open}>
                 <div className="wd-body-in">
-                  {[...g.leagues]
-                    .sort(
-                      (a, b) =>
-                        (claimsByLeague.get(b.leagueId)?.length ?? 0) - (claimsByLeague.get(a.leagueId)?.length ?? 0) ||
-                        a.leagueName.localeCompare(b.leagueName)
-                    )
-                    .map((l) => {
-                      const n = claimsByLeague.get(l.leagueId)?.length ?? 0;
-                      const left = faabRemaining.get(l.leagueId);
-                      return (
-                        <div key={l.leagueId} className="wd-lg">
-                          <span className="wd-lgname">{l.leagueName}</span>
-                          {claimsScanned && <span className={`wd-pill ${n ? "ok" : "ghost"}`}>{n ? `${n} pending` : "no claim"}</span>}
-                          {typeof left === "number" && <span className={`wd-pill ${left < 20 ? "warn" : "ghost"}`}>${left} left</span>}
-                          <a className="ld-out" href={sleeperTeamUrl(l.leagueId)} target="_blank" rel="noreferrer" title="Open in Sleeper" tabIndex={open ? 0 : -1}>
-                            <SleeperGlyph size={13} />
-                          </a>
-                        </div>
-                      );
-                    })}
+                  {leagueRows(g.leagues, open)}
                 </div>
               </div>
             </div>
