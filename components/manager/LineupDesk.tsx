@@ -662,6 +662,7 @@ export default function LineupDesk({
       : undefined;
   // Auto-fix needs one deliberate click to arm it (it saves every listed league without stopping).
   const [autoArmed, setAutoArmed] = useState(false);
+  const [fixAllArmed, setFixAllArmed] = useState(false);
 
   // Start a walkthrough requested by the link once the data it needs is in (alerts need injuries + kickoffs).
   const autoWalked = useRef(false);
@@ -1098,9 +1099,9 @@ export default function LineupDesk({
       )}
       {walk?.done && (
         <div className="walk-done">
-          <b>{walk.auto ? "Auto-fix finished" : "Walkthrough finished"}</b> · {walk.changed} lineup{walk.changed === 1 ? "" : "s"} updated · {walk.skipped} skipped · {walk.same} already set
+          <b>{walk.auto ? "Auto-run finished" : "Walkthrough finished"}</b> · {walk.changed} lineup{walk.changed === 1 ? "" : "s"} updated · {walk.skipped} skipped · {walk.same} already set
           {walk.failed ? <span className="walk-failed"> · {walk.failed} failed</span> : null}
-          {walk.i < walk.ids.length ? <span> · stopped after {walk.i} of {walk.ids.length}{walk.auto ? " (Stop was pressed, or Sleeper isn’t connected — connect on the lineup screen and press Auto-fix again; leagues already done are skipped)" : ""}</span> : null}
+          {walk.i < walk.ids.length ? <span> · stopped after {walk.i} of {walk.ids.length}{walk.auto ? " (Stop was pressed, or Sleeper isn’t connected — connect on the lineup screen and press Auto-fix / Auto-run again; leagues already set are passed)" : ""}</span> : null}
           <button className="btn ghost sm" onClick={() => setWalk(null)}>Dismiss</button>
           {walk.failures.length > 0 && (
             <ul className="walk-fails">
@@ -1117,15 +1118,44 @@ export default function LineupDesk({
       <div className="ldk">
         <aside className="ldk-side">
           <div className="fixall">
-            <button className="btn sm" onClick={() => startWalk(shown.map((l) => l.id), walkMode)} disabled={!!walk && !walk.done}>
+            <button className="btn ghost sm" onClick={() => startWalk(shown.map((l) => l.id), walkMode)} disabled={!!walk && !walk.done} title="Shows each league's suggested lineup; you accept or skip each one">
               ▶ Fix all {shown.length}
             </button>
-            <select className="input" value={walkMode} onChange={(e) => setWalkMode(e.target.value as "proj" | "rank" | "tiers")} aria-label="Suggest by">
+            <select className="input" value={walkMode} onChange={(e) => { setWalkMode(e.target.value as "proj" | "rank" | "tiers"); setFixAllArmed(false); }} aria-label="Suggest by">
               <option value="proj">Best projected</option>
               <option value="rank">My rankings</option>
               <option value="tiers">My tiers + projection</option>
             </select>
           </div>
+          {fixAllArmed ? (
+            <div className="fixall-confirm">
+              <span>
+                Save the {walkMode === "proj" ? "best-projected" : walkMode === "rank" ? "My rankings" : "tiers + projection"} lineup in all {shown.length} league{shown.length === 1 ? "" : "s"} now? Each is checked against Sleeper first and confirmed after; leagues already set are passed.
+              </span>
+              <div>
+                <button
+                  className="btn sm"
+                  disabled={!shown.length}
+                  onClick={() => {
+                    setFixAllArmed(false);
+                    startWalk(shown.map((l) => l.id), walkMode, true);
+                  }}
+                >
+                  Yes, auto-run {shown.length}
+                </button>
+                <button className="btn ghost sm" onClick={() => setFixAllArmed(false)}>Cancel</button>
+              </div>
+            </div>
+          ) : (
+            <button
+              className="btn sm gd-auto fixall-auto"
+              onClick={() => setFixAllArmed(true)}
+              disabled={(!!walk && !walk.done) || !shown.length}
+              title="Saves the suggested lineup in every league in this list, one after another, without stopping for each. Stop / Esc halts it."
+            >
+              ⚡ Auto-run all {shown.length}
+            </button>
+          )}
           {week < 17 && (
             <Link
               href="/manager/lineups?tab=optimize&ahead=1"

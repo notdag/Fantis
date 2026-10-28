@@ -1175,6 +1175,9 @@ body:has(.cmdpal) .cclauncher { display: none !important; }
 .fixall{display:flex;gap:6px}
 .fixall .btn{flex:1}
 .fixall .input{width:auto;flex:0 0 140px}
+.fixall-auto{width:100%;margin-top:6px}
+.fixall-confirm{margin-top:6px;padding:8px 10px;border:1px solid color-mix(in srgb,var(--amber) 45%,transparent);border-radius:8px;background:color-mix(in srgb,var(--amber) 8%,transparent);font-size:12.5px;line-height:1.4;display:flex;flex-direction:column;gap:6px}
+.fixall-confirm>div{display:flex;gap:6px}
 .ld-item.walked .ld-n{opacity:.55}
 .ld-item.walked::after{content:"✓";font-size:11px;font-weight:900;color:var(--mint)}
 
