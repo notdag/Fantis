@@ -11,6 +11,7 @@ import { IconFlag, IconCheck, IconUsers, IconSearch } from "./MgrIcons";
 import { PageHead, SectionHead } from "./PageHead";
 import { StatCard, StatCardGrid } from "./StatCard";
 import { DataTable, TableRow } from "./DataRow";
+import { sleeperTeamUrl } from "./SleeperLineup";
 import type { PlayerMapEntry } from "@/lib/types";
 
 export interface PlayerLeagueRow {
@@ -125,8 +126,9 @@ export default function PlayerLeagues({
   const renderRows = (list: typeof rows, severity: "action_required" | "review" | "clear" | null) => (
     <DataTable>
       {list.map((r) => (
-        <TableRow as="link" href={`/manager/${r.leagueId}`} key={r.leagueId}>
+        <TableRow as="external" href={sleeperTeamUrl(r.leagueId)} title="Open this league in Sleeper" key={r.leagueId}>
           <span className="tname" style={{ flex: 1 }}>{r.leagueName}</span>
+          <span className="portmeta" aria-hidden>Sleeper ↗</span>
           {severity && (
             <span className="pos" style={alertSeverityChipStyle(severity)}>
               {severity === "action_required" ? "needs attention" : severity === "review" ? "review" : "clear"}

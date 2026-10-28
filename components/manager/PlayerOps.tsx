@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { SectionHead } from "./PageHead";
 import { openCommandCenter } from "./FloatingCommandCenter";
 import { requestChatPrefill } from "./ccStore";
+import { sleeperTeamUrl } from "./SleeperLineup";
 
 // Player Operations (Command Center 2.0): one player, every league — where he is (yours / another team / waivers / free)
 // and the plan buttons that go with it. Plans are drafted by the Command Center chat (drops, FAAB bids, IR room and every
@@ -106,7 +107,9 @@ export default function PlayerOps({ playerId, name }: { playerId: string; name: 
             <ul className="pops-list">
               {by(GROUPS.find((g) => g.key === open)!.states).map((r) => (
                 <li key={r.leagueId}>
-                  <Link href={`/manager/${r.leagueId}`} className="tname">{r.leagueName}</Link>
+                  <a href={sleeperTeamUrl(r.leagueId)} target="_blank" rel="noopener noreferrer" className="tname" title="Open this league in Sleeper">
+                    {r.leagueName} ↗
+                  </a>
                   <span className="portmeta">{r.detail}{r.bestBall ? " · best ball" : ""}</span>
                 </li>
               ))}

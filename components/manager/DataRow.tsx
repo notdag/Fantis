@@ -16,6 +16,7 @@ const HIGHLIGHT_STYLE = { background: "color-mix(in srgb, var(--amber) 10%, tran
 type TableRowBase = { highlight?: boolean; style?: CSSProperties; children: ReactNode };
 type TableRowProps =
   | (TableRowBase & { as: "link"; href: string })
+  | (TableRowBase & { as: "external"; href: string; title?: string })
   | (TableRowBase & { as: "button"; onClick: () => void })
   | (TableRowBase & { as: "label" })
   | (TableRowBase & { as?: "static" });
@@ -28,6 +29,14 @@ export function TableRow(props: TableRowProps) {
       <Link href={props.href} className="mgrrow" style={style}>
         {props.children}
       </Link>
+    );
+  }
+  if (props.as === "external") {
+    // Opens outside Fantis (e.g. the league on Sleeper) in a new tab.
+    return (
+      <a href={props.href} target="_blank" rel="noopener noreferrer" className="mgrrow" style={style} title={props.title}>
+        {props.children}
+      </a>
     );
   }
   if (props.as === "button") {

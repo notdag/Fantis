@@ -3414,3 +3414,7 @@ New shared `components/manager/PlayerLeaguesPop.tsx` (`PlayerLeaguesHover`, `Pla
 ### Waivers & adds: "Next waiver run" line shows which leagues (2026-10-27; owner: "can u show what leagues")
 
 `components/manager/WaiverDeadlines.tsx`, collapsed one-liner. "**3 leagues ▾**" (the soonest run) and "**(201) ▾**" after "most leagues" are now buttons. Each opens a list right under the line (`.wd-peeklist`, amber edge, Close ✕) with every league in that run: #number first, pending claims once scanned, FAAB left and Sleeper ↗. Leagues with claims come first. The same row renderer (`leagueRows`) now also draws the expanded "Show all" cards. Daily-waiver runs say "earliest". Checked via a temporary copy (deleted): soonest = Tue 9 PM PT, 3 leagues (Wash Your Pitts 9.0, Zay 3.0, Zay 5.0); most leagues = Wed 12 AM, 201 rows.
+
+### Find a player: league rows open the league on Sleeper (2026-10-27; owner: "it should direct to sleeper link directly not fantis league link")
+
+On `/manager/player` every league row now opens `sleeper.com/leagues/<id>/team` in a new tab and shows "Sleeper ↗". This covers the Starting / Bench / Rostered elsewhere lists (`PlayerLeagues.tsx`) and the league lists in the Player Operations panel above them (`PlayerOps.tsx`). Previously they went to Fantis's own league page. `TableRow` (`DataRow.tsx`) gained an `as="external"` variant: a plain `<a target="_blank" rel="noopener noreferrer">` with the same `.mgrrow` look. Checked via a temporary copy (deleted): Kyler Murray → 56 rows, all Sleeper links, none to `/manager/…`.
