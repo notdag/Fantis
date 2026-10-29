@@ -569,6 +569,10 @@ export default function BulkOptimize({
   };
 
   const finished = (r: Row) => status[r.key]?.kind === "done";
+  // Only draw a page of cards at a time: "weeks N–17" is 2,000+ league-weeks, and drawing every card (with photos) froze/crashed the browser.
+  const PAGE = 40;
+  const [cardPage, setCardPage] = useState<{ rows: typeof rows; n: number }>({ rows, n: PAGE });
+  const cardsShown = cardPage.rows === rows ? cardPage.n : PAGE;
   const selectedRows = rows.filter((r) => !deselected.has(r.key) && !finished(r) && view(r).changes.length > 0);
   const totalGain = rows.reduce((s, r) => s + view(r).gain, 0);
   const swapCount = rows.reduce((s, r) => s + view(r).changes.length, 0);
@@ -1402,7 +1406,7 @@ export default function BulkOptimize({
               {summary && <p className="hint" style={{ color: "var(--bone)" }}>{summary}</p>}
 
               <div className="wpc-list">
-                {rows.map((r) => {
+                {rows.slice(0, cardsShown).map((r) => {
                   const v = view(r);
                   const on = !deselected.has(r.key) && !finished(r);
                   const multi = selectedWeek === "all" || selectedWeek === "ahead";
@@ -1459,6 +1463,12 @@ export default function BulkOptimize({
                   );
                 })}
               </div>
+              {rows.length > cardsShown && (
+                <div className="field" style={{ justifyContent: "center", margin: "12px 0" }}>
+                  <span className="hint">Showing {cardsShown} of {rows.length} — everything is still selected and will be sent; this only limits what&rsquo;s drawn.</span>
+                  <button className="chip-filter" onClick={() => setCardPage({ rows, n: cardsShown + 80 })}>Show 80 more</button>
+                </div>
+              )}
             </>
           )}
         </>

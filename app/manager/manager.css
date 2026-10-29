@@ -2570,3 +2570,23 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .wd-peekx:hover{color:var(--amber)}
 .wd-peeklist .wd-body-in{max-height:320px;overflow-y:auto;padding:4px 6px}
 .wd-num{color:var(--amber)}
+
+/* Roster counts (/manager/roster-counts) */
+.rc-controls{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.rc-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.rc-lbl{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-right:4px}
+.rc-gap{margin-left:14px}
+.rc-sel{width:auto;padding:4px 8px}
+.rc-n{min-width:22px;text-align:center;font-size:16px}
+.rc-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);margin-left:8px}
+.rc-head{margin:0 0 10px;color:var(--bone)}
+.rc-list{display:flex;flex-direction:column}
+.rc-item{display:grid;grid-template-columns:minmax(200px,280px) 1fr auto;gap:12px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line-soft)}
+.rc-name{font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rc-players{display:flex;flex-wrap:wrap;gap:6px 14px}
+.rc-pl{display:inline-flex;align-items:center;gap:6px;font-size:13.5px}
+.rc-pl em{font-style:normal;font-size:11.5px;color:var(--muted)}
+.rc-team{font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:5px}
+.rc-inj{font-style:normal;font-size:11px;font-weight:700;color:var(--red)}
+.rc-links{display:flex;align-items:center;gap:8px}
+@media (max-width:760px){.rc-item{grid-template-columns:1fr}.rc-links{justify-content:flex-start}}

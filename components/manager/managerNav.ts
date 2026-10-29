@@ -33,6 +33,7 @@ export const NAV_ENTRIES: NavEntry[] = [
     label: "Player Operations",
     links: [
       { href: "/manager/available", label: "Where's he available", blurb: "Type a player, see every league he's free or on waivers in" },
+      { href: "/manager/roster-counts", label: "Roster counts", blurb: "Filter leagues by how many QBs/RBs/WRs/TEs you roster" },
       { href: "/manager/player", label: "Find a player", blurb: "Where you have him, and where he's free" },
       { href: "/manager/waiver", label: "Waivers & adds", blurb: "Waiver plan, best available, pending claims" },
       { href: "/manager/inbox", label: "Trades & claims", blurb: "Offers to you, your offers, claims" },
