@@ -2590,3 +2590,5 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .rc-inj{font-style:normal;font-size:11px;font-weight:700;color:var(--red)}
 .rc-links{display:flex;align-items:center;gap:8px}
 @media (max-width:760px){.rc-item{grid-template-columns:1fr}.rc-links{justify-content:flex-start}}
+
+.ld-qbs{display:block;font-style:normal;font-size:11.5px;color:#5FDA9C}

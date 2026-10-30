@@ -224,6 +224,8 @@ export default function LineupDesk({
   const [wenv, setWenv] = useState<Awaited<ReturnType<typeof loadWeekEnv>> | null>(null);
   // "Projected more" filter: leagues where a bench / IR player out-projects a starter he can actually replace.
   const [onlyLook, setOnlyLook] = useState(false);
+  // "3+ QBs" (owner, 2026-10-30): leagues where you roster at least 3 QBs (IR spots not counted). Combines with the other filters.
+  const [onlyQb3, setOnlyQb3] = useState(false);
   const [walk, setWalk] = useState<Walk | null>(null);
   const [walkMode, setWalkMode] = useState<"proj" | "rank" | "tiers">("proj");
 
@@ -425,6 +427,17 @@ export default function LineupDesk({
     return new Set(plan.filter((r) => r.move.length > 0).map((r) => r.leagueId));
   }, [liveLeagues, pmap, sweepLocked]);
 
+  const qbsOf = useMemo(() => {
+    const m = new Map<string, string[]>();
+    if (!pmap) return m;
+    for (const l of liveLeagues) {
+      const ir = new Set(l.reserve);
+      m.set(l.id, l.players.filter((id) => pmap[id]?.p === "QB" && !ir.has(id)));
+    }
+    return m;
+  }, [liveLeagues, pmap]);
+  const qb3Count = useMemo(() => [...qbsOf.values()].filter((x) => x.length >= 3).length, [qbsOf]);
+
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     return leagues.filter(
@@ -434,13 +447,14 @@ export default function LineupDesk({
         (!onlyInj || injOk(l.id)) &&
         (!onlyRoom || roomLeagues.has(l.id)) &&
         (!onlyLook || lookMap.has(l.id)) &&
+        (!onlyQb3 || (qbsOf.get(l.id)?.length ?? 0) >= 3) &&
         (!addMode || addSet.has(l.id)) &&
         (!player ||
           (pFocus
             ? !!roleIn.get(l.id)?.some(([p, r]) => p === pFocus && (!pNotStart || r === "bench"))
             : roleIn.has(l.id) && (!pNotStart || notStarting(l.id))))
     );
-  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
 
   // Players you roster anywhere, for the "Filter by player" search (most leagues first).
   const exposure = useMemo(() => {
@@ -588,12 +602,13 @@ export default function LineupDesk({
     const v: SavedFilters = { onlyIssues, onlyInj, injMin, injWithIr, injFewer, onlyRoom, walkMode, players, pNotStart };
     try { window.localStorage.setItem(FILTERS_KEY, JSON.stringify(v)); } catch { /* storage blocked */ }
   }, [onlyIssues, onlyInj, injMin, injWithIr, injFewer, onlyRoom, walkMode, players, pNotStart]);
-  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || player || pNotStart || !!q || !!addMode;
+  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || player || pNotStart || !!q || !!addMode;
   const resetFilters = () => {
     setOnlyIssues(false);
     setOnlyInj(false);
     setOnlyRoom(false);
     setOnlyLook(false);
+    setOnlyQb3(false);
     setQ("");
     setPFocus(null);
     setPicked([]);
@@ -732,6 +747,13 @@ export default function LineupDesk({
         title="Quick check: leagues where someone on your bench or in an IR spot projects 1.5+ more than a starter he could actually replace (positions respected, games that started left out)"
       >
         Projected more ({liveState.loading || !wenv ? "…" : lookMap.size})
+      </button>
+      <button
+        className={`chip-filter ${onlyQb3 ? "on" : ""}`}
+        onClick={() => setOnlyQb3((v) => !v)}
+        title="Leagues where you roster 3 or more QBs (players in IR spots not counted). Combines with the other filters."
+      >
+        3+ QBs ({liveState.loading || !pmap ? "…" : qb3Count})
       </button>
     </div>
     {onlyLook && (
@@ -1218,6 +1240,11 @@ export default function LineupDesk({
                         {injured.get(l.id)!.active.length} injured on roster
                         {injured.get(l.id)!.onIr.length ? ` · ${injured.get(l.id)!.onIr.length} in IR spot${injured.get(l.id)!.onIr.length === 1 ? "" : "s"}` : ""}
                         {irOpenOf(l) > 0 ? <span className="ld-iropen"> · {irOpenOf(l)} IR open</span> : <span className="ld-irfull"> · IR full</span>}
+                      </em>
+                    ) : null}
+                    {onlyQb3 && qbsOf.get(l.id)?.length ? (
+                      <em className="ld-qbs" title={qbsOf.get(l.id)!.map((id) => `${pmap?.[id]?.n ?? id} (${pmap?.[id]?.t || "FA"})`).join(", ")}>
+                        {qbsOf.get(l.id)!.length} QBs: {qbsOf.get(l.id)!.map((id) => pmap?.[id]?.n?.split(" ").slice(-1)[0] ?? id).join(", ")}
                       </em>
                     ) : null}
                     {onlyLook && lookMap.get(l.id) ? (
