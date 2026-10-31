@@ -6,6 +6,14 @@ import type { PlayerMap } from "./types";
 
 type Status = "loading" | "error" | "success";
 
+// Every mounted usePlayerMap() listens here. When any one of them loads a newer copy (a refresh, or the hourly reload),
+// all of them switch to it — otherwise components that didn't press Refresh kept showing old injuries and each held
+// its own multi-MB copy of the dump alive for as long as the page stayed open.
+const subs = new Set<(m: PlayerMap, at: number | null) => void>();
+function broadcast(m: PlayerMap, at: number | null) {
+  subs.forEach((f) => f(m, at));
+}
+
 export function usePlayerMap() {
   const [pmap, setPmap] = useState<PlayerMap | null>(null);
   const [status, setStatus] = useState<Status>("loading");
@@ -14,14 +22,22 @@ export function usePlayerMap() {
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
+    const onNew = (m: PlayerMap, at: number | null) => {
+      setPmap(m);
+      setUpdatedAt(at);
+      setStatus("success");
+    };
+    subs.add(onNew);
+    return () => {
+      subs.delete(onNew);
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     getPlayers()
       .then((m) => {
-        if (!cancelled) {
-          setPmap(m);
-          setUpdatedAt(playersUpdatedAt());
-          setStatus("success");
-        }
+        if (!cancelled) broadcast(m, playersUpdatedAt());
       })
       .catch(() => {
         if (!cancelled) setStatus("error");
@@ -41,8 +57,7 @@ export function usePlayerMap() {
     setRefreshing(true);
     try {
       const res = await refreshPlayers();
-      setPmap(res.map);
-      setUpdatedAt(res.at);
+      broadcast(res.map, res.at);
       return {
         ok: true,
         message: res.refreshed ? "Injuries and player data refreshed from Sleeper." : "Already refreshed in the last 2 minutes — up to date.",

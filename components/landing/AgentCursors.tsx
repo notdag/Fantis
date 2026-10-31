@@ -57,9 +57,18 @@ export default function AgentCursors({ containerRef, viewKey }: { containerRef: 
     const el = containerRef.current;
     if (!el || !enabled) return;
     let alive = true;
-    const timers: number[] = [];
+    // Only timers still pending: each one removes itself when it fires (the loop runs for as long as the page is open,
+    // so a plain array of every id ever created grew without end, fastest while paused on a hidden tab).
+    const timers = new Set<number>();
     const claimed = new Set<Element>();
-    const wait = (ms: number) => new Promise<void>((r) => timers.push(window.setTimeout(r, ms)));
+    const wait = (ms: number) =>
+      new Promise<void>((r) => {
+        const id = window.setTimeout(() => {
+          timers.delete(id);
+          r();
+        }, ms);
+        timers.add(id);
+      });
 
     const runAgent = async (i: number) => {
       await wait(500 + i * 650); // staggered start, after the view's own entrance animation
