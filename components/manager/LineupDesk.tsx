@@ -76,7 +76,7 @@ function LeagueName({ name }: { name: string }) {
 const START_MAX = 12;
 const FILTERS_KEY = "fantis_setlineups_filters_v1";
 const GROUPS_KEY = "fantis_player_groups_v1";
-type SavedFilters = { onlyIssues: boolean; onlyInj: boolean; injMin: number; injWithIr: boolean; injFewer: boolean; onlyRoom: boolean; walkMode: "proj" | "rank" | "tiers"; players: string[]; pNotStart: boolean };
+type SavedFilters = { onlyIssues: boolean; onlyInj: boolean; injMin: number; injActiveOnly: boolean; injFewer: boolean; onlyRoom: boolean; walkMode: "proj" | "rank" | "tiers"; players: string[]; pNotStart: boolean };
 const SLOT_NAME: Record<string, string> = { THU: "Thursday", FRI: "Friday", SAT: "Saturday", SUN_EARLY: "Sunday early", SUN_LATE: "Sunday late", MON: "Monday night" };
 
 // Per-league tags for the player filter: one player → "starting"/"bench"/"on IR"; several → "✓ all N starting" or the
@@ -184,11 +184,11 @@ export default function LineupDesk({
   // small … after i filter can u collapse"). Folds by itself when you open a league from a filtered list.
   const [toolsOpen, setToolsOpen] = useState(true);
   const [onlyIssues, setOnlyIssues] = useState(false);
-  // Injured filter: leagues with at least injMin players listed Out / IR / PUP / Sus / NA / DNR / COV on the active roster
-  // (players already in an IR spot only when injWithIr is on).
+  // Injured filter: leagues with at least injMin players listed Out / IR / PUP / Sus / NA / DNR / COV
+  // (players already in an IR spot count too, unless injActiveOnly is on — owner, 2026-11-03: "3+" read 0 once they'd moved everyone to IR).
   const [onlyInj, setOnlyInj] = useState(false);
   const [injMin, setInjMin] = useState(3);
-  const [injWithIr, setInjWithIr] = useState(false);
+  const [injActiveOnly, setInjActiveOnly] = useState(false);
   // "or more" (default) or "or fewer" (owner: "leagues with only 3 or less OUT … make sure they are all in the IR").
   // "Or fewer" still needs at least one, so leagues with nobody hurt never show.
   const [injFewer, setInjFewer] = useState(false);
@@ -389,9 +389,9 @@ export default function LineupDesk({
   const injCount = useCallback(
     (id: string) => {
       const x = injured.get(id);
-      return x ? x.active.length + (injWithIr ? x.onIr.length : 0) : 0;
+      return x ? x.active.length + (injActiveOnly ? 0 : x.onIr.length) : 0;
     },
-    [injured, injWithIr]
+    [injured, injActiveOnly]
   );
   const injOk = useCallback(
     (id: string) => {
@@ -584,7 +584,7 @@ export default function LineupDesk({
       setOnlyIssues(!!v.onlyIssues);
       setOnlyInj(!!v.onlyInj);
       if (typeof v.injMin === "number") setInjMin(v.injMin);
-      setInjWithIr(!!v.injWithIr);
+      setInjActiveOnly(!!v.injActiveOnly);
       setInjFewer(!!v.injFewer);
       setOnlyRoom(!!v.onlyRoom);
       if (v.walkMode === "proj" || v.walkMode === "rank" || v.walkMode === "tiers") setWalkMode(v.walkMode);
@@ -599,9 +599,9 @@ export default function LineupDesk({
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!restored.current) return;
-    const v: SavedFilters = { onlyIssues, onlyInj, injMin, injWithIr, injFewer, onlyRoom, walkMode, players, pNotStart };
+    const v: SavedFilters = { onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart };
     try { window.localStorage.setItem(FILTERS_KEY, JSON.stringify(v)); } catch { /* storage blocked */ }
-  }, [onlyIssues, onlyInj, injMin, injWithIr, injFewer, onlyRoom, walkMode, players, pNotStart]);
+  }, [onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart]);
   const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || player || pNotStart || !!q || !!addMode;
   const resetFilters = () => {
     setOnlyIssues(false);
@@ -723,14 +723,14 @@ export default function LineupDesk({
       <button
         className={`chip-filter ${onlyInj && injMin === 1 ? "on" : ""}`}
         onClick={() => { setOnlyInj(true); setInjMin(1); setInjFewer(false); setOnlyIssues(false); setOnlyRoom(false); setOnlyLook(false); }}
-        title="Every league where at least one of your players is listed Out, IR, PUP, Suspended, NA, DNR or COVID (not Doubtful or Questionable)"
+        title="Every league where at least one of your players is listed Out, IR, PUP, Suspended, NA, DNR or COVID, including players already in IR spots (not Doubtful or Questionable)"
       >
         Any Out/IR ({liveState.loading ? "…" : anyInj})
       </button>
       <button
         className={`chip-filter ${onlyInj && injMin !== 1 ? "on" : ""}`}
         onClick={() => { setOnlyInj(true); setInjMin((v) => (v === 1 ? 3 : v)); setOnlyIssues(false); setOnlyRoom(false); setOnlyLook(false); }}
-        title="Leagues where at least this many of your players are listed Out, IR, PUP, Suspended, NA, DNR or COVID (not Doubtful or Questionable)"
+        title="Leagues where at least this many of your players are listed Out, IR, PUP, Suspended, NA, DNR or COVID, including players already in IR spots (not Doubtful or Questionable)"
       >
         {onlyInj && injMin !== 1 ? (injFewer ? `1–${injMin}` : `${injMin}+`) : "3+"} Out/IR ({liveState.loading ? "…" : onlyInj && injMin !== 1 ? injMatches : threeInj})
       </button>
@@ -794,7 +794,7 @@ export default function LineupDesk({
         </span>
         <span>Out / IR / PUP / Sus / NA</span>
         <label className="ldk-irtoggle">
-          <input type="checkbox" checked={injWithIr} onChange={(e) => setInjWithIr(e.target.checked)} /> count players already in IR spots
+          <input type="checkbox" checked={injActiveOnly} onChange={(e) => setInjActiveOnly(e.target.checked)} /> leave out players already in IR spots
         </label>
         {shown.length > 0 && (
           <Link
@@ -1233,7 +1233,7 @@ export default function LineupDesk({
                     {onlyInj && injured.get(l.id) ? (
                       <em
                         className="ld-inj"
-                        title={[...(injured.get(l.id)!.active), ...(injWithIr ? injured.get(l.id)!.onIr : [])]
+                        title={[...(injured.get(l.id)!.active), ...(injActiveOnly ? [] : injured.get(l.id)!.onIr)]
                           .map((id) => `${pmap?.[id]?.n ?? id} (${pmap?.[id]?.inj}${injured.get(l.id)!.onIr.includes(id) ? ", in IR spot" : ""})`)
                           .join("\n")}
                       >
