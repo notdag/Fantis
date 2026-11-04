@@ -9,6 +9,7 @@
 // Safety: before every save the roster is re-read from Sleeper; if the lineup or roster changed there (a move in the
 // Sleeper app, a waiver, an IR move) nothing is sent and the screen reloads. A failed save reverts to the last lineup
 // Sleeper confirmed. Started games are locked exactly like Sleeper locks them.
+import { outTagIsStale } from "@/lib/injuryWindow";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { getLeagueUsers, getMatchups, getProjections, getRawProjections, getRosters } from "@/lib/sleeper";
@@ -627,9 +628,16 @@ function LineupBody({
     return () => window.removeEventListener("keydown", onKey);
   }, [onPrev, onNext]);
 
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setClock(Date.now()), 30_000);
+    return () => window.clearInterval(t);
+  }, []);
+  // Listed Out, but his game is days away and Sleeper projects him: last week's tag, so he can start (lib/injuryWindow.ts).
+  const staleOut = (id: string) => !isEmpty(id) && !onBye(id) && outTagIsStale(pmap?.[id]?.inj, env?.kick[teamOf(id)], projOf(id), clock);
   const unavailable = (id: string) => {
     const inj = pmap?.[id]?.inj;
-    return (!!inj && OUT.has(inj)) || onBye(id);
+    return (!!inj && OUT.has(inj) && !staleOut(id)) || onBye(id);
   };
   const eff = (id: string) => (isEmpty(id) || unavailable(id) ? 0 : projOf(id));
   const totalOf = (arr: string[]) => arr.reduce((t, id) => t + eff(id), 0);
@@ -1031,7 +1039,8 @@ function LineupBody({
     const changed = next.filter((id, i) => id !== lineup[i]).length;
     if (changed === 0) return say(`Already your ${FILL_LABEL[mode].toLowerCase()} lineup — no changes.`);
     const d = totalOf(next) - totalOf(lineup);
-    say(`${FILL_LABEL[mode]}: ${changed} slot${changed === 1 ? "" : "s"} changed${Math.abs(d) >= 0.05 ? ` (${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(1)} projected)` : " (slot order only)"}.`);
+    const listedOut = next.filter((id) => staleOut(id) && !lineup.includes(id)).map(nm);
+    say(`${FILL_LABEL[mode]}: ${changed} slot${changed === 1 ? "" : "s"} changed${Math.abs(d) >= 0.05 ? ` (${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(1)} projected)` : " (slot order only)"}.${listedOut.length ? ` Starts ${listedOut.join(", ")}, listed Out but projected this week.` : ""}`);
     commit(next, next.filter((id, i) => id !== lineup[i]));
   };
 
@@ -1057,11 +1066,6 @@ function LineupBody({
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [loadLeague, onRefreshAll]);
-  const [clock, setClock] = useState(() => Date.now());
-  useEffect(() => {
-    const t = window.setInterval(() => setClock(Date.now()), 30_000);
-    return () => window.clearInterval(t);
-  }, []);
   const checkedAgo = loadedAt == null ? "" : Math.max(0, clock - loadedAt) < 60_000 ? "just now" : `${Math.round((clock - loadedAt) / 60_000)} min ago`;
   // Tell the league list what this lineup looks like right now (live), so "Needs a fix" stays honest.
   useEffect(() => {
@@ -1216,6 +1220,7 @@ function LineupBody({
                   <li key={c.slotIndex}>
                     <SlotBadge code={c.slotCode} state="idle" />
                     <b>{nm(c.in)}</b> in for {nm(c.out)}
+                    {c.in && staleOut(c.in) ? <small className="sl-walk-out" title="Sleeper still lists him Out, but his game is more than 2 days away and Sleeper projects him. If he's still Out about 2 days before kickoff, Fix all will bench him."> listed Out</small> : null}
                     {(() => { const d = eff(c.in ?? EMPTY) - eff(c.out ?? EMPTY); return Math.abs(d) >= 0.05 ? <em className={d > 0 ? "up" : "down"}>{d > 0 ? "+" : "−"}{Math.abs(d).toFixed(1)}</em> : null; })()}
                   </li>
                 ))}

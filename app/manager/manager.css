@@ -2592,3 +2592,5 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 @media (max-width:760px){.rc-item{grid-template-columns:1fr}.rc-links{justify-content:flex-start}}
 
 .ld-qbs{display:block;font-style:normal;font-size:11.5px;color:#5FDA9C}
+
+.sl-walk-out{color:var(--amber);font-size:11.5px;margin-left:4px}

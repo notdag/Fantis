@@ -26,6 +26,7 @@ import { useLiveRosters } from "@/lib/useLiveRosters";
 import { formatCountdown, formatPacific } from "@/lib/waiverSchedule";
 import { checkLineup, type LineupFlag } from "@/lib/lineupCheck";
 import { makeProjector } from "@/lib/customScore";
+import { outTagIsStale } from "@/lib/injuryWindow";
 
 export interface DeskLeague extends LineupLeagueInfo {
   group: string | null;
@@ -279,14 +280,14 @@ export default function LineupDesk({
         const id = l.starters[i];
         if (!id || id === "0") { c++; continue; }
         const p = pmap[id];
-        if ((p?.inj && OUT.has(p.inj)) || (p?.t && BYE_WEEKS_2026[p.t] === week)) c++;
+        if ((p?.inj && OUT.has(p.inj) && !outTagIsStale(p.inj, kick?.[p.t ?? ""], wenv?.proj[id]?.pts_ppr ?? 0, now)) || (p?.t && BYE_WEEKS_2026[p.t] === week)) c++;
       }
       const live = liveIssues[l.id];
       const v = live ?? c;
       if (v) m.set(l.id, v);
     }
     return m;
-  }, [liveLeagues, pmap, week, liveIssues]);
+  }, [liveLeagues, pmap, week, liveIssues, kick, now, wenv]);
 
   // "Projected more": every league's LIVE lineup against this week's projections (each league's own scoring), slot-aware.
   const lookOk = useSyncExternalStore(subOk, readOk, () => EMPTY_OK);
@@ -307,7 +308,8 @@ export default function LineupDesk({
         players: l.players,
         reserve: l.reserve,
         posOf: (id) => pmap[id]?.p ?? null,
-        injOf: (id) => pmap[id]?.inj ?? null,
+        // A stale Out tag doesn't count (lib/injuryWindow.ts), same as the lineup screen's suggestions.
+        injOf: (id) => (outTagIsStale(pmap[id]?.inj, kick?.[pmap[id]?.t ?? ""], proj(id), now) ? null : pmap[id]?.inj ?? null),
         onBye: (id) => !!pmap[id]?.t && BYE_WEEKS_2026[pmap[id]!.t] === week,
         proj,
         locked: started,
@@ -315,7 +317,7 @@ export default function LineupDesk({
       if (flags.length) m.set(l.id, flags.sort((a, b) => b.gain - a.gain));
     }
     return m;
-  }, [pmap, wenv, liveState.loading, liveLeagues, week, now]);
+  }, [pmap, wenv, liveState.loading, liveLeagues, week, now, kick]);
   // What's left after the swaps you've marked fine.
   const lookMap = useMemo(() => {
     const m = new Map<string, LineupFlag[]>();
@@ -341,8 +343,8 @@ export default function LineupDesk({
   // is locked, nothing to do there). Leagues already fixed on this screen drop off via the live report.
   const alert = useMemo(() => {
     if (!pmap || liveState.loading) return { players: [], leagueIds: new Set<string>() };
-    return cantPlayStarters(liveLeagues, pmap, week, kick, now, (id) => liveIssues[id] === 0);
-  }, [liveLeagues, pmap, week, kick, now, liveIssues, liveState.loading]);
+    return cantPlayStarters(liveLeagues, pmap, week, kick, now, (id) => liveIssues[id] === 0, (id) => (wenv?.proj[id]?.pts_ppr ?? 0) > 0);
+  }, [liveLeagues, pmap, week, kick, now, liveIssues, liveState.loading, wenv]);
 
   // Where each filtered player sits in each league (live lineups once loaded): league → [player, role] in pick order.
   const roleIn = useMemo(() => {

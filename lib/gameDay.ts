@@ -2,6 +2,7 @@
 // All from data already loaded: each league's stored starters (the lineup screen re-reads live before any change),
 // Sleeper's injury designations, the bye table and ESPN kickoff times. A player whose game has started is skipped
 // everywhere (Sleeper locks him — nothing to do).
+import { outTagIsStale } from "./injuryWindow";
 import { BYE_WEEKS_2026 } from "./byeWeeks";
 import { buildStartingSlots } from "./rosterSlots";
 import type { PlayerMap } from "./types";
@@ -39,7 +40,8 @@ export function cantPlayStarters(
   week: number,
   kick: Record<string, string> | null,
   now: number,
-  skip: (leagueId: string) => boolean = () => false
+  skip: (leagueId: string) => boolean = () => false,
+  projected: (playerId: string) => boolean = () => true // a stale Out tag needs a projection; pages without projections pass nothing
 ): { players: PlayerFlag[]; leagueIds: Set<string> } {
   const by = new Map<string, PlayerFlag>();
   const leagueIds = new Set<string>();
@@ -52,7 +54,7 @@ export function cantPlayStarters(
       const p = pmap[id];
       if (!p) continue;
       const bye = !!p.t && BYE_WEEKS_2026[p.t] === week;
-      const out = !!p.inj && CANT_PLAY.has(p.inj);
+      const out = !!p.inj && CANT_PLAY.has(p.inj) && !outTagIsStale(p.inj, p.t ? kick?.[p.t] : undefined, projected(id) ? 1 : 0, now);
       if (!bye && !out) continue;
       if (started(p.t, kick, now)) continue;
       const e = by.get(id) ?? { id, why: bye ? "BYE" : p.inj ?? "", leagues: [] };

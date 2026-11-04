@@ -1,0 +1,18 @@
+import { outTagIsStale, OUT_TRUSTED_MS } from "../lib/injuryWindow";
+let pass = 0, fail = 0;
+const ok = (name: string, v: boolean) => { if (v) pass++; else { fail++; console.log("FAIL", name); } };
+const now = Date.parse("2026-11-03T20:00:00Z");
+const at = (ms: number) => new Date(now + ms).toISOString();
+const H = 3600_000;
+ok("Out, 5 days away, projected: stale", outTagIsStale("Out", at(120 * H), 13.3, now));
+ok("Out, just past the window: stale", outTagIsStale("Out", at(OUT_TRUSTED_MS + H), 13.3, now));
+ok("Out, exactly at the window: trusted", !outTagIsStale("Out", at(OUT_TRUSTED_MS), 13.3, now));
+ok("Out, kickoff tomorrow: trusted", !outTagIsStale("Out", at(24 * H), 13.3, now));
+ok("Out, game started: trusted", !outTagIsStale("Out", at(-H), 13.3, now));
+ok("Out, no projection: trusted", !outTagIsStale("Out", at(120 * H), 0, now));
+ok("Out, no kickoff (bye / not loaded): trusted", !outTagIsStale("Out", undefined, 13.3, now));
+ok("Out, bad kickoff: trusted", !outTagIsStale("Out", "nonsense", 13.3, now));
+for (const s of ["IR", "PUP", "Sus", "NA", "DNR", "COV", "Doubtful", "Questionable"]) ok(`${s} never stale`, !outTagIsStale(s, at(120 * H), 13.3, now));
+ok("healthy not stale", !outTagIsStale(null, at(120 * H), 13.3, now));
+console.log(`${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);
