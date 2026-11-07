@@ -303,6 +303,11 @@ export default function WeekCommand({ data, portfolioExtra }: { data: ProtoData;
                     <span>{list.length + opens.length}</span>
                     <p>{locked ? "Locked — games started" : nextCol === c.id ? "Next to lock" : c.sub}</p>
                   </header>
+                  {nextCol === c.id && c.id !== "WAIVERS" && !locked && (
+                    <Link className="cb-fixlock" href="/manager/lineup?walk=lock" title={`Opens Set lineups and walks through every league with one of your ${c.label} players`}>
+                      Fix all {c.label} lineups ›
+                    </Link>
+                  )}
                   {opens.length > 0 && (
                     <button className="cb-tile" onClick={() => openItem(opens[0])}>
                       <b>{opens.length} leagues</b>

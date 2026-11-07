@@ -174,7 +174,7 @@ export default function LineupDesk({
   week: number;
   season: string;
   initialId: string | null;
-  initialWalk?: "alerts" | "all" | null;
+  initialWalk?: "alerts" | "all" | "lock" | null;
   initialPlayers?: string[]; // ?player=<id>,<id>: show only the leagues where you have any of these players
   // ?add=<id>&leagues=a,b,c (from "Where's he available"): only those leagues, each opening with + Add player on him.
   initialAdd?: { player: string; leagues: string[] } | null;
@@ -493,17 +493,23 @@ export default function LineupDesk({
   }, [pmap, kick, exposure, now]);
   const thursdayIds = nextLock?.ids ?? [];
   const thursdayOn = thursdayIds.length > 0 && players.length === thursdayIds.length && thursdayIds.every((id) => players.includes(id));
-  // Leagues where one of the next-lock players is sitting on your bench (IR spots not counted).
-  const lockBench = useMemo(() => {
-    if (!nextLock || liveState.loading) return 0;
+  // Leagues holding one of the next-lock players off IR (lockIds — "fix all the lineups for the list", owner 2026-11-07),
+  // and those where one of them is sitting on your bench (lockBench).
+  const { lockBench, lockIds } = useMemo(() => {
+    if (!nextLock || liveState.loading) return { lockBench: 0, lockIds: [] as string[] };
     const set = new Set(nextLock.ids);
     let c = 0;
+    const ids: string[] = [];
     for (const l of liveLeagues) {
       const st = l.starters.slice(0, buildStartingSlots(l.rosterPositions).length);
+      if (l.players.some((id) => set.has(id) && !l.reserve.includes(id))) ids.push(l.id);
       if (l.players.some((id) => set.has(id) && !st.includes(id) && !l.reserve.includes(id))) c++;
     }
-    return c;
-  }, [nextLock, liveLeagues, liveState.loading]);
+    const order = new Map(leagues.map((l, i) => [l.id, i]));
+    ids.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+    return { lockBench: c, lockIds: ids };
+  }, [nextLock, liveLeagues, liveState.loading, leagues]);
+  const [lockArmed, setLockArmed] = useState(false);
 
   // Every game this week that hasn't kicked off, with the players you roster in it — pick one game (or several) to see
   // exactly those players' leagues (owner, 2026-10-21: "I can't find each individual game for the Thursday players").
@@ -686,9 +692,11 @@ export default function LineupDesk({
   const gdDismissed = useSyncExternalStore(subGd, readGd, () => "");
   useEffect(() => {
     if (!initialWalk || autoWalked.current || !pmap) return;
-    if (initialWalk === "alerts" && (!kick || liveState.loading)) return;
+    if ((initialWalk === "alerts" || initialWalk === "lock") && (!kick || liveState.loading)) return;
     autoWalked.current = true;
-    const ids = initialWalk === "alerts" ? leagues.filter((l) => alert.leagueIds.has(l.id)).map((l) => l.id) : leagues.map((l) => l.id);
+    if (initialWalk === "lock" && nextLock) setPicked(nextLock.ids);
+    const ids =
+      initialWalk === "alerts" ? leagues.filter((l) => alert.leagueIds.has(l.id)).map((l) => l.id) : initialWalk === "lock" ? lockIds : leagues.map((l) => l.id);
     window.history.replaceState(null, "", window.location.pathname);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time start requested by the URL
     if (ids.length) startWalk(ids, "proj");
@@ -836,6 +844,29 @@ export default function LineupDesk({
   const startIds = startTooMany ? [] : liveLeagues.filter((l) => roleIn.get(l.id)?.some(([p, r]) => startSet.has(p) && r === "bench")).map((l) => l.id);
   const who = pFocus ? (pmap?.[pFocus]?.n ?? "him") : "them";
 
+  // "Fix all N" for every league holding a player in the next lock window (one by one, or auto-run after one confirm).
+  const busyWalk = !!walk && !walk.done;
+  const lockName = nextLock?.name ?? "Next";
+  const lockFix =
+    lockIds.length > 0 ? (
+      lockArmed ? (
+        <span className="lockfix">
+          <span className="lockfix-q">Save the {walkMode === "proj" ? "best-projected" : walkMode === "rank" ? "My rankings" : "tiers + projection"} lineup in all {lockIds.length}? Each is checked against Sleeper first.</span>
+          <button className="btn sm" onClick={() => { setLockArmed(false); if (nextLock) setPicked(nextLock.ids); startWalk(lockIds, walkMode, true); }}>Yes, auto-run {lockIds.length}</button>
+          <button className="btn ghost sm" onClick={() => setLockArmed(false)}>Cancel</button>
+        </span>
+      ) : (
+        <span className="lockfix">
+          <button className="btn sm" disabled={busyWalk} onClick={() => { if (nextLock) setPicked(nextLock.ids); startWalk(lockIds, walkMode); }} title={`Walk through every league with one of your ${lockName} players; accept or skip each suggested lineup`}>
+            ▶ Fix all {lockIds.length} {lockName} lineups
+          </button>
+          <button className="btn ghost sm" disabled={busyWalk} onClick={() => setLockArmed(true)} title="Saves the suggested lineup in each of these leagues without stopping. Stop / Esc halts it.">
+            ⚡ Auto-run
+          </button>
+        </span>
+      )
+    ) : null;
+
   // Player filter panel: in the sidebar on desktop, above the lineup on phones (the sidebar is hidden under 900px).
   const playerTools = (
     <>
@@ -850,6 +881,7 @@ export default function LineupDesk({
                 {nextLock.name} games · {thursdayIds.length} player{thursdayIds.length === 1 ? "" : "s"}
               </button>
             )}
+            {thursdayOn && lockFix && <div className="pf-lockfix">{lockFix}</div>}
             {games.length > 0 && (
               <button
                 type="button"
@@ -1103,21 +1135,24 @@ export default function LineupDesk({
       </div>
       )}
 
-      {nextLock && lockBench > 0 && nextLock.at - now < 36 * 3600_000 && (
+      {nextLock && lockIds.length > 0 && nextLock.at - now < 36 * 3600_000 && (
         <div className={`lockwarn ${nextLock.at - now < 3 * 3600_000 ? "soon" : ""}`}>
           <span className="lockwarn-ic" aria-hidden>⏱</span>
           <span>
-            <b>{nextLock.name} games lock in {formatCountdown(nextLock.at - now)}</b> ({formatPacific(new Date(nextLock.iso))}) · {lockBench} league{lockBench === 1 ? " has" : "s have"} one of your {nextLock.ids.length} {nextLock.name} players on the bench
+            <b>{nextLock.name} games lock in {formatCountdown(nextLock.at - now)}</b> ({formatPacific(new Date(nextLock.iso))}) · {lockIds.length} league{lockIds.length === 1 ? "" : "s"} with your {nextLock.ids.length} {nextLock.name} players
+            {lockBench > 0 && <> · {lockBench} with one on the bench</>}
           </span>
+          {lockFix}
           <button
-            className="btn sm"
+            className="btn ghost sm"
+            hidden={lockBench === 0}
             onClick={() => {
               setPicked(nextLock.ids);
               setPNotStart(true);
               setPFocus(null);
             }}
           >
-            Show them ›
+            Show benched ›
           </button>
         </div>
       )}

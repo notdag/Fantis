@@ -2594,3 +2594,8 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .ld-qbs{display:block;font-style:normal;font-size:11.5px;color:#5FDA9C}
 
 .sl-walk-out{color:var(--amber);font-size:11.5px;margin-left:4px}
+
+/* Next-lock "Fix all N" (owner, 2026-11-07: "on the sunday early … a button to fix all the lineups for the list"). */
+.lockfix{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lockfix-q{font-size:12.5px;color:var(--bone);flex-basis:100%}
+.pf-lockfix{flex-basis:100%;padding:8px;border-radius:10px;border:1px solid color-mix(in srgb,var(--amber) 35%,var(--line));background:color-mix(in srgb,var(--amber) 7%,var(--panel))}

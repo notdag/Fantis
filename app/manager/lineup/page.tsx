@@ -59,7 +59,7 @@ export default async function SetLineupPage({ searchParams }: { searchParams: Pr
   // so re-ordering in the app shows here on the next load. Falls back to A–Z when Sleeper can't be reached.
   const order = await sleeperLeagueOrder([...new Set(leagueRows.map((l) => l.accountId).filter((x): x is string => !!x))], season);
   if (order.size > 0) leagues.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity) || a.name.localeCompare(b.name));
-  return <LineupDesk leagues={leagues} week={week} season={season} initialId={initialId ?? null} initialWalk={walk === "alerts" || walk === "all" ? walk : null}
+  return <LineupDesk leagues={leagues} week={week} season={season} initialId={initialId ?? null} initialWalk={walk === "alerts" || walk === "all" || walk === "lock" ? walk : null}
       initialPlayers={(player ?? "").split(",").filter((p) => /^[A-Z0-9]{1,12}$/.test(p)).slice(0, 30)}
       initialAdd={
         add && /^[A-Z0-9]{1,12}$/.test(add)

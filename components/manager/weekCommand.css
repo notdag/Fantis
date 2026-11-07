@@ -185,3 +185,7 @@
 .cb-moved{margin:0 0 14px;font-size:13px;color:var(--muted)}
 .cb-moved a{color:var(--amber);font-weight:700;text-decoration:none}
 .cb-moved a:hover{text-decoration:underline}
+
+/* Next lock window: one link to fix every lineup holding a player in those games (owner, 2026-11-07). */
+.cb-fixlock{display:block;margin:0 4px 8px;padding:8px 10px;border-radius:9px;background:color-mix(in oklab,var(--amber) 16%,transparent);border:1px solid color-mix(in oklab,var(--amber) 45%,transparent);color:var(--amber);font-weight:700;font-size:13px;text-decoration:none;text-align:center;transition:background .15s}
+.cb-fixlock:hover{background:color-mix(in oklab,var(--amber) 26%,transparent)}
