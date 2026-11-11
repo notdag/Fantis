@@ -53,7 +53,7 @@ export default function AddPlayerPanel(props: {
   noDropClaims?: number | null;
   /** Open with this player already picked (from "Where's he available" → Set lineups). */
   initialPick?: string | null;
-  onDone: () => void;
+  onDone: (addedId?: string) => void;
 }) {
   const { pmap, projOf, allRostered, token, faabLeft, players, reserve, lineup, locked } = props;
   const [trending, setTrending] = useState<TrendingPlayer[]>([]);
@@ -178,7 +178,7 @@ export default function AddPlayerPanel(props: {
       setMsg({ ok: true, text });
       void logActivity([{ kind: "execute", tool: "lineup", status: claimed ? "submitted" : "ok", leagueId: props.leagueId, leagueName: props.leagueName, playerId: pick, playerName: name, action: claimed ? `Waiver claim${dropName ? `, drop ${dropName}` : ""}` : `Add${dropName ? `, drop ${dropName}` : ""}` }]);
       setPick(null);
-      props.onDone();
+      props.onDone(pick);
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
       setMsg({ ok: false, text: `Nothing was added: ${m}` });

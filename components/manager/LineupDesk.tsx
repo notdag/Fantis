@@ -213,6 +213,8 @@ export default function LineupDesk({
   // Add mode, "also the other leagues" (owner, 2026-11-10: "if i add a player for those 60, to also waiver in the other
   // leagues that the player is available in"): ignore the other filters and walk every league where he's free.
   const [addAll, setAddAll] = useState(false);
+  // After adding a player with + Add player in one league: offer to queue him in every other league where he's free.
+  const [justAdded, setJustAdded] = useState<{ pid: string; leagueId: string } | null>(null);
   const [activeId, setActiveId] = useState<string | null>(() => {
     if (initialId && leagues.some((l) => l.id === initialId)) return initialId;
     if (initialAdd) {
@@ -818,6 +820,14 @@ export default function LineupDesk({
   // "Player to add" (owner, 2026-11-10: "a way to filter for the player i want to add"): search anyone, see how many
   // of your leagues he is free in (live rosters: nobody has him there), pick him -> add mode: only those leagues,
   // with + Add player open on him in each (it sends an add, or a claim when he is on waivers).
+  const justOthers = justAdded ? freeIn(justAdded.pid).filter((id) => id !== justAdded.leagueId) : [];
+  const queueJustAdded = () => {
+    if (!justAdded || !justOthers.length) return;
+    setAddMode({ player: justAdded.pid, leagues: justOthers });
+    setAddAll(true);
+    setJustAdded(null);
+    select(justOthers[0]);
+  };
   const pickAdd = (pid: string) => {
     const ids = freeIn(pid);
     setAddQ("");
@@ -1489,6 +1499,26 @@ export default function LineupDesk({
           </div>
         </aside>
         <div className="ldk-main">
+          {justAdded && !(addMode && addMode.player === justAdded.pid) && (() => {
+            const others = justOthers;
+            const nm = pmap?.[justAdded.pid]?.n ?? "him";
+            return (
+              <div className="ldk-addmode">
+                <span>
+                  <b>{nm}</b> added here.{" "}
+                  {others.length
+                    ? `He's also free in ${others.length} other league${others.length === 1 ? "" : "s"} (adds where he's a free agent, waiver claims where he's on waivers; full rosters ask who to drop).`
+                    : "He isn't free in any of your other leagues."}
+                </span>
+                {others.length > 0 && (
+                  <button type="button" className="btn sm ldk-addall" onClick={queueJustAdded}>
+                    Queue him in the {others.length} other league{others.length === 1 ? "" : "s"} ›
+                  </button>
+                )}
+                <button type="button" className="link" onClick={() => setJustAdded(null)}>Dismiss</button>
+              </div>
+            );
+          })()}
           {addMode && (
             <div className="ldk-addmode">
               <span>
@@ -1531,6 +1561,7 @@ export default function LineupDesk({
               walk={walkInfo}
               focusPlayers={addMode ? [addMode.player] : players}
               addPlayer={addMode && addSet.has(active.id) ? addMode.player : undefined}
+              onPlayerAdded={(pid) => setJustAdded({ pid, leagueId: active.id })}
               position={idx >= 0 ? `${idx + 1} of ${nav.length}` : undefined}
             />
           )}

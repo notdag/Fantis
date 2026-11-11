@@ -204,6 +204,7 @@ export default function SleeperLineup(props: {
   walk?: WalkInfo;
   focusPlayers?: string[]; // highlight these players (Set lineups player filter)
   addPlayer?: string; // open "+ Add player" with this player picked (Set lineups add mode)
+  onPlayerAdded?: (playerId: string) => void; // after a successful add / claim from + Add player
   position?: string; // "3 of 210"
   showSwitcher?: boolean;
 }) {
@@ -257,6 +258,7 @@ function LineupBody({
   walk,
   focusPlayers,
   addPlayer,
+  onPlayerAdded,
   position,
   pmap,
   ranks,
@@ -276,6 +278,7 @@ function LineupBody({
   walk?: WalkInfo;
   focusPlayers?: string[]; // highlight these players (Set lineups player filter)
   addPlayer?: string; // open "+ Add player" with this player picked (Set lineups add mode)
+  onPlayerAdded?: (playerId: string) => void; // after a successful add / claim from + Add player
   position?: string;
   pmap: PlayerMap | null;
   ranks: Map<string, CuratedRank> | null;
@@ -1303,7 +1306,10 @@ function LineupBody({
           token={token}
           faabLeft={(() => { const b = waiverBudget(league.settings); return b == null ? null : Math.max(0, b - (faabUsed ?? 0)); })()}
           noDropClaims={claims ? claims.filter((c) => !c.dropId).length : null}
-          onDone={() => void loadLeague()}
+          onDone={(pid) => {
+            void loadLeague();
+            if (pid) onPlayerAdded?.(pid);
+          }}
         />
       )}
       {!token && (
