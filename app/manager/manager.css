@@ -2620,3 +2620,8 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 
 /* Set lineups: open roster spot tag (2026-11-10). */
 .ld-open{display:block;font-style:normal;font-size:11.5px;color:var(--mint);margin-top:2px}
+
+/* Set lineups: Your claims filter (2026-11-10). */
+.ld-claimscan{font-style:normal;font-size:11.5px;color:var(--muted)}
+.ld-claimscan.warn{color:var(--amber);flex-basis:100%}
+.ld-claimtag{display:block;font-style:normal;font-size:11.5px;color:var(--amber);margin-top:2px}

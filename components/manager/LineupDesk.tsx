@@ -27,6 +27,9 @@ import { formatCountdown, formatPacific } from "@/lib/waiverSchedule";
 import { checkLineup, type LineupFlag } from "@/lib/lineupCheck";
 import { makeProjector } from "@/lib/customScore";
 import { outTagIsStale } from "@/lib/injuryWindow";
+import { fetchLeagueTransactions } from "@/lib/sleeperWrite";
+import { classifyTransactions, type Claim } from "@/lib/inbox";
+import { getStoredToken } from "@/lib/sleeperToken";
 
 export interface DeskLeague extends LineupLeagueInfo {
   group: string | null;
@@ -230,6 +233,48 @@ export default function LineupDesk({
   // "Open roster spot" (owner, 2026-11-10: "where's the filter for empty bench / roster"): leagues where your active
   // roster (players not in IR spots) is below the league's roster size, from the live rosters. Combines with the others.
   const [onlyOpen, setOnlyOpen] = useState(false);
+  // "Already claimed / No claim yet" (owner, 2026-11-10: "a filter for if there are already waivers in for those leagues,
+  // like i already waivered in that league"): your pending waiver claims per league, read from Sleeper's private feed
+  // with your connected token (same read as the lineup screen's claims panel), on demand.
+  const [claimMode, setClaimMode] = useState<"any" | "has" | "none">("any");
+  const [claimMap, setClaimMap] = useState<Map<string, Claim[]> | null>(null);
+  const [claimScan, setClaimScan] = useState<{ busy: boolean; done: number; failed: number; msg?: string }>({ busy: false, done: 0, failed: 0 });
+  const scanClaims = useCallback(async () => {
+    const token = getStoredToken();
+    if (!token) {
+      setClaimScan({ busy: false, done: 0, failed: 0, msg: "Connect Sleeper on the lineup screen first (it's needed to read your claims)." });
+      return;
+    }
+    setClaimScan({ busy: true, done: 0, failed: 0 });
+    const out = new Map<string, Claim[]>();
+    let i = 0, failed = 0, auth = false;
+    const list = leagues.slice();
+    const worker = async () => {
+      while (i < list.length && !auth) {
+        const l = list[i++];
+        try {
+          const raw = await fetchLeagueTransactions(token, { leagueId: l.id, rosterId: l.rosterId });
+          out.set(l.id, classifyTransactions(l.id, l.rosterId, raw).claims);
+        } catch (e) {
+          failed++;
+          if (/401|403|auth|token/i.test(String((e as Error)?.message ?? e))) auth = true;
+        }
+        setClaimScan((c) => ({ ...c, done: c.done + 1, failed }));
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, worker));
+    setClaimMap(out);
+    setClaimScan({ busy: false, done: list.length, failed, msg: auth ? "Sleeper rejected the login token — reconnect on the lineup screen." : failed ? `${failed} league${failed === 1 ? "" : "s"} couldn't be read (left out of both lists).` : undefined });
+  }, [leagues]);
+  const pickClaimMode = (m: "any" | "has" | "none") => {
+    setClaimMode(m);
+    if (m !== "any" && !claimMap && !claimScan.busy) void scanClaims();
+  };
+  const claimHas = useMemo(() => {
+    const s = new Set<string>();
+    if (claimMap) for (const [id, c] of claimMap) if (c.length) s.add(id);
+    return s;
+  }, [claimMap]);
   // League type (owner, 2026-11-10: "a section to filter for only 1 qb leagues"). Superflex = a SUPER_FLEX slot or 2+ QB slots.
   const [qbKind, setQbKind] = useState<"all" | "1qb" | "sf">("all");
   const [walk, setWalk] = useState<Walk | null>(null);
@@ -470,6 +515,7 @@ export default function LineupDesk({
         (!onlyLook || lookMap.has(l.id)) &&
         (!onlyQb3 || (qbsOf.get(l.id)?.length ?? 0) >= 3) &&
         (!onlyOpen || openOf.has(l.id)) &&
+        (claimMode === "any" || !claimMap || (claimMap.has(l.id) && (claimMode === "has") === claimHas.has(l.id))) &&
         (qbKind === "all" || (qbKind === "sf") === isSf(l)) &&
         (!addMode || addSet.has(l.id)) &&
         (!player ||
@@ -477,7 +523,7 @@ export default function LineupDesk({
             ? !!roleIn.get(l.id)?.some(([p, r]) => p === pFocus && (!pNotStart || r === "bench"))
             : roleIn.has(l.id) && (!pNotStart || notStarting(l.id))))
     );
-  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, onlyOpen, openOf, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, onlyOpen, openOf, claimMode, claimMap, claimHas, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
 
   // Players you roster anywhere, for the "Filter by player" search (most leagues first).
   const exposure = useMemo(() => {
@@ -631,7 +677,7 @@ export default function LineupDesk({
     const v: SavedFilters = { onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart };
     try { window.localStorage.setItem(FILTERS_KEY, JSON.stringify(v)); } catch { /* storage blocked */ }
   }, [onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart]);
-  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || onlyOpen || qbKind !== "all" || player || pNotStart || !!q || !!addMode;
+  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || onlyOpen || claimMode !== "any" || qbKind !== "all" || player || pNotStart || !!q || !!addMode;
   const resetFilters = () => {
     setOnlyIssues(false);
     setOnlyInj(false);
@@ -639,6 +685,7 @@ export default function LineupDesk({
     setOnlyLook(false);
     setOnlyQb3(false);
     setOnlyOpen(false);
+    setClaimMode("any");
     setQbKind("all");
     setQ("");
     setPFocus(null);
@@ -847,6 +894,22 @@ export default function LineupDesk({
       >
         Open roster spot ({liveState.loading ? "…" : openOf.size})
       </button>
+    </div>
+    <div className="ld-qbkind" role="group" aria-label="Your waiver claims">
+      <span>Your claims</span>
+      {([["any", "Any"], ["has", "Already claimed"], ["none", "No claim yet"]] as const).map(([k, label]) => (
+        <button key={k} className={`chip-filter ${claimMode === k ? "on" : ""}`} aria-pressed={claimMode === k} onClick={() => pickClaimMode(k)}
+          title={k === "has" ? "Leagues where you already have a pending waiver claim" : k === "none" ? "Leagues where you have no pending waiver claim yet" : "Ignore waiver claims"}>
+          {label}
+          {k !== "any" && claimMap ? ` (${k === "has" ? claimHas.size : claimMap.size - claimHas.size})` : ""}
+        </button>
+      ))}
+      {claimScan.busy ? (
+        <em className="ld-claimscan">Reading your claims… {claimScan.done}/{leagues.length}</em>
+      ) : claimMap ? (
+        <button type="button" className="link ld-claimscan" onClick={() => void scanClaims()}>↻ re-check</button>
+      ) : null}
+      {claimScan.msg && <em className="ld-claimscan warn">{claimScan.msg}</em>}
     </div>
     <div className="ld-qbkind" role="group" aria-label="League type">
       <span>League type</span>
@@ -1369,6 +1432,11 @@ export default function LineupDesk({
                         {injured.get(l.id)!.active.length} injured on roster
                         {injured.get(l.id)!.onIr.length ? ` · ${injured.get(l.id)!.onIr.length} in IR spot${injured.get(l.id)!.onIr.length === 1 ? "" : "s"}` : ""}
                         {irOpenOf(l) > 0 ? <span className="ld-iropen"> · {irOpenOf(l)} IR open</span> : <span className="ld-irfull"> · IR full</span>}
+                      </em>
+                    ) : null}
+                    {claimMode !== "any" && claimMap?.get(l.id)?.length ? (
+                      <em className="ld-claimtag" title={claimMap.get(l.id)!.map((c) => `+${pmap?.[c.addId ?? ""]?.n ?? c.addId}${c.dropId ? ` / −${pmap?.[c.dropId]?.n ?? c.dropId}` : ""}${c.bid != null ? ` ${c.bid}` : ""}`).join("\n")}>
+                        Claimed: {claimMap.get(l.id)!.map((c) => `${pmap?.[c.addId ?? ""]?.n?.split(" ").slice(-1)[0] ?? "?"}${c.bid != null ? ` ${c.bid}` : ""}`).join(", ")}
                       </em>
                     ) : null}
                     {onlyOpen && openOf.get(l.id) ? (
