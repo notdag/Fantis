@@ -2599,3 +2599,7 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .lockfix{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
 .lockfix-q{font-size:12.5px;color:var(--bone);flex-basis:100%}
 .pf-lockfix{flex-basis:100%;padding:8px;border-radius:10px;border:1px solid color-mix(in srgb,var(--amber) 35%,var(--line));background:color-mix(in srgb,var(--amber) 7%,var(--panel))}
+
+/* Set lineups: League type (1-QB / Superflex) filter, 2026-11-10. */
+.ld-qbkind{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
+.ld-qbkind>span{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--tx3,var(--dim))}

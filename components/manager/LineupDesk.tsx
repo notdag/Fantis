@@ -227,6 +227,8 @@ export default function LineupDesk({
   const [onlyLook, setOnlyLook] = useState(false);
   // "3+ QBs" (owner, 2026-10-30): leagues where you roster at least 3 QBs (IR spots not counted). Combines with the other filters.
   const [onlyQb3, setOnlyQb3] = useState(false);
+  // League type (owner, 2026-11-10: "a section to filter for only 1 qb leagues"). Superflex = a SUPER_FLEX slot or 2+ QB slots.
+  const [qbKind, setQbKind] = useState<"all" | "1qb" | "sf">("all");
   const [walk, setWalk] = useState<Walk | null>(null);
   const [walkMode, setWalkMode] = useState<"proj" | "rank" | "tiers">("proj");
 
@@ -440,6 +442,9 @@ export default function LineupDesk({
   }, [liveLeagues, pmap]);
   const qb3Count = useMemo(() => [...qbsOf.values()].filter((x) => x.length >= 3).length, [qbsOf]);
 
+  const isSf = useCallback((l: { rosterPositions: string[] }) => l.rosterPositions.includes("SUPER_FLEX") || l.rosterPositions.filter((x) => x === "QB").length >= 2, []);
+  const sfCount = useMemo(() => leagues.filter(isSf).length, [leagues, isSf]);
+
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     return leagues.filter(
@@ -450,13 +455,14 @@ export default function LineupDesk({
         (!onlyRoom || roomLeagues.has(l.id)) &&
         (!onlyLook || lookMap.has(l.id)) &&
         (!onlyQb3 || (qbsOf.get(l.id)?.length ?? 0) >= 3) &&
+        (qbKind === "all" || (qbKind === "sf") === isSf(l)) &&
         (!addMode || addSet.has(l.id)) &&
         (!player ||
           (pFocus
             ? !!roleIn.get(l.id)?.some(([p, r]) => p === pFocus && (!pNotStart || r === "bench"))
             : roleIn.has(l.id) && (!pNotStart || notStarting(l.id))))
     );
-  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
 
   // Players you roster anywhere, for the "Filter by player" search (most leagues first).
   const exposure = useMemo(() => {
@@ -610,13 +616,14 @@ export default function LineupDesk({
     const v: SavedFilters = { onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart };
     try { window.localStorage.setItem(FILTERS_KEY, JSON.stringify(v)); } catch { /* storage blocked */ }
   }, [onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart]);
-  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || player || pNotStart || !!q || !!addMode;
+  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || qbKind !== "all" || player || pNotStart || !!q || !!addMode;
   const resetFilters = () => {
     setOnlyIssues(false);
     setOnlyInj(false);
     setOnlyRoom(false);
     setOnlyLook(false);
     setOnlyQb3(false);
+    setQbKind("all");
     setQ("");
     setPFocus(null);
     setPicked([]);
@@ -765,6 +772,15 @@ export default function LineupDesk({
       >
         3+ QBs ({liveState.loading || !pmap ? "…" : qb3Count})
       </button>
+    </div>
+    <div className="ld-qbkind" role="group" aria-label="League type">
+      <span>League type</span>
+      {([["all", "All", leagues.length], ["1qb", "1-QB only", leagues.length - sfCount], ["sf", "Superflex / 2QB", sfCount]] as const).map(([k, label, n]) => (
+        <button key={k} className={`chip-filter ${qbKind === k ? "on" : ""}`} aria-pressed={qbKind === k} onClick={() => setQbKind(k)}
+          title={k === "1qb" ? "Leagues with one QB slot and no superflex" : k === "sf" ? "Leagues with a superflex slot or 2+ QB slots" : "Every league"}>
+          {label} ({n})
+        </button>
+      ))}
     </div>
     {onlyLook && (
       <div className="ld-lookbar">
