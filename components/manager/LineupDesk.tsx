@@ -235,6 +235,9 @@ export default function LineupDesk({
   const [onlyLook, setOnlyLook] = useState(false);
   // "3+ QBs" (owner, 2026-10-30): leagues where you roster at least 3 QBs (IR spots not counted). Combines with the other filters.
   const [onlyQb3, setOnlyQb3] = useState(false);
+  // QB depth (owner, 2026-11-11: "filter for leagues with only 1 qb, or there's no startable qb this week").
+  const [onlyQb1, setOnlyQb1] = useState(false);
+  const [onlyNoQb, setOnlyNoQb] = useState(false);
   // "Open roster spot" (owner, 2026-11-10: "where's the filter for empty bench / roster"): leagues where your active
   // roster (players not in IR spots) is below the league's roster size, from the live rosters. Combines with the others.
   const [onlyOpen, setOnlyOpen] = useState(false);
@@ -504,6 +507,23 @@ export default function LineupDesk({
     }
     return m;
   }, [liveLeagues]);
+  // A QB can't start this week: on bye, or Out/IR/PUP/Sus/NA/DNR/COV/Doubtful (a stale Out tag >48h before kickoff
+  // with a projection counts as playable, same rule as the lineup screen).
+  const qbCantPlay = useCallback(
+    (id: string) => {
+      const p = pmap?.[id];
+      if (!p) return false;
+      if (p.t && BYE_WEEKS_2026[p.t] === week) return true;
+      return !!p.inj && OUT.has(p.inj) && !outTagIsStale(p.inj, kick?.[p.t ?? ""], wenv?.proj[id]?.pts_ppr ?? 0, now);
+    },
+    [pmap, week, kick, wenv, now]
+  );
+  const noQbSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const [id, qbs] of qbsOf) if (qbs.every((q) => qbCantPlay(q))) s.add(id);
+    return s;
+  }, [qbsOf, qbCantPlay]);
+  const qb1Count = useMemo(() => [...qbsOf.values()].filter((x) => x.length <= 1).length, [qbsOf]);
   const qb3Count = useMemo(() => [...qbsOf.values()].filter((x) => x.length >= 3).length, [qbsOf]);
 
   const isSf = useCallback((l: { rosterPositions: string[] }) => l.rosterPositions.includes("SUPER_FLEX") || l.rosterPositions.filter((x) => x === "QB").length >= 2, []);
@@ -519,6 +539,8 @@ export default function LineupDesk({
         (!onlyRoom || roomLeagues.has(l.id)) &&
         (!onlyLook || lookMap.has(l.id)) &&
         (!onlyQb3 || (qbsOf.get(l.id)?.length ?? 0) >= 3) &&
+        (!onlyQb1 || (qbsOf.has(l.id) && (qbsOf.get(l.id)?.length ?? 0) <= 1)) &&
+        (!onlyNoQb || noQbSet.has(l.id)) &&
         (!onlyOpen || openOf.has(l.id)) &&
         (claimMode === "any" || !claimMap || (claimMap.has(l.id) && (claimMode === "has") === claimHas.has(l.id))) &&
         (qbKind === "all" || (qbKind === "sf") === isSf(l)) &&
@@ -528,7 +550,7 @@ export default function LineupDesk({
             ? !!roleIn.get(l.id)?.some(([p, r]) => p === pFocus && (!pNotStart || r === "bench"))
             : roleIn.has(l.id) && (!pNotStart || notStarting(l.id))))
     );
-  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, onlyOpen, openOf, claimMode, claimMap, claimHas, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, onlyQb1, onlyNoQb, noQbSet, onlyOpen, openOf, claimMode, claimMap, claimHas, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
   const addTotal = useMemo(() => (addMode ? leagues.filter((l) => addSet.has(l.id)) : []), [addMode, addSet, leagues]);
   const shown = addMode && addAll ? addTotal : shownByFilters;
   const addOthers = addMode && !addAll ? addTotal.length - shownByFilters.length : 0;
@@ -685,13 +707,15 @@ export default function LineupDesk({
     const v: SavedFilters = { onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart };
     try { window.localStorage.setItem(FILTERS_KEY, JSON.stringify(v)); } catch { /* storage blocked */ }
   }, [onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart]);
-  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || onlyOpen || claimMode !== "any" || qbKind !== "all" || player || pNotStart || !!q || !!addMode;
+  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || onlyQb1 || onlyNoQb || onlyOpen || claimMode !== "any" || qbKind !== "all" || player || pNotStart || !!q || !!addMode;
   const resetFilters = () => {
     setOnlyIssues(false);
     setOnlyInj(false);
     setOnlyRoom(false);
     setOnlyLook(false);
     setOnlyQb3(false);
+    setOnlyQb1(false);
+    setOnlyNoQb(false);
     setOnlyOpen(false);
     setClaimMode("any");
     setQbKind("all");
@@ -904,6 +928,20 @@ export default function LineupDesk({
         title="Leagues where you roster 3 or more QBs (players in IR spots not counted). Combines with the other filters."
       >
         3+ QBs ({liveState.loading || !pmap ? "…" : qb3Count})
+      </button>
+      <button
+        className={`chip-filter ${onlyQb1 ? "on" : ""}`}
+        onClick={() => setOnlyQb1((v) => !v)}
+        title="Leagues where you roster only one QB (or none) — players in IR spots not counted. Combines with the other filters."
+      >
+        Only 1 QB ({liveState.loading || !pmap ? "…" : qb1Count})
+      </button>
+      <button
+        className={`chip-filter ${onlyNoQb ? "on" : ""}`}
+        onClick={() => setOnlyNoQb((v) => !v)}
+        title="Leagues where none of your QBs can start this week: on bye, or Out / IR / PUP / Sus / Doubtful (an old Out tag more than 48h before kickoff, with a projection, counts as playable). Combines with the other filters."
+      >
+        No QB to start ({liveState.loading || !pmap ? "…" : noQbSet.size})
       </button>
       <button
         className={`chip-filter ${onlyOpen ? "on" : ""}`}
@@ -1459,6 +1497,17 @@ export default function LineupDesk({
                     ) : null}
                     {onlyOpen && openOf.get(l.id) ? (
                       <em className="ld-open">{openOf.get(l.id)} open roster spot{openOf.get(l.id) === 1 ? "" : "s"} · add without a drop</em>
+                    ) : null}
+                    {(onlyQb1 || onlyNoQb) && qbsOf.has(l.id) ? (
+                      <em className="ld-qbs">
+                        {qbsOf.get(l.id)!.length === 0
+                          ? "No QB on your roster"
+                          : qbsOf.get(l.id)!.map((id) => {
+                              const p = pmap?.[id];
+                              const why = p?.t && BYE_WEEKS_2026[p.t] === week ? "bye" : qbCantPlay(id) ? p?.inj ?? "out" : "";
+                              return `${p?.n?.split(" ").slice(-1)[0] ?? id}${why ? ` (${why})` : ""}`;
+                            }).join(", ")}
+                      </em>
                     ) : null}
                     {onlyQb3 && qbsOf.get(l.id)?.length ? (
                       <em className="ld-qbs" title={qbsOf.get(l.id)!.map((id) => `${pmap?.[id]?.n ?? id} (${pmap?.[id]?.t || "FA"})`).join(", ")}>
