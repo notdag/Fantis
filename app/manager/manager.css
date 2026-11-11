@@ -2617,3 +2617,6 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .ld-addfind-opts button small{grid-column:2;font-size:11px;color:var(--muted)}
 .ld-addfind-opts button em{grid-column:3;grid-row:1/span 2;font-style:normal;font-size:11.5px;font-weight:700;color:var(--muted)}
 .ld-addfind-opts button em.on{color:var(--mint)}
+
+/* Set lineups: open roster spot tag (2026-11-10). */
+.ld-open{display:block;font-style:normal;font-size:11.5px;color:var(--mint);margin-top:2px}

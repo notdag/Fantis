@@ -227,6 +227,9 @@ export default function LineupDesk({
   const [onlyLook, setOnlyLook] = useState(false);
   // "3+ QBs" (owner, 2026-10-30): leagues where you roster at least 3 QBs (IR spots not counted). Combines with the other filters.
   const [onlyQb3, setOnlyQb3] = useState(false);
+  // "Open roster spot" (owner, 2026-11-10: "where's the filter for empty bench / roster"): leagues where your active
+  // roster (players not in IR spots) is below the league's roster size, from the live rosters. Combines with the others.
+  const [onlyOpen, setOnlyOpen] = useState(false);
   // League type (owner, 2026-11-10: "a section to filter for only 1 qb leagues"). Superflex = a SUPER_FLEX slot or 2+ QB slots.
   const [qbKind, setQbKind] = useState<"all" | "1qb" | "sf">("all");
   const [walk, setWalk] = useState<Walk | null>(null);
@@ -440,6 +443,17 @@ export default function LineupDesk({
     }
     return m;
   }, [liveLeagues, pmap]);
+  const openOf = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of liveLeagues) {
+      const size = l.rosterPositions.length;
+      if (!size) continue;
+      const ir = new Set(l.reserve);
+      const active = l.players.filter((id) => !ir.has(id)).length;
+      if (size - active > 0) m.set(l.id, size - active);
+    }
+    return m;
+  }, [liveLeagues]);
   const qb3Count = useMemo(() => [...qbsOf.values()].filter((x) => x.length >= 3).length, [qbsOf]);
 
   const isSf = useCallback((l: { rosterPositions: string[] }) => l.rosterPositions.includes("SUPER_FLEX") || l.rosterPositions.filter((x) => x === "QB").length >= 2, []);
@@ -455,6 +469,7 @@ export default function LineupDesk({
         (!onlyRoom || roomLeagues.has(l.id)) &&
         (!onlyLook || lookMap.has(l.id)) &&
         (!onlyQb3 || (qbsOf.get(l.id)?.length ?? 0) >= 3) &&
+        (!onlyOpen || openOf.has(l.id)) &&
         (qbKind === "all" || (qbKind === "sf") === isSf(l)) &&
         (!addMode || addSet.has(l.id)) &&
         (!player ||
@@ -462,7 +477,7 @@ export default function LineupDesk({
             ? !!roleIn.get(l.id)?.some(([p, r]) => p === pFocus && (!pNotStart || r === "bench"))
             : roleIn.has(l.id) && (!pNotStart || notStarting(l.id))))
     );
-  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, onlyOpen, openOf, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
 
   // Players you roster anywhere, for the "Filter by player" search (most leagues first).
   const exposure = useMemo(() => {
@@ -616,13 +631,14 @@ export default function LineupDesk({
     const v: SavedFilters = { onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart };
     try { window.localStorage.setItem(FILTERS_KEY, JSON.stringify(v)); } catch { /* storage blocked */ }
   }, [onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart]);
-  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || qbKind !== "all" || player || pNotStart || !!q || !!addMode;
+  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || onlyOpen || qbKind !== "all" || player || pNotStart || !!q || !!addMode;
   const resetFilters = () => {
     setOnlyIssues(false);
     setOnlyInj(false);
     setOnlyRoom(false);
     setOnlyLook(false);
     setOnlyQb3(false);
+    setOnlyOpen(false);
     setQbKind("all");
     setQ("");
     setPFocus(null);
@@ -823,6 +839,13 @@ export default function LineupDesk({
         title="Leagues where you roster 3 or more QBs (players in IR spots not counted). Combines with the other filters."
       >
         3+ QBs ({liveState.loading || !pmap ? "…" : qb3Count})
+      </button>
+      <button
+        className={`chip-filter ${onlyOpen ? "on" : ""}`}
+        onClick={() => setOnlyOpen((v) => !v)}
+        title="Leagues with an empty roster spot: your active roster (IR spots not counted) is below the league's roster size, so you can add without dropping. Combines with the other filters."
+      >
+        Open roster spot ({liveState.loading ? "…" : openOf.size})
       </button>
     </div>
     <div className="ld-qbkind" role="group" aria-label="League type">
@@ -1347,6 +1370,9 @@ export default function LineupDesk({
                         {injured.get(l.id)!.onIr.length ? ` · ${injured.get(l.id)!.onIr.length} in IR spot${injured.get(l.id)!.onIr.length === 1 ? "" : "s"}` : ""}
                         {irOpenOf(l) > 0 ? <span className="ld-iropen"> · {irOpenOf(l)} IR open</span> : <span className="ld-irfull"> · IR full</span>}
                       </em>
+                    ) : null}
+                    {onlyOpen && openOf.get(l.id) ? (
+                      <em className="ld-open">{openOf.get(l.id)} open roster spot{openOf.get(l.id) === 1 ? "" : "s"} · add without a drop</em>
                     ) : null}
                     {onlyQb3 && qbsOf.get(l.id)?.length ? (
                       <em className="ld-qbs" title={qbsOf.get(l.id)!.map((id) => `${pmap?.[id]?.n ?? id} (${pmap?.[id]?.t || "FA"})`).join(", ")}>
