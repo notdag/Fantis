@@ -2625,3 +2625,6 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .ld-claimscan{font-style:normal;font-size:11.5px;color:var(--muted)}
 .ld-claimscan.warn{color:var(--amber);flex-basis:100%}
 .ld-claimtag{display:block;font-style:normal;font-size:11.5px;color:var(--amber);margin-top:2px}
+
+/* Set lineups add mode: include the leagues the other filters hide (2026-11-10). */
+.ldk-addall{white-space:nowrap}

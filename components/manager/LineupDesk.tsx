@@ -210,6 +210,9 @@ export default function LineupDesk({
   const [pQ, setPQ] = useState("");
   const [addMode, setAddMode] = useState(initialAdd);
   const addSet = useMemo(() => new Set(addMode?.leagues ?? []), [addMode]);
+  // Add mode, "also the other leagues" (owner, 2026-11-10: "if i add a player for those 60, to also waiver in the other
+  // leagues that the player is available in"): ignore the other filters and walk every league where he's free.
+  const [addAll, setAddAll] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(() => {
     if (initialId && leagues.some((l) => l.id === initialId)) return initialId;
     if (initialAdd) {
@@ -504,7 +507,7 @@ export default function LineupDesk({
   const isSf = useCallback((l: { rosterPositions: string[] }) => l.rosterPositions.includes("SUPER_FLEX") || l.rosterPositions.filter((x) => x === "QB").length >= 2, []);
   const sfCount = useMemo(() => leagues.filter(isSf).length, [leagues, isSf]);
 
-  const shown = useMemo(() => {
+  const shownByFilters = useMemo(() => {
     const t = q.trim().toLowerCase();
     return leagues.filter(
       (l) =>
@@ -524,6 +527,9 @@ export default function LineupDesk({
             : roleIn.has(l.id) && (!pNotStart || notStarting(l.id))))
     );
   }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, onlyOpen, openOf, claimMode, claimMap, claimHas, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
+  const addTotal = useMemo(() => (addMode ? leagues.filter((l) => addSet.has(l.id)) : []), [addMode, addSet, leagues]);
+  const shown = addMode && addAll ? addTotal : shownByFilters;
+  const addOthers = addMode && !addAll ? addTotal.length - shownByFilters.length : 0;
 
   // Players you roster anywhere, for the "Filter by player" search (most leagues first).
   const exposure = useMemo(() => {
@@ -817,7 +823,9 @@ export default function LineupDesk({
     setAddQ("");
     if (!ids.length) return;
     setAddMode({ player: pid, leagues: ids });
-    select(ids[0]);
+    setAddAll(false);
+    // Open the first league that also passes the other filters (e.g. Open roster spot), if any.
+    select(shownByFilters.find((l) => ids.includes(l.id))?.id ?? ids[0]);
   };
   const addTools = (
     <div className="ld-addfind">
@@ -1487,6 +1495,15 @@ export default function LineupDesk({
                 Adding <b>{pmap?.[addMode.player]?.n ?? "player"}</b> · {shown.length} league{shown.length === 1 ? "" : "s"} where he was free
                 {idx >= 0 ? ` · ${idx + 1} of ${nav.length}` : ""} — + Add player is open on him below; ‹ › for the next league
               </span>
+              {addOthers > 0 && (
+                <button type="button" className="btn sm ldk-addall" onClick={() => setAddAll(true)}
+                  title="Your other filters (e.g. Open roster spot) are hiding these. They have no open spot, so + Add player will ask who to drop (or place a waiver claim with that drop).">
+                  + Also the {addOthers} other league{addOthers === 1 ? "" : "s"} where he&rsquo;s free ›
+                </button>
+              )}
+              {addMode && addAll && shownByFilters.length < addTotal.length && (
+                <button type="button" className="link" onClick={() => setAddAll(false)}>Back to the {shownByFilters.length} filtered</button>
+              )}
               <Link href={`/manager/available?player=${addMode.player}`} className="ldk-addback">FA / waivers per league ›</Link>
               <button type="button" className="link" onClick={() => setAddMode(null)}>Exit</button>
             </div>
