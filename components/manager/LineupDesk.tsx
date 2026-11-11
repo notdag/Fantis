@@ -657,6 +657,20 @@ export default function LineupDesk({
     listRef.current?.querySelector(".ld-item.on")?.scrollIntoView({ block: "nearest" });
   }, [activeId]);
 
+  const [addQ, setAddQ] = useState("");
+  const freeIn = useCallback(
+    (pid: string) => leagues.filter((l) => { const lv = liveState.live[l.id]; return !!lv?.allRostered && !lv.allRostered.includes(pid); }).map((l) => l.id),
+    [leagues, liveState.live]
+  );
+  const addOptions = useMemo(() => {
+    const t = addQ.trim().toLowerCase();
+    if (!pmap || t.length < 2) return [];
+    return Object.entries(pmap)
+      .filter(([, e]) => !!e.t && ["QB", "RB", "WR", "TE", "K", "DEF"].includes(e.p) && e.n.toLowerCase().includes(t))
+      .sort((a, b) => (a[1].rk ?? 9999) - (b[1].rk ?? 9999))
+      .slice(0, 8)
+      .map(([id]) => ({ id, free: freeIn(id).length }));
+  }, [addQ, pmap, freeIn]);
   // ---- "Fix all" walkthrough ----
   const startWalk = (ids: string[], mode: "proj" | "rank" | "tiers", auto = false, force?: string[]) => {
     if (ids.length === 0) return;
@@ -732,6 +746,44 @@ export default function LineupDesk({
     (gdSig === "clear" ? gdDismissed === "clear" : gdSig.split(",").every((k) => gdDismissed.split(",").includes(k)));
 
   // The filter chips + Move-everyone-to-IR panel: in the sidebar on wide screens, above the lineup on phones (the sidebar is hidden under 900px).
+  // "Player to add" (owner, 2026-11-10: "a way to filter for the player i want to add"): search anyone, see how many
+  // of your leagues he is free in (live rosters: nobody has him there), pick him -> add mode: only those leagues,
+  // with + Add player open on him in each (it sends an add, or a claim when he is on waivers).
+  const pickAdd = (pid: string) => {
+    const ids = freeIn(pid);
+    setAddQ("");
+    if (!ids.length) return;
+    setAddMode({ player: pid, leagues: ids });
+    select(ids[0]);
+  };
+  const addTools = (
+    <div className="ld-addfind">
+      <span className="ld-addfind-l">Player to add</span>
+      <input
+        className="input"
+        placeholder={liveState.loading ? "Reading your leagues…" : "Search a player to add…"}
+        value={addQ}
+        onChange={(e) => setAddQ(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && addOptions[0]?.free) pickAdd(addOptions[0].id); }}
+        aria-label="Find the leagues where a player is free to add"
+      />
+      {addQ.trim().length >= 2 && (
+        <div className="ld-addfind-opts">
+          {addOptions.length === 0 && <p className="hint">No player matches.</p>}
+          {addOptions.map(({ id, free }) => (
+            <button key={id} type="button" disabled={!free || liveState.loading} onClick={() => pickAdd(id)}
+              title={free ? `Show the ${free} leagues where nobody has him` : "Rostered in every league (or rosters are still loading)"}>
+              <PlayerAvatar playerId={id} pos={pmap?.[id]?.p} size={22} />
+              <span>{pmap?.[id]?.n}</span>
+              <small>{pmap?.[id]?.p} · {pmap?.[id]?.t}{pmap?.[id]?.inj ? ` · ${pmap[id].inj}` : ""}</small>
+              <em className={free ? "on" : ""}>{liveState.loading ? "…" : free ? `free in ${free}` : "taken everywhere"}</em>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
   const filterTools = (
     <>
     <div className="ldk-chips">
@@ -1260,6 +1312,7 @@ export default function LineupDesk({
                   Showing {shown.length} of {leagues.length} · Clear filters ×
                 </button>
               )}
+              {addTools}
               {filterTools}
             </>
           )}
@@ -1340,12 +1393,13 @@ export default function LineupDesk({
                 Adding <b>{pmap?.[addMode.player]?.n ?? "player"}</b> · {shown.length} league{shown.length === 1 ? "" : "s"} where he was free
                 {idx >= 0 ? ` · ${idx + 1} of ${nav.length}` : ""} — + Add player is open on him below; ‹ › for the next league
               </span>
-              <Link href={`/manager/available?player=${addMode.player}`} className="ldk-addback">‹ Back to the list</Link>
+              <Link href={`/manager/available?player=${addMode.player}`} className="ldk-addback">FA / waivers per league ›</Link>
               <button type="button" className="link" onClick={() => setAddMode(null)}>Exit</button>
             </div>
           )}
           <div className="ldk-mobtools">
             {playerTools}
+            {addTools}
             {filterTools}
           </div>
           <select className="input ldk-mobile" value={activeId ?? ""} onChange={(e) => select(e.target.value)}>
