@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import InboxManager, { type InboxLeague, type CompletedTrade } from "@/components/manager/InboxManager";
+import type { LeagueTrade } from "@/components/manager/AllLeagueTrades";
 import { db } from "@/lib/db";
 import { slimLeagueSettings } from "@/lib/manager";
 import type { ManagedTransactionPlayer } from "@/lib/manager";
@@ -37,8 +38,8 @@ export default async function InboxPage() {
     db.leagueTransaction.findMany({
       where: { type: "trade" },
       orderBy: { createdAt: "desc" },
-      take: 200,
-      include: { league: { select: { name: true } } },
+      take: 2000,
+      include: { league: { select: { name: true, status: true } } },
     }),
   ]);
 
@@ -75,5 +76,27 @@ export default async function InboxPage() {
       drops: t.drops as ManagedTransactionPlayer[] | null,
     }));
 
-  return <InboxManager leagues={leagues} completedTrades={completedTrades} />;
+  // Every trade in every in-season league I'm in — not only mine — for the
+  // "All league trades" tab. Same synced rows, no extra query.
+  const leagueById = new Map(leagues.map((l) => [l.id, l]));
+  const allTrades: LeagueTrade[] = tradeRows
+    .filter((t) => t.league.status === "in_season" && leagueById.has(t.leagueId))
+    .map((t) => {
+      const lg = leagueById.get(t.leagueId)!;
+      return {
+        id: t.id,
+        leagueId: t.leagueId,
+        leagueName: t.league.name,
+        week: t.week,
+        status: t.status,
+        createdAt: t.createdAt.toISOString(),
+        rosterIds: t.rosterIds,
+        myRosterId: lg.rosterId,
+        teams: lg.teams,
+        adds: (t.adds as ManagedTransactionPlayer[] | null) ?? [],
+        drops: (t.drops as ManagedTransactionPlayer[] | null) ?? [],
+      };
+    });
+
+  return <InboxManager leagues={leagues} completedTrades={completedTrades} leagueTrades={allTrades} />;
 }

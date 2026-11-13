@@ -3472,3 +3472,11 @@ Sleeper keeps a player listed Out from his last game until a new report, so earl
 ### Set lineups: "Only 1 QB" and "No QB to start" filters (2026-11-11; owner: "a spot to filter for leagues with only 1 qb, or theres no startable qb this week")
 
 `LineupDesk.tsx` (`onlyQb1` / `onlyNoQb` / `qbCantPlay` / `noQbSet`): two chips after **3+ QBs**, toggles that combine with every other filter, reset by Clear filters, not remembered. **Only 1 QB (N)** = leagues where you roster one QB or none (IR spots not counted, same `qbsOf` as 3+ QBs). **No QB to start (N)** = leagues where every QB you roster (off IR) is on bye or Out / IR / PUP / Sus / NA / DNR / COV / Doubtful this week — a stale Out tag more than 48h before kickoff with a projection counts as playable (`outTagIsStale`, same rule as the lineup screen); a league with no QB at all counts too. Rows list the QBs with the reason ("Nix (bye)"). Live rosters, no extra calls. Real data (week 10, Nov 11): Only 1 QB 33, No QB to start 2 (#48 Nix bye; #44 Williams + Nix bye). Verified via a temporary copy (deleted). tsc/lint clean.
+
+### Trades & claims: "All league trades" tab (2026-11-12; owner: "a section for all trades throughout all my leagues")
+
+`components/manager/AllLeagueTrades.tsx`, a 5th tab on `/manager/inbox`. It shows every completed trade in every in-season league you're in, yours and everyone else's. The data is the synced `LeagueTransaction` trade rows the page already queried (raised from `take: 200` to 2000), so there's no extra query and no Sleeper call.
+- Each trade is a card: league (#number first), week, date, a "Your trade" tag, Sleeper ↗. Each team is a side showing who got what (photo, position chip, NFL team). Your side comes first, labelled "You".
+- Filters: All / Mine / Other teams, week, sort (newest / oldest / most players), and search by player, team or league. A "Most traded" strip lists players traded 2+ times; tapping one searches for him. Cards show 40 at a time.
+- Draft picks and FAAB sent in a trade aren't synced, so a side can show "No players (picks or FAAB)". A week the sync never ran in can be missing.
+- Real data: 298 trades in 147 leagues (79 yours). Bhayshul Tuten was the most traded (×25). Verified via a temporary unauthenticated copy (deleted). `tsc`/`eslint` clean.

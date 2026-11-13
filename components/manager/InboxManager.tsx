@@ -23,6 +23,7 @@ import { StatCard, StatCardGrid } from "./StatCard";
 import { DataTable, TableRow, TableHeaderRow } from "./DataRow";
 import { BulkConfirm, StatusCell } from "./BulkConfirm";
 import { useRefreshLeagues } from "./useRefreshLeagues";
+import AllLeagueTrades, { type LeagueTrade } from "./AllLeagueTrades";
 
 export interface InboxLeague {
   id: string;
@@ -47,7 +48,7 @@ export interface CompletedTrade {
   drops: ManagedTransactionPlayer[] | null;
 }
 
-type Tab = "incoming" | "outgoing" | "claims" | "completed";
+type Tab = "incoming" | "outgoing" | "claims" | "completed" | "all";
 type Action =
   | { kind: "accept" | "reject" | "cancelTrade"; items: Trade[] }
   | { kind: "cancelClaim"; items: Claim[] };
@@ -75,7 +76,7 @@ const ACTION_LABEL: Record<Action["kind"], string> = {
   cancelClaim: "Cancel claim",
 };
 
-export default function InboxManager({ leagues, completedTrades }: { leagues: InboxLeague[]; completedTrades: CompletedTrade[] }) {
+export default function InboxManager({ leagues, completedTrades, leagueTrades = [] }: { leagues: InboxLeague[]; completedTrades: CompletedTrade[]; leagueTrades?: LeagueTrade[] }) {
   const [token, setToken] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("incoming");
   const { pmap } = usePlayerMap();
@@ -423,6 +424,7 @@ export default function InboxManager({ leagues, completedTrades }: { leagues: In
           <button className={`chip-filter ${tab === "outgoing" ? "on" : ""}`} onClick={() => setTab("outgoing")}>My offers{scanned ? ` (${outgoing.length})` : ""}</button>
           <button className={`chip-filter ${tab === "claims" ? "on" : ""}`} onClick={() => setTab("claims")}>Pending claims{scanned ? ` (${openClaims.length})` : ""}</button>
           <button className={`chip-filter ${tab === "completed" ? "on" : ""}`} onClick={() => setTab("completed")}>Completed trades ({completedTrades.length})</button>
+          <button className={`chip-filter ${tab === "all" ? "on" : ""}`} onClick={() => setTab("all")}>All league trades ({leagueTrades.length})</button>
         </div>
 
         {action && (action.kind === "cancelClaim" || action.items.length > 1) && (
@@ -437,7 +439,9 @@ export default function InboxManager({ leagues, completedTrades }: { leagues: In
           </div>
         )}
 
-        {!scanned && !scanning && tab !== "completed" && <p className="hint">Run a scan to load your pending offers and claims.</p>}
+        {!scanned && !scanning && tab !== "completed" && tab !== "all" && <p className="hint">Run a scan to load your pending offers and claims.</p>}
+
+        {tab === "all" && <AllLeagueTrades trades={leagueTrades} pmap={pmap} />}
 
         {tab === "completed" && (
           <>
