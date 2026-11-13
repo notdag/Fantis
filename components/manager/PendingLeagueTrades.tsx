@@ -71,7 +71,10 @@ export default function PendingLeagueTrades({ leagues, token, pmap }: { leagues:
   const [progress, setProgress] = useState(0);
   const [errors, setErrors] = useState<string[]>([]);
   const [act, setAct] = useState<Record<string, ActState>>({});
-  const [onlyPush, setOnlyPush] = useState(false);
+  // Which open trades to show (owner, 2026-11-12: "filter for these pending ×4, I don't want the others to
+  // display"). Sleeper's statuses, confirmed from a real scan: "pending" = both sides accepted, waiting out
+  // the league's review (what a commissioner pushes through); "proposed" = an offer not accepted yet.
+  const [view, setView] = useState<"pending" | "proposed" | "push" | "all">("pending");
   // What Sleeper actually returned, so a miss is visible instead of silent: every trade's raw status, and
   // how many leagues refused the per-team reads.
   const [diag, setDiag] = useState<{ statuses: Record<string, number>; total: number; refused: number; refusedMsg: string | null } | null>(null);
@@ -148,7 +151,15 @@ export default function PendingLeagueTrades({ leagues, token, pmap }: { leagues:
 
   const all = results?.flatMap((r) => r.trades.map((t) => ({ r, t }))) ?? [];
   const pushable = all.filter(({ r, t }) => r.commish && !isProposed(t));
-  const shown = onlyPush ? pushable : all;
+  const pendingList = all.filter(({ t }) => !isProposed(t));
+  const proposedList = all.filter(({ t }) => isProposed(t));
+  const shown = view === "pending" ? pendingList : view === "proposed" ? proposedList : view === "push" ? pushable : all;
+  const views: [typeof view, string, number][] = [
+    ["pending", "Pending review", pendingList.length],
+    ["push", "I can push through", pushable.length],
+    ["proposed", "Proposed (not accepted yet)", proposedList.length],
+    ["all", "All open", all.length],
+  ];
 
   return (
     <section className="plt">
@@ -179,23 +190,24 @@ export default function PendingLeagueTrades({ leagues, token, pmap }: { leagues:
       {results && (
         <>
           <div className="plt-sum">
-            <span><b>{all.length}</b> open trade{all.length === 1 ? "" : "s"} in {results.length} league{results.length === 1 ? "" : "s"}</span>
-            <span><b className="amber">{pushable.length}</b> you can push through</span>
-            <span><b>{all.filter(({ t }) => isProposed(t)).length}</b> waiting on the other team</span>
+            <div className="alt-seg" role="group" aria-label="Which trades">
+              {views.map(([k, label, n]) => (
+                <button key={k} className={view === k ? "on" : ""} onClick={() => setView(k)}>
+                  {label} ({n})
+                </button>
+              ))}
+            </div>
             {diag && (
               <span className="plt-diag" title="Every trade Sleeper returned across your leagues, by its raw status">
                 Sleeper returned {diag.total} trade{diag.total === 1 ? "" : "s"}
                 {diag.total > 0 && `: ${Object.entries(diag.statuses).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${s} ×${n}`).join(", ")}`}
               </span>
             )}
-            {all.length > 0 && (
-              <button className={`chip-filter ${onlyPush ? "on" : ""}`} onClick={() => setOnlyPush((v) => !v)}>
-                Only ones I can push through ({pushable.length})
-              </button>
-            )}
           </div>
           {shown.length === 0 ? (
-            <p className="hint">{all.length === 0 ? "No open trades in any of your leagues right now." : "None you can push through."}</p>
+            <p className="hint">
+              {view === "pending" ? "No trades waiting in review right now." : view === "push" ? "None you can push through right now." : view === "proposed" ? "No open offers right now." : "No open trades in any of your leagues right now."}
+            </p>
           ) : (
             <div className="alt-list">
               {shown.map(({ r, t }) => {
