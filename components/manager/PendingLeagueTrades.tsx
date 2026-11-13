@@ -9,10 +9,10 @@
 // process_transaction, then a re-read — success is only reported once Sleeper shows the trade complete.
 
 import { useMemo, useState } from "react";
-import { fetchLeagueOpenTrades, processTransaction, type RawTransaction } from "@/lib/sleeperWrite";
+import { fetchLeagueTrades, processTransaction, type RawTransaction } from "@/lib/sleeperWrite";
 import { decodeJwtUnverified } from "@/lib/sleeperToken";
 import { getLeagueUsers, getTransactions } from "@/lib/sleeper";
-import { pickText, faabText } from "@/lib/inbox";
+import { pickText, faabText, FINISHED } from "@/lib/inbox";
 import { logActivity } from "@/lib/bulkOps";
 import { posChipStyle } from "@/lib/players";
 import type { PlayerMap } from "@/lib/types";
@@ -35,7 +35,16 @@ interface LeagueResult {
 
 type ActState = { kind: "armed" } | { kind: "busy" } | { kind: "done"; text: string } | { kind: "err"; text: string };
 
-const isProposed = (t: RawTransaction) => t.status === "proposed";
+// "Waiting on the other team" = still proposed and not every team in it has accepted. A trade every team has
+// accepted counts as accepted whatever its status string says (the in-review status name isn't documented).
+const allConsented = (t: RawTransaction) => {
+  const ids = t.roster_ids ?? [];
+  const c = new Set(t.consenter_ids ?? []);
+  return ids.length > 0 && ids.every((r) => c.has(r));
+};
+const isProposed = (t: RawTransaction) => t.status === "proposed" && !allConsented(t);
+const isOpen = (t: RawTransaction) => !FINISHED.has(t.status);
+const rosterIdsOf = (l: PendingLeague) => [...new Set([l.rosterId, ...Object.keys(l.teams).map(Number)])];
 const ago = (ms?: number | null) => {
   if (!ms) return "";
   const h = Math.floor((Date.now() - ms) / 3600000);
@@ -63,6 +72,9 @@ export default function PendingLeagueTrades({ leagues, token, pmap }: { leagues:
   const [errors, setErrors] = useState<string[]>([]);
   const [act, setAct] = useState<Record<string, ActState>>({});
   const [onlyPush, setOnlyPush] = useState(false);
+  // What Sleeper actually returned, so a miss is visible instead of silent: every trade's raw status, and
+  // how many leagues refused the per-team reads.
+  const [diag, setDiag] = useState<{ statuses: Record<string, number>; total: number; refused: number; refusedMsg: string | null } | null>(null);
 
   const scan = async () => {
     if (!token) return;
@@ -73,15 +85,26 @@ export default function PendingLeagueTrades({ leagues, token, pmap }: { leagues:
     setAct({});
     const out: LeagueResult[] = [];
     const errs: string[] = [];
+    const statuses: Record<string, number> = {};
+    let total = 0;
+    let refused = 0;
+    let refusedMsg: string | null = null;
     let authFail = false;
     await pool(inSeason, 8, async (league) => {
       if (authFail) return;
       try {
-        const [trades, users] = await Promise.all([
-          fetchLeagueOpenTrades(token, league.id),
+        const [got, users] = await Promise.all([
+          fetchLeagueTrades(token, league.id, rosterIdsOf(league)),
           getLeagueUsers(league.id).catch(() => null),
         ]);
         const commish = !!users?.some((u) => u.user_id === me && u.is_owner);
+        for (const t of got.trades) statuses[t.status] = (statuses[t.status] ?? 0) + 1;
+        total += got.trades.length;
+        if (got.note) {
+          refused++;
+          refusedMsg ??= got.note;
+        }
+        const trades = got.trades.filter(isOpen).sort((a, b) => (b.created ?? 0) - (a.created ?? 0));
         if (trades.length) out.push({ league, commish, trades });
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -93,6 +116,7 @@ export default function PendingLeagueTrades({ leagues, token, pmap }: { leagues:
     });
     out.sort((a, b) => Number(b.commish) - Number(a.commish) || a.league.name.localeCompare(b.league.name, undefined, { numeric: true }));
     setResults(out);
+    setDiag({ statuses, total, refused, refusedMsg });
     setErrors(authFail ? ["Sleeper rejected the login token — reconnect Sleeper above and scan again."] : errs);
     setScanning(false);
   };
@@ -105,9 +129,10 @@ export default function PendingLeagueTrades({ leagues, token, pmap }: { leagues:
     try {
       const res = await processTransaction(token, { leagueId: r.league.id, transactionId: t.transaction_id, leg: t.leg });
       // Re-read: still open → not pushed; in this week's completed list → confirmed.
-      const open = await fetchLeagueOpenTrades(token, r.league.id).catch(() => null);
-      const stillOpen = open?.some((x) => x.transaction_id === key);
-      const done = (await getTransactions(r.league.id, t.leg).catch(() => [])).find((x) => x.transaction_id === key);
+      const again = await fetchLeagueTrades(token, r.league.id, rosterIdsOf(r.league)).catch(() => null);
+      const now = again?.trades.find((x) => x.transaction_id === key);
+      const stillOpen = !!now && isOpen(now);
+      const done = now?.status === "complete" ? now : (await getTransactions(r.league.id, t.leg).catch(() => [])).find((x) => x.transaction_id === key);
       let state: ActState;
       if (done?.status === "complete" || (res?.status === "complete" && !stillOpen)) state = { kind: "done", text: "✓ Pushed through — Sleeper shows it complete." };
       else if (stillOpen) state = { kind: "err", text: `Sleeper still shows it open (status: ${res?.status ?? "unknown"}). Check on Sleeper.` };
@@ -146,12 +171,23 @@ export default function PendingLeagueTrades({ leagues, token, pmap }: { leagues:
         </div>
       )}
 
+      {diag && diag.refused > 0 && (
+        <p className="hint" style={{ color: "var(--amber)" }}>
+          In {diag.refused} league{diag.refused === 1 ? "" : "s"} Sleeper refused to list other teams&rsquo; trades one by one, so only the league-wide list was read there (Sleeper said: {diag.refusedMsg}).
+        </p>
+      )}
       {results && (
         <>
           <div className="plt-sum">
             <span><b>{all.length}</b> open trade{all.length === 1 ? "" : "s"} in {results.length} league{results.length === 1 ? "" : "s"}</span>
             <span><b className="amber">{pushable.length}</b> you can push through</span>
             <span><b>{all.filter(({ t }) => isProposed(t)).length}</b> waiting on the other team</span>
+            {diag && (
+              <span className="plt-diag" title="Every trade Sleeper returned across your leagues, by its raw status">
+                Sleeper returned {diag.total} trade{diag.total === 1 ? "" : "s"}
+                {diag.total > 0 && `: ${Object.entries(diag.statuses).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${s} ×${n}`).join(", ")}`}
+              </span>
+            )}
             {all.length > 0 && (
               <button className={`chip-filter ${onlyPush ? "on" : ""}`} onClick={() => setOnlyPush((v) => !v)}>
                 Only ones I can push through ({pushable.length})

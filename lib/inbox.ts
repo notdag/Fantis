@@ -7,7 +7,7 @@
 import type { RawTransaction } from "./sleeperWrite";
 
 const PENDING_TRADE = new Set(["proposed", "pending"]);
-const FINISHED = new Set(["complete", "completed", "failed", "cancelled", "canceled", "rejected", "vetoed", "expired"]);
+export const FINISHED = new Set(["complete", "completed", "failed", "cancelled", "canceled", "rejected", "vetoed", "expired"]);
 
 export interface TradeSide {
   players: string[]; // Sleeper player ids

@@ -403,21 +403,34 @@ export async function fetchLeagueTransactions(
   return { trades: data.trades ?? [], waivers: data.waivers ?? [] };
 }
 
-// Every open trade in a league — any team's, not only mine (no roster filter): "proposed" (waiting on
-// the other side) and "pending" (accepted, waiting out the league's trade review). For the "All league
-// trades" tab, so a commissioner can see what needs pushing through. Read-only.
-export async function fetchLeagueOpenTrades(token: string, leagueId: string): Promise<RawTransaction[]> {
+// Every recent trade in a league — any team's, not only mine — for the "All league trades" pending
+// section. Two things were unknown when this was first written and the first version missed real
+// pending trades (owner, 2026-11-12): whether a query with no roster filter returns other teams'
+// trades, and what status Sleeper gives a trade sitting in review. So this asks for ALL statuses,
+// once with no roster filter and once per roster (aliases in ONE request), and de-duplicates by
+// transaction_id. The caller decides what counts as open and shows the raw statuses it saw. Read-only.
+export async function fetchLeagueTrades(token: string, leagueId: string, rosterIds: number[]): Promise<{ trades: RawTransaction[]; note: string | null }> {
   assertClientSide();
   const id = assertNumeric(leagueId, "leagueId");
-  const query = `
-    query league_open_trades {
-      trades: league_transactions_filtered(
-        league_id: "${id}", type_filters: ["trade"], status_filters: ["proposed", "pending"], limit: 50
-      ) { ${TXN_FIELDS} }
-    }
-  `;
-  const data = await gql<{ trades: RawTransaction[] | null }>(token, "league_open_trades", query);
-  return data.trades ?? [];
+  const rids = [...new Set(rosterIds.map((r) => Math.trunc(r)).filter((r) => r > 0 && r < 100))];
+  const parts = [
+    `all: league_transactions_filtered(league_id: "${id}", type_filters: ["trade"], limit: 50) { ${TXN_FIELDS} }`,
+    ...rids.map((r) => `r${r}: league_transactions_filtered(league_id: "${id}", type_filters: ["trade"], roster_id_filters: [${r}], limit: 15) { ${TXN_FIELDS} }`),
+  ];
+  let data: Record<string, RawTransaction[] | null>;
+  let note: string | null = null;
+  try {
+    data = await gql(token, "league_trades", `query league_trades { ${parts.join("\n")} }`);
+  } catch (e) {
+    // Sleeper may refuse the per-team reads (e.g. not allowed to read other teams' trades). Fall back to the
+    // plain query so the league still returns what it can, and say so.
+    if (!rids.length) throw e;
+    note = e instanceof Error ? e.message : String(e);
+    data = await gql(token, "league_trades", `query league_trades { ${parts[0]} }`);
+  }
+  const seen = new Map<string, RawTransaction>();
+  for (const list of Object.values(data ?? {})) for (const t of list ?? []) if (t?.transaction_id) seen.set(t.transaction_id, t);
+  return { trades: [...seen.values()], note };
 }
 
 export interface SleeperMatchupLeg {
