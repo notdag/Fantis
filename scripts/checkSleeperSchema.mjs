@@ -14,6 +14,7 @@ const MUTATIONS = {
   accept_trade: ["league_id", "transaction_id", "leg"],
   reject_trade: ["league_id", "transaction_id", "leg"],
   cancel_waiver_claim: ["league_id", "transaction_id", "leg"],
+  process_transaction: ["league_id", "transaction_id", "leg"],
 };
 const QUERIES = {
   matchup_legs: ["league_id", "round"],

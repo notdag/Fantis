@@ -403,6 +403,23 @@ export async function fetchLeagueTransactions(
   return { trades: data.trades ?? [], waivers: data.waivers ?? [] };
 }
 
+// Every open trade in a league — any team's, not only mine (no roster filter): "proposed" (waiting on
+// the other side) and "pending" (accepted, waiting out the league's trade review). For the "All league
+// trades" tab, so a commissioner can see what needs pushing through. Read-only.
+export async function fetchLeagueOpenTrades(token: string, leagueId: string): Promise<RawTransaction[]> {
+  assertClientSide();
+  const id = assertNumeric(leagueId, "leagueId");
+  const query = `
+    query league_open_trades {
+      trades: league_transactions_filtered(
+        league_id: "${id}", type_filters: ["trade"], status_filters: ["proposed", "pending"], limit: 50
+      ) { ${TXN_FIELDS} }
+    }
+  `;
+  const data = await gql<{ trades: RawTransaction[] | null }>(token, "league_open_trades", query);
+  return data.trades ?? [];
+}
+
 export interface SleeperMatchupLeg {
   roster_id: number;
   matchup_id: number | null;
@@ -433,7 +450,7 @@ export async function fetchMatchupLegs(
 
 async function txnAction(
   token: string,
-  op: "accept_trade" | "reject_trade" | "cancel_waiver_claim",
+  op: "accept_trade" | "reject_trade" | "cancel_waiver_claim" | "process_transaction",
   params: { leagueId: string; transactionId: string; leg: number }
 ): Promise<{ transaction_id: string; status: string }> {
   assertClientSide();
@@ -459,6 +476,11 @@ export const rejectTrade = (t: string, p: { leagueId: string; transactionId: str
 // so the first real cancel should be checked on sleeper.com.
 export const cancelTrade = (t: string, p: { leagueId: string; transactionId: string; leg: number }) => txnAction(t, "reject_trade", p);
 export const cancelWaiverClaim = (t: string, p: { leagueId: string; transactionId: string; leg: number }) => txnAction(t, "cancel_waiver_claim", p);
+// Commissioner "push through": process a trade now instead of waiting out the review period. Sleeper's live
+// schema has process_transaction(league_id, leg, transaction_id) -> LeagueTransaction (checked by introspection,
+// 2026-11-12). Sleeper refuses it for non-commissioners. Never exercised live before the first real use — the
+// caller re-reads the trade afterwards and only reports success when Sleeper shows it complete.
+export const processTransaction = (t: string, p: { leagueId: string; transactionId: string; leg: number }) => txnAction(t, "process_transaction", p);
 
 // Fast-follow candidates using this same gql() transport, not built yet:
 // move_to_taxi, propose_trade.

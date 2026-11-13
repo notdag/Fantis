@@ -45,7 +45,7 @@ const emptySide = (): TradeSide => ({ players: [], picks: [], faab: [] });
 // draft_picks entries are "originalOwnerRoster,season,round,fromRoster,toRoster"
 // (per the reference client's documentation). Anything malformed is ignored
 // rather than guessed at.
-function pickText(entry: string): { text: string; from: number; to: number } | null {
+export function pickText(entry: string): { text: string; from: number; to: number } | null {
   const p = entry.split(",").map((x) => x.trim());
   if (p.length < 5) return null;
   const [, season, round, from, to] = p;
@@ -56,7 +56,7 @@ function pickText(entry: string): { text: string; from: number; to: number } | n
 }
 
 // waiver_budget entries are "fromRoster-toRoster-amount".
-function faabText(entry: string): { text: string; from: number; to: number } | null {
+export function faabText(entry: string): { text: string; from: number; to: number } | null {
   const p = entry.split("-").map((x) => x.trim());
   if (p.length < 3) return null;
   const f = Number(p[0]);

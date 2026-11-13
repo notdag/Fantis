@@ -31,6 +31,7 @@ const TOOL_LABEL: Record<string, string> = {
   optimize: "Optimize",
   fill_spots: "Empty Roster Spots",
   review_queue: "Review Queue",
+  trades: "Trades & claims",
 };
 const STATUS_LABEL: Record<string, string> = {
   ok: "Done",

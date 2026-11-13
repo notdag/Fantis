@@ -11,6 +11,7 @@ import type { PlayerMap } from "@/lib/types";
 import { posChipStyle } from "@/lib/players";
 import { PlayerAvatar } from "./Avatar";
 import { LeagueHead } from "./WaiverUi";
+import PendingLeagueTrades, { type PendingLeague } from "./PendingLeagueTrades";
 
 export interface LeagueTrade {
   id: string;
@@ -54,7 +55,7 @@ function sidesOf(t: LeagueTrade): Side[] {
 const dateText = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Los_Angeles" });
 
-export default function AllLeagueTrades({ trades, pmap }: { trades: LeagueTrade[]; pmap: PlayerMap | null }) {
+export default function AllLeagueTrades({ trades, pmap, token = null, leagues = [] }: { trades: LeagueTrade[]; pmap: PlayerMap | null; token?: string | null; leagues?: PendingLeague[] }) {
   const [who, setWho] = useState<Who>("any");
   const [week, setWeek] = useState<number | "all">("all");
   const [sort, setSort] = useState<Sort>("new");
@@ -111,12 +112,11 @@ export default function AllLeagueTrades({ trades, pmap }: { trades: LeagueTrade[
     setShown(PAGE);
   };
 
-  if (trades.length === 0) {
-    return <p className="hint">No trades synced yet in your in-season leagues.</p>;
-  }
-
   return (
     <div className="alt">
+      <PendingLeagueTrades leagues={leagues} token={token} pmap={pmap} />
+      <h3 className="alt-h">Completed trades</h3>
+      {trades.length === 0 ? <p className="hint">No trades synced yet in your in-season leagues.</p> : <>
       <p className="hint" style={{ margin: "0 0 12px" }}>
         Every completed trade in your {leagueCount} league{leagueCount === 1 ? "" : "s"} with one ({trades.length} total, {mineCount} yours),
         from the regular sync. Draft picks and FAAB sent in a trade aren&rsquo;t synced, so a side can show nothing received.
@@ -238,6 +238,7 @@ export default function AllLeagueTrades({ trades, pmap }: { trades: LeagueTrade[
           Show {Math.min(PAGE * 2, filtered.length - shown)} more
         </button>
       )}
+      </>}
     </div>
   );
 }

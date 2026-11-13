@@ -54,6 +54,7 @@ export interface SleeperLeagueUser {
   display_name?: string;
   avatar?: string | null;
   metadata?: { team_name?: string };
+  is_owner?: boolean | null; // true for the league commissioner(s)
 }
 
 export interface SleeperPlayerRaw {

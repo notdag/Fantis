@@ -441,7 +441,7 @@ export default function InboxManager({ leagues, completedTrades, leagueTrades = 
 
         {!scanned && !scanning && tab !== "completed" && tab !== "all" && <p className="hint">Run a scan to load your pending offers and claims.</p>}
 
-        {tab === "all" && <AllLeagueTrades trades={leagueTrades} pmap={pmap} />}
+        {tab === "all" && <AllLeagueTrades trades={leagueTrades} pmap={pmap} token={token} leagues={leagues} />}
 
         {tab === "completed" && (
           <>

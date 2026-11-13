@@ -1,0 +1,242 @@
+"use client";
+
+// Open trades in every in-season league — any team's, not only yours — at the top of "All league trades"
+// (owner, 2026-11-12: "include pending trades, like ones that require a push through as I am the commish").
+// Read live from Sleeper's private feed with your browser-only token (one GraphQL read + one public
+// /users read per league, 8 leagues at a time; no database). "proposed" = the other side hasn't accepted;
+// anything else open (e.g. "pending") = accepted and waiting out the league's review. In leagues where
+// Sleeper lists you as commissioner (is_owner), those can be pushed through: two clicks, then
+// process_transaction, then a re-read — success is only reported once Sleeper shows the trade complete.
+
+import { useMemo, useState } from "react";
+import { fetchLeagueOpenTrades, processTransaction, type RawTransaction } from "@/lib/sleeperWrite";
+import { decodeJwtUnverified } from "@/lib/sleeperToken";
+import { getLeagueUsers, getTransactions } from "@/lib/sleeper";
+import { pickText, faabText } from "@/lib/inbox";
+import { logActivity } from "@/lib/bulkOps";
+import { posChipStyle } from "@/lib/players";
+import type { PlayerMap } from "@/lib/types";
+import { PlayerAvatar } from "./Avatar";
+import { LeagueHead } from "./WaiverUi";
+
+export interface PendingLeague {
+  id: string;
+  name: string;
+  status: string;
+  rosterId: number;
+  teams: Record<number, string | null>;
+}
+
+interface LeagueResult {
+  league: PendingLeague;
+  commish: boolean;
+  trades: RawTransaction[];
+}
+
+type ActState = { kind: "armed" } | { kind: "busy" } | { kind: "done"; text: string } | { kind: "err"; text: string };
+
+const isProposed = (t: RawTransaction) => t.status === "proposed";
+const ago = (ms?: number | null) => {
+  if (!ms) return "";
+  const h = Math.floor((Date.now() - ms) / 3600000);
+  return h < 1 ? "just now" : h < 24 ? `${h}h ago` : `${Math.floor(h / 24)}d ago`;
+};
+// Sleeper puts the review deadline in settings for some trades; show it only when it's a real time.
+const reviewEnds = (t: RawTransaction): number | null => {
+  const s = t.settings as Record<string, unknown> | null | undefined;
+  const v = s && (s.expires_at ?? s.review_expires_at ?? s.trade_review_expires_at);
+  return typeof v === "number" && v > 1e12 ? v : null;
+};
+
+async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<void>) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (i < items.length) await fn(items[i++]);
+  }));
+}
+
+export default function PendingLeagueTrades({ leagues, token, pmap }: { leagues: PendingLeague[]; token: string | null; pmap: PlayerMap | null }) {
+  const inSeason = useMemo(() => leagues.filter((l) => l.status === "in_season"), [leagues]);
+  const [results, setResults] = useState<LeagueResult[] | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [act, setAct] = useState<Record<string, ActState>>({});
+  const [onlyPush, setOnlyPush] = useState(false);
+
+  const scan = async () => {
+    if (!token) return;
+    const me = decodeJwtUnverified(token)?.userId ?? "";
+    setScanning(true);
+    setProgress(0);
+    setErrors([]);
+    setAct({});
+    const out: LeagueResult[] = [];
+    const errs: string[] = [];
+    let authFail = false;
+    await pool(inSeason, 8, async (league) => {
+      if (authFail) return;
+      try {
+        const [trades, users] = await Promise.all([
+          fetchLeagueOpenTrades(token, league.id),
+          getLeagueUsers(league.id).catch(() => null),
+        ]);
+        const commish = !!users?.some((u) => u.user_id === me && u.is_owner);
+        if (trades.length) out.push({ league, commish, trades });
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        if (/unauth|token|expired|login/i.test(msg)) authFail = true;
+        errs.push(`${league.name}: ${msg}`);
+      } finally {
+        setProgress((p) => p + 1);
+      }
+    });
+    out.sort((a, b) => Number(b.commish) - Number(a.commish) || a.league.name.localeCompare(b.league.name, undefined, { numeric: true }));
+    setResults(out);
+    setErrors(authFail ? ["Sleeper rejected the login token — reconnect Sleeper above and scan again."] : errs);
+    setScanning(false);
+  };
+
+  const pushThrough = async (r: LeagueResult, t: RawTransaction) => {
+    if (!token) return;
+    const key = t.transaction_id;
+    setAct((a) => ({ ...a, [key]: { kind: "busy" } }));
+    const names = Object.keys(t.adds ?? {}).map((id) => pmap?.[id]?.n ?? id).join(", ");
+    try {
+      const res = await processTransaction(token, { leagueId: r.league.id, transactionId: t.transaction_id, leg: t.leg });
+      // Re-read: still open → not pushed; in this week's completed list → confirmed.
+      const open = await fetchLeagueOpenTrades(token, r.league.id).catch(() => null);
+      const stillOpen = open?.some((x) => x.transaction_id === key);
+      const done = (await getTransactions(r.league.id, t.leg).catch(() => [])).find((x) => x.transaction_id === key);
+      let state: ActState;
+      if (done?.status === "complete" || (res?.status === "complete" && !stillOpen)) state = { kind: "done", text: "✓ Pushed through — Sleeper shows it complete." };
+      else if (stillOpen) state = { kind: "err", text: `Sleeper still shows it open (status: ${res?.status ?? "unknown"}). Check on Sleeper.` };
+      else state = { kind: "done", text: `No longer open (Sleeper status: ${done?.status ?? res?.status ?? "unknown"}). Check on Sleeper.` };
+      setAct((a) => ({ ...a, [key]: state }));
+      void logActivity([{ kind: "execute", tool: "trades", status: state.kind === "done" ? "ok" : "unverified", leagueId: r.league.id, leagueName: r.league.name, action: `Push through trade: ${names}`, message: state.text }]);
+    } catch (e) {
+      const text = e instanceof Error ? e.message : String(e);
+      setAct((a) => ({ ...a, [key]: { kind: "err", text: `Not pushed through — ${text}` } }));
+      void logActivity([{ kind: "execute", tool: "trades", status: "failed", leagueId: r.league.id, leagueName: r.league.name, action: `Push through trade: ${names}`, message: text }]);
+    }
+  };
+
+  const all = results?.flatMap((r) => r.trades.map((t) => ({ r, t }))) ?? [];
+  const pushable = all.filter(({ r, t }) => r.commish && !isProposed(t));
+  const shown = onlyPush ? pushable : all;
+
+  return (
+    <section className="plt">
+      <div className="plt-head">
+        <div>
+          <h3>Pending trades</h3>
+          <p className="hint" style={{ margin: 0 }}>
+            Open trades in all {inSeason.length} in-season leagues, any team&rsquo;s — read live from Sleeper. You can push a trade through where Sleeper lists you as commissioner and both sides have accepted.
+          </p>
+        </div>
+        <button className="btn" onClick={scan} disabled={!token || scanning}>
+          {scanning ? `Reading… ${progress}/${inSeason.length}` : results ? "↻ Re-check" : "Find pending trades"}
+        </button>
+      </div>
+      {!token && <p className="hint" style={{ color: "var(--amber)" }}>Connect Sleeper above to read pending trades.</p>}
+      {errors.length > 0 && (
+        <div className="err">
+          {errors.slice(0, 4).map((e, i) => <div key={i}>{e}</div>)}
+          {errors.length > 4 && <div>…and {errors.length - 4} more leagues couldn&rsquo;t be read</div>}
+        </div>
+      )}
+
+      {results && (
+        <>
+          <div className="plt-sum">
+            <span><b>{all.length}</b> open trade{all.length === 1 ? "" : "s"} in {results.length} league{results.length === 1 ? "" : "s"}</span>
+            <span><b className="amber">{pushable.length}</b> you can push through</span>
+            <span><b>{all.filter(({ t }) => isProposed(t)).length}</b> waiting on the other team</span>
+            {all.length > 0 && (
+              <button className={`chip-filter ${onlyPush ? "on" : ""}`} onClick={() => setOnlyPush((v) => !v)}>
+                Only ones I can push through ({pushable.length})
+              </button>
+            )}
+          </div>
+          {shown.length === 0 ? (
+            <p className="hint">{all.length === 0 ? "No open trades in any of your leagues right now." : "None you can push through."}</p>
+          ) : (
+            <div className="alt-list">
+              {shown.map(({ r, t }) => {
+                const ids = [...new Set([...(t.roster_ids ?? []), ...Object.values(t.adds ?? {}), ...Object.values(t.drops ?? {})])];
+                const team = (id: number) => (id === r.league.rosterId ? "You" : r.league.teams[id] ?? `Team ${id}`);
+                const consented = new Set(t.consenter_ids ?? []);
+                const st = act[t.transaction_id];
+                const canPush = r.commish && !isProposed(t);
+                const ends = reviewEnds(t);
+                return (
+                  <article key={t.transaction_id} className={`alt-card plt-card${canPush ? " push" : ""}`}>
+                    <header className="alt-head">
+                      <LeagueHead
+                        name={r.league.name}
+                        tags={[
+                          isProposed(t) ? { text: "Waiting on other team" } : { text: `Accepted · ${t.status}`, tone: "pend" as const },
+                          ...(r.commish ? [{ text: "You're commish", tone: "open" as const }] : []),
+                          ...(t.created ? [{ text: `proposed ${ago(t.created)}` }] : []),
+                          ...(ends ? [{ text: `review ends ${new Date(ends).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" })} PT` }] : []),
+                        ]}
+                      />
+                      <a className="alt-sleeper" href={`https://sleeper.com/leagues/${r.league.id}/trade`} target="_blank" rel="noopener noreferrer">Sleeper ↗</a>
+                    </header>
+                    <div className={`alt-sides n${Math.min(ids.length, 3)}`}>
+                      {ids.map((id, i) => {
+                        const gets = Object.entries(t.adds ?? {}).filter(([, to]) => to === id).map(([pid]) => pid);
+                        const extras = [
+                          ...(t.draft_picks ?? []).map(pickText).filter((x): x is NonNullable<typeof x> => !!x && x.to === id).map((x) => x.text),
+                          ...(t.waiver_budget ?? []).map(faabText).filter((x): x is NonNullable<typeof x> => !!x && x.to === id).map((x) => x.text),
+                        ];
+                        return (
+                          <div key={id} className={`alt-side${id === r.league.rosterId ? " me" : ""}`}>
+                            {i > 0 && <span className="alt-x" aria-hidden>⇄</span>}
+                            <div className="alt-team" title={team(id)}>
+                              {team(id)} <small>get{id === r.league.rosterId ? "" : "s"}{consented.has(id) ? " · accepted" : ""}</small>
+                            </div>
+                            {gets.length === 0 && extras.length === 0 && <div className="alt-none">Nothing</div>}
+                            {gets.map((pid) => (
+                              <div key={pid} className="alt-pl">
+                                <PlayerAvatar playerId={pid} pos={pmap?.[pid]?.p} size={28} />
+                                <span className="alt-plname">{pmap?.[pid]?.n ?? pid}</span>
+                                {pmap?.[pid]?.p && <span className="pos" style={posChipStyle(pmap[pid].p)}>{pmap[pid].p}</span>}
+                                {pmap?.[pid]?.t && <span className="alt-plteam">{pmap[pid].t}</span>}
+                              </div>
+                            ))}
+                            {extras.map((x) => <div key={x} className="plt-extra">{x}</div>)}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {(canPush || st) && (
+                      <footer className="plt-foot">
+                        {st?.kind === "done" ? (
+                          <span className="plt-ok">{st.text}</span>
+                        ) : st?.kind === "busy" ? (
+                          <span className="hint">Pushing through…</span>
+                        ) : st?.kind === "armed" ? (
+                          <>
+                            <span className="hint">Process this trade now, skipping the review period?</span>
+                            <button className="btn" onClick={() => pushThrough(r, t)}>Yes, push it through</button>
+                            <button className="btn ghost sm" onClick={() => setAct((a) => { const n = { ...a }; delete n[t.transaction_id]; return n; })}>Cancel</button>
+                          </>
+                        ) : (
+                          <>
+                            {st?.kind === "err" && <span className="plt-err">{st.text}</span>}
+                            <button className="btn" onClick={() => setAct((a) => ({ ...a, [t.transaction_id]: { kind: "armed" } }))}>Push through</button>
+                          </>
+                        )}
+                      </footer>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
