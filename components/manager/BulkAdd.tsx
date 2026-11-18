@@ -202,6 +202,14 @@ export default function BulkAdd({
     if (next.length > 0) void refetchAvailability(next);
     else setRosteredByTarget(null);
   };
+  // Reorder targets (= claim priority in every league). Availability doesn't change, so no re-fetch.
+  const moveTarget = (from: number, to: number) =>
+    setTargets((prev) => {
+      const next = prev.slice();
+      const [t] = next.splice(from, 1);
+      next.splice(to, 0, t);
+      return next;
+    });
   const clearTargets = () => {
     availReq.current++; // invalidate any in-flight request
     setTargets([]);
@@ -288,7 +296,18 @@ export default function BulkAdd({
     return Math.max(r.bidMin, Math.trunc(capped));
   };
   const finished = (r: MultiAddRow) => status[r.key]?.kind === "done";
-  const runnable = (r: MultiAddRow) => !finished(r) && (!r.full || !!dropFor(r));
+  // A league whose active roster really has room. A 2nd/3rd target there is planned as "needs a drop" (only one open spot),
+  // but you may still send it with no drop: stacked claims compete for the spot when waivers run (a free agent can't be added
+  // without room, so Sleeper refuses that one — the row says so).
+  const hasRealOpen = (leagueId: string) => {
+    const lg = planLeagues.find((l) => l.leagueId === leagueId);
+    if (!lg) return false;
+    const rp = (lg.settings as { roster_positions?: unknown } | null)?.roster_positions;
+    const size = Array.isArray(rp) ? rp.length : 0;
+    return size > 0 && lg.players.length - lg.reserve.length < size;
+  };
+  const allowNoDrop = (r: MultiAddRow) => !r.full || hasRealOpen(r.leagueId);
+  const runnable = (r: MultiAddRow) => !finished(r) && (allowNoDrop(r) || !!dropFor(r));
   const tickedRows = rows.filter((r) => !deselected.has(r.key) && runnable(r));
 
   const toggle = (key: string) =>
@@ -423,15 +442,26 @@ export default function BulkAdd({
     );
     setSummary("");
 
-    const tasks: BulkTask[] = selectedRows.map((r) => ({
+    // Claim order: several picks in the SAME league are sent one after another, in target order (#1 first), so Sleeper's
+    // claim priority follows it. Different leagues still go in parallel.
+    const ordered = [...selectedRows].sort(
+      (a, b) => a.leagueId.localeCompare(b.leagueId) || targets.findIndex((t) => t.id === a.targetId) - targets.findIndex((t) => t.id === b.targetId)
+    );
+    const chains = new Map<string, Promise<unknown>>();
+    const inLeague = <T,>(leagueId: string, fn: () => Promise<T>): Promise<T> => {
+      const p = (chains.get(leagueId) ?? Promise.resolve()).catch(() => undefined).then(fn);
+      chains.set(leagueId, p);
+      return p;
+    };
+    const tasks: BulkTask[] = ordered.map((r) => ({
       key: r.key,
-      run: async () => {
+      run: () => inLeague(r.leagueId, async () => {
         const blocked = pre[r.leagueId]?.blocked;
         if (blocked) throw new Error(blocked);
         if (pre[r.leagueId]?.fresh?.allRostered?.includes(r.targetId)) {
           throw new Error(`${nameOf(pmap, r.targetId)} was added by another team in this league since this page loaded — nothing was sent. Reload and review.`);
         }
-        const drop = r.full ? dropFor(r) ?? undefined : undefined;
+        const drop = dropFor(r) ?? undefined; // open-spot rows can still name a drop (optional)
         try {
           await addDropFreeAgent(token, { leagueId: r.leagueId, rosterId: r.rosterId, addPlayerId: r.targetId, dropPlayerId: drop });
           return drop ? `added ${nameOf(pmap, r.targetId)}, dropped ${nameOf(pmap, drop)}` : `added ${nameOf(pmap, r.targetId)}`;
@@ -450,7 +480,7 @@ export default function BulkAdd({
           }
           throw e;
         }
-      },
+      }),
     }));
 
     const doneKeys: string[] = [];
@@ -459,7 +489,7 @@ export default function BulkAdd({
     const result = await runBulkOps(
       tasks.map((t) => {
         const r = rowOf.get(t.key)!;
-        const drop = r.full ? dropFor(r) ?? undefined : undefined;
+        const drop = dropFor(r) ?? undefined; // open-spot rows can still name a drop (optional)
         return {
           opKey: `mass_add:${r.leagueId}:add:${r.targetId}:drop:${drop ?? "-"}`,
           statusKey: t.key,
@@ -567,10 +597,23 @@ export default function BulkAdd({
         </div>
       )}
 
+      {targets.length > 1 && (
+        <p className="ba-order">
+          <b>Claim order = this order.</b> In each league your picks are sent #1 first, then #2… so Sleeper tries them in that
+          order when waivers run: if another team gets #1, your #2 claim still goes through. To use one open spot as a backup
+          claim, leave #2 on &ldquo;No drop&rdquo;. A free agent is added instantly, not queued.
+        </p>
+      )}
       {targets.length > 0 && (
         <div className="field" style={{ margin: "10px 0", flexWrap: "wrap", gap: 8 }}>
-          {targets.map((t) => (
+          {targets.map((t, i) => (
             <span key={t.id} className="wpc-target">
+              {targets.length > 1 && <span className="ba-ordnum">#{i + 1}</span>}
+              {i > 0 && (
+                <button type="button" aria-label={`Move ${t.n} earlier`} title="Claim him earlier" disabled={running} onClick={() => moveTarget(i, i - 1)}>
+                  ◀
+                </button>
+              )}
               <PlayerAvatar playerId={t.id} pos={t.p} size={24} />
               <b>{t.n}</b>
               <i className="pos" style={posChipStyle(t.p)}>{t.p}</i>
@@ -696,7 +739,7 @@ export default function BulkAdd({
                   lines={selectedRows.map((r) => (
                     <span key={r.key}>
                       {r.leagueName}: {nameOf(pmap, r.targetId)}
-                      {r.full && <strong> · drop {nameOf(pmap, dropFor(r))}</strong>}
+                      {dropFor(r) && <strong> · drop {nameOf(pmap, dropFor(r))}</strong>}
                       {r.faab && ` · bid up to $${bidFor(r)} if on waivers`}
                     </span>
                   ))}
@@ -757,26 +800,32 @@ export default function BulkAdd({
                       <div className="wpc-swap">
                         <PlayerCard id={r.targetId} pmap={pmap} verb="Add" variant="add" />
                         <SwapArrow />
-                        {r.full ? (
+                        {(() => {
+                          // Open spot: "No drop" is the default, but you can still pick someone to drop (e.g. to stack several
+                          // claims in one league — a claim WITH a drop doesn't need the open spot).
+                          const none = r.full
+                            ? { id: "", label: "No drop — stack as a claim", hint: "competes for the open spot when waivers run" }
+                            : { id: "", label: "No drop — use the open spot", hint: "nobody leaves your roster" };
+                          const menu = allowNoDrop(r) ? [none, ...dropMenu(r)] : dropMenu(r);
+                          return (
                           <PickerCard
                             value={drop ?? ""}
-                            options={dropMenu(r)}
+                            options={menu}
                             searchable
                             searchFn={(q) => dropMenu(r).filter((o) => (pmap?.[o.id]?.n ?? "").toLowerCase().includes(q.trim().toLowerCase()))}
                             pts={drop && ros ? rosFor(ros, leagueById.get(r.leagueId)?.settings ?? null, [drop]).get(drop)?.perWeek ?? null : null}
                             ptsLabel="pts/wk"
                             onPick={(id) => setDropOverride((p) => ({ ...p, [r.key]: id || null }))}
                             pmap={pmap}
-                            verb="Drop"
-                            variant="drop"
-                            emptyTitle="Pick who to drop"
-                            emptySub="needed — your roster is full"
+                            verb={r.full || drop ? "Drop" : "No drop"}
+                            variant={r.full || drop ? "drop" : "open"}
+                            emptyTitle={r.full && !allowNoDrop(r) ? "Pick who to drop" : r.full ? "No drop (claim)" : "Open spot"}
+                            emptySub={r.full && !allowNoDrop(r) ? "needed — your roster is full" : r.full ? "your open spot is already used by another add here" : "no drop · tap to drop someone anyway"}
                             disabled={running || finished(r)}
                             hint="Your whole roster, weakest rest-of-season projection (pts/wk) first. Starters and Priority players are listed but never pre-picked."
                           />
-                        ) : (
-                          <PlayerCard id={null} pmap={pmap} verb="No drop" variant="open" title="Open spot" sub="nobody leaves your roster" />
-                        )}
+                          );
+                        })()}
                       </div>
                       <div className="wpc-side">
                         {r.faab ? (
