@@ -374,18 +374,22 @@ export default function BulkAdd({
   // "Empty spot, no waivers queued": only leagues where this add needs no drop AND you have no pending claim there yet.
   // Needs the claims scan (Waiver Assistant passes claimsByLeague); hidden where it isn't available.
   const [noClaimsOnly, setNoClaimsOnly] = useState(false);
+  // "Open spots" (owner, 2026-11-17): only leagues whose active roster really has room, whatever is already queued there.
+  const [openOnly, setOpenOnly] = useState(false);
   const visibleRows = useMemo(() => {
     const q = rowFilter.trim().toLowerCase();
     let out = rows;
     if (noClaimsOnly && claimsKnown) out = out.filter((r) => !r.full && claimsOf(r.leagueId).length === 0);
+    if (openOnly) out = out.filter((r) => hasRealOpen(r.leagueId));
     if (!q) return out;
     return out.filter((r) => r.leagueName.toLowerCase().includes(q) || nameOf(pmap, r.targetId).toLowerCase().includes(q));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, rowFilter, pmap, noClaimsOnly, claimsByLeague, ownClaims]);
+  }, [rows, rowFilter, pmap, noClaimsOnly, claimsByLeague, ownClaims, openOnly, planLeagues]);
   // What gets SENT: with a filter on (search or "Empty spot, no waivers queued"), only the ticked rows you can see. A filter
   // used to change only the view while the button still sent every ticked row (owner, 2026-10-13: "i filter for only teams with
   // empty spot and it still shows add 158 across 158 leagues").
-  const filterOn = !!rowFilter.trim() || (noClaimsOnly && claimsKnown);
+  const filterOn = !!rowFilter.trim() || (noClaimsOnly && claimsKnown) || openOnly;
+  const openRowCount = rows.filter((r) => hasRealOpen(r.leagueId)).length;
   const visibleKeys = useMemo(() => new Set(visibleRows.map((r) => r.key)), [visibleRows]);
   const selectedRows = filterOn ? tickedRows.filter((r) => visibleKeys.has(r.key)) : tickedRows;
   const hiddenTicked = tickedRows.length - selectedRows.length;
@@ -690,6 +694,14 @@ export default function BulkAdd({
                   onChange={(e) => setRowFilter(e.target.value)}
                   style={{ maxWidth: 220 }}
                 />
+                <button
+                  className={`chip-filter ${openOnly ? "on" : ""}`}
+                  aria-pressed={openOnly}
+                  onClick={() => setOpenOnly((v) => !v)}
+                  title="Only leagues where your active roster has an open spot (IR spots not counted)"
+                >
+                  Open spots ({openRowCount})
+                </button>
                 {claimsKnown && (
                   <button
                     className={`chip-filter ${noClaimsOnly ? "on" : ""}`}
@@ -699,8 +711,8 @@ export default function BulkAdd({
                     Empty spot, no waivers queued
                   </button>
                 )}
-                <button className="chip-filter" onClick={selectVisible}>Select all{rowFilter || noClaimsOnly ? " shown" : ""}</button>
-                <button className="chip-filter" onClick={deselectVisible}>Select none{rowFilter || noClaimsOnly ? " shown" : ""}</button>
+                <button className="chip-filter" onClick={selectVisible}>Select all{rowFilter || noClaimsOnly || openOnly ? " shown" : ""}</button>
+                <button className="chip-filter" onClick={deselectVisible}>Select none{rowFilter || noClaimsOnly || openOnly ? " shown" : ""}</button>
                 {rows.some((r) => r.faab) && (
                   <>
                     <input

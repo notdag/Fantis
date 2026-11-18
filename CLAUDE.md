@@ -3523,3 +3523,7 @@ The older "Player Exposure" grid on Command Center → Portfolio (`ManagerDashbo
 
 `LineupDesk.tsx` (`everyArmed`, `.ldk-every` in manager.css): a bar above the league list — "Every league to its highest projection" + **⚡ Fix all N lineups** (N = every league on the page, filters ignored). One confirm ("Yes, set all N"), then the existing Auto-fix walkthrough in "proj" mode (`startWalk(all, "proj", true)`): each league read live, saved via the pre-checked `flush`, read back; leagues already set passed, failures listed, Stop/Esc halts, needs Sleeper connected. The sidebar's filtered Fix all / Auto-run stay as they were. tsc clean; lint = 2 pre-existing warnings. Not clicked through (passphrase).
 - **Released (2026-11-17)** as production deployment `fantis-3haegeafe` (meta `release=fantis-v2-fix-all-top`). Rollback target: `fantis-n0xndxj32-ayeitsdaryl-5976s-projects.vercel.app`.
+
+### Mass Add: "Open spots" filter (2026-11-17; requested explicitly by the owner — "add a feature on mass add, to filter for all open spots")
+
+`BulkAdd.tsx` (`openOnly`): an **Open spots (N)** chip next to the search box shows only rows in leagues whose active roster has room (`hasRealOpen`, IR spots not counted), whatever is already queued there; combines with search and "Empty spot, no waivers queued", and like every filter it limits what's SENT to the ticked rows you can see. tsc/eslint clean.
