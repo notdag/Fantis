@@ -12,6 +12,7 @@ import {
   type ManagedSyncRun,
 } from "@/lib/manager";
 import { useTradeValues } from "@/lib/useTradeValues";
+import { isBestBall } from "@/lib/manager";
 import { useFantasyCalcValues, fantasyCalcValue } from "@/lib/fantasyCalc";
 import { usePlayerMap } from "@/lib/usePlayerMap";
 import { posChipStyle } from "@/lib/players";
@@ -147,6 +148,8 @@ export default function ManagerDashboard({
   const [exposurePos, setExposurePos] = useState<"ALL" | "QB" | "RB" | "WR" | "TE">("ALL");
   const [exposureStatus, setExposureStatus] = useState<"ALL" | "INJURED" | "Questionable" | "Doubtful" | "Out" | "IR">("ALL");
   const [exposureLevel, setExposureLevel] = useState<"ALL" | "LOW" | "HIGH" | "OVER">("ALL");
+  // Best ball leagues are left out of Player Exposure by default (owner, 2026-11-17: "be able to exclude best balls").
+  const [exposureHideBB, setExposureHideBB] = useState(true);
   // The connect form is only useful once, for first-time setup — once at
   // least one account is already connected, it's just clutter above the
   // real "Sync now" action, so it starts collapsed behind a small link.
@@ -327,12 +330,18 @@ export default function ManagerDashboard({
       { playerId: string; name: string; pos: string; team: string; inj: string | null; count: number; fantisValue: number; fcValue: number; leagueRefs: PlayerLeagueRef[] }
     >();
     let leaguesWithRoster = 0;
+    let bestBallLeagues = 0;
     for (const r of rosters) {
       const leagueRosters = leagueRostersByLeague[r.leagueId] ?? [];
       const mine = leagueRosters.find((lr) => lr.rosterId === r.rosterId);
       if (!mine) continue;
-      leaguesWithRoster += 1;
+      const bb = leagues.find((l) => l.id === r.leagueId);
+      if (!(bb && isBestBall(bb.settings) && exposureHideBB)) leaguesWithRoster += 1;
       const lg = leagues.find((l) => l.id === r.leagueId);
+      if (lg && isBestBall(lg.settings)) {
+        bestBallLeagues += 1;
+        if (exposureHideBB) continue;
+      }
       for (const id of mine.players) {
         const entry = pmap?.[id];
         if (!entry || !EXPOSURE_POS.has(entry.p)) continue;
@@ -352,8 +361,8 @@ export default function ManagerDashboard({
         map.set(id, row);
       }
     }
-    return { rows: [...map.values()].sort((a, b) => b.count - a.count), totalLeagues: leaguesWithRoster };
-  }, [rosters, leagueRostersByLeague, leagues, pmap, tradeValues, fcValues, EXPOSURE_POS]);
+    return { rows: [...map.values()].sort((a, b) => b.count - a.count), totalLeagues: leaguesWithRoster, bestBallLeagues };
+  }, [rosters, leagueRostersByLeague, leagues, pmap, tradeValues, fcValues, EXPOSURE_POS, exposureHideBB]);
 
   // Real, self-relative positional depth — exact port of
   // usePortfolio.ts's ratio-vs-own-average tiering (not an external
@@ -775,6 +784,17 @@ export default function ManagerDashboard({
                 onChange={(e) => setExposureQuery(e.target.value)}
                 style={{ maxWidth: 220 }}
               />
+              {exposure.bestBallLeagues > 0 && (
+                <button
+                  type="button"
+                  className={`chip-filter ${exposureHideBB ? "on" : ""}`}
+                  aria-pressed={exposureHideBB}
+                  onClick={() => setExposureHideBB((v) => !v)}
+                  title={exposureHideBB ? "Best ball leagues are left out of these counts — click to include them" : "Click to leave best ball leagues out"}
+                >
+                  {exposureHideBB ? `Best ball hidden (${exposure.bestBallLeagues})` : `Best ball included (${exposure.bestBallLeagues})`}
+                </button>
+              )}
               <button
                 className={`chip-filter ${exposurePos === "ALL" ? "on" : ""}`}
                 onClick={() => setExposurePos("ALL")}
