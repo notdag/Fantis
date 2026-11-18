@@ -3527,3 +3527,4 @@ The older "Player Exposure" grid on Command Center → Portfolio (`ManagerDashbo
 ### Mass Add: "Open spots" filter (2026-11-17; requested explicitly by the owner — "add a feature on mass add, to filter for all open spots")
 
 `BulkAdd.tsx` (`openOnly`): an **Open spots (N)** chip next to the search box shows only rows in leagues whose active roster has room (`hasRealOpen`, IR spots not counted), whatever is already queued there; combines with search and "Empty spot, no waivers queued", and like every filter it limits what's SENT to the ticked rows you can see. tsc/eslint clean.
+- **Released (2026-11-17)** as production deployment `fantis-o2xrj4yii` (meta `release=fantis-v2-mass-add-open`). Rollback target: `fantis-3haegeafe-ayeitsdaryl-5976s-projects.vercel.app`.
