@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PlanLeague } from "@/lib/bulkPlan";
 import type { Claim } from "@/lib/inbox";
 import { buildMultiAddPlan, type LeagueBudgetWarning, type MultiAddRow } from "@/lib/multiAddPlan";
@@ -20,6 +20,7 @@ import { BulkConfirm, StatusCell } from "./BulkConfirm";
 import { BidStepper, CardCheck, LeagueHead, PickerCard, PlayerCard, SwapArrow } from "./WaiverUi";
 import { useRefreshLeagues } from "./useRefreshLeagues";
 import { useDropRank } from "./useDropRank";
+import { rosFor, useRosWeeks } from "@/lib/restOfSeason";
 
 interface Target {
   id: string;
@@ -62,7 +63,18 @@ export default function BulkAdd({
   // it overrides the stored availability for those leagues, so "is he still free?" reflects right now, not the last sync.
   liveRostered?: Record<string, ReadonlySet<string>>;
 }) {
-  const rank = useDropRank(pmap);
+  const valueRank = useDropRank(pmap);
+  // Rest-of-season projection (Sleeper's weekly projections, this week → 17, ÷ weeks left; byes/injuries = 0). Used to
+  // order "who's worst" for drops — the trade value alone kept a hurt star like Saquon looking weak and couldn't see starters.
+  const ros = useRosWeeks();
+  const rank = useCallback(
+    (id: string): [number, number] => {
+      const [fantis] = valueRank(id);
+      if (!ros) return valueRank(id);
+      return [rosFor(ros, null, [id]).get(id)?.perWeek ?? 0, fantis];
+    },
+    [ros, valueRank]
+  );
   const isPriority = useMemo(() => new Set(prefs.priority), [prefs.priority]);
   const [query, setQuery] = useState("");
   const [targets, setTargets] = useState<Target[]>([]);
@@ -250,6 +262,25 @@ export default function BulkAdd({
   }, [targets, rosteredEff, rows, planLeagues]);
 
   const dropFor = (r: MultiAddRow) => (r.key in dropOverride ? dropOverride[r.key] : r.dropId);
+  // Drop menu = your WHOLE active roster (not just the bench), weakest rest-of-season projection first, scored with this
+  // league's rules. Starters / Priority players are listed and labelled, never pre-picked. A player already picked as the
+  // drop for another target in the same league is left out (one drop each).
+  const leagueById = useMemo(() => new Map(planLeagues.map((l) => [l.leagueId, l])), [planLeagues]);
+  const dropMenu = (r: MultiAddRow): { id: string; hint?: string; pts?: number | null; tone?: "bad" }[] => {
+    const lg = leagueById.get(r.leagueId);
+    if (!lg) return r.dropCandidates.map((id) => ({ id }));
+    const usedElsewhere = new Set(rows.filter((o) => o.leagueId === r.leagueId && o.key !== r.key).map((o) => dropFor(o)).filter(Boolean) as string[]);
+    const pool = lg.players.filter((id) => !lg.reserve.includes(id) && id !== r.targetId && !usedElsewhere.has(id));
+    const m = ros ? rosFor(ros, lg.settings, pool) : null;
+    const val = (id: string) => (m ? m.get(id)?.perWeek ?? 0 : rank(id)[0]);
+    return pool
+      .map((id) => ({ id, v: val(id) }))
+      .sort((a, b) => a.v - b.v || rank(a.id)[1] - rank(b.id)[1])
+      .map(({ id, v }, i) => {
+        const tags = [i < 5 ? "worst " + (i + 1) : "", lg.starters.includes(id) ? "starting" : "", isPriority.has(id) ? "★ Priority" : ""].filter(Boolean);
+        return { id, pts: m ? v : null, hint: tags.join(" · ") || undefined, tone: lg.starters.includes(id) || isPriority.has(id) ? ("bad" as const) : undefined };
+      });
+  };
   const bidFor = (r: MultiAddRow) => {
     const raw = r.key in bidOverride ? bidOverride[r.key] : r.bid;
     const capped = r.budgetLeft != null ? Math.min(raw, r.budgetLeft) : raw;
@@ -663,7 +694,11 @@ export default function BulkAdd({
                         {r.full ? (
                           <PickerCard
                             value={drop ?? ""}
-                            options={r.dropCandidates.map((id) => ({ id }))}
+                            options={dropMenu(r)}
+                            searchable
+                            searchFn={(q) => dropMenu(r).filter((o) => (pmap?.[o.id]?.n ?? "").toLowerCase().includes(q.trim().toLowerCase()))}
+                            pts={drop && ros ? rosFor(ros, leagueById.get(r.leagueId)?.settings ?? null, [drop]).get(drop)?.perWeek ?? null : null}
+                            ptsLabel="pts/wk"
                             onPick={(id) => setDropOverride((p) => ({ ...p, [r.key]: id || null }))}
                             pmap={pmap}
                             verb="Drop"
@@ -671,7 +706,7 @@ export default function BulkAdd({
                             emptyTitle="Pick who to drop"
                             emptySub="needed — your roster is full"
                             disabled={running || finished(r)}
-                            hint="Weakest bench players first (never a starter, IR or Priority player)"
+                            hint="Your whole roster, weakest rest-of-season projection (pts/wk) first. Starters and Priority players are listed but never pre-picked."
                           />
                         ) : (
                           <PlayerCard id={null} pmap={pmap} verb="No drop" variant="open" title="Open spot" sub="nobody leaves your roster" />
