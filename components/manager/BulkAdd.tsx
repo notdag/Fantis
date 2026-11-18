@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PlanLeague } from "@/lib/bulkPlan";
-import type { Claim } from "@/lib/inbox";
+import { classifyTransactions, type Claim } from "@/lib/inbox";
+import { fetchLeagueTransactions } from "@/lib/sleeperWrite";
 import { buildMultiAddPlan, type LeagueBudgetWarning, type MultiAddRow } from "@/lib/multiAddPlan";
 import { suggestBid, type FaabStats } from "@/lib/faabHistory";
 import { getTrendingAdds } from "@/lib/sleeper";
@@ -298,6 +299,55 @@ export default function BulkAdd({
       return next;
     });
 
+  // Your pending claims in every league on this board, read straight from Sleeper (needs the Sleeper connection), so each card
+  // shows what you've ALREADY claimed there (owner, 2026-11-17: "show what i already waivered in those league"). Re-read after
+  // every send. A caller's own scan (Waiver Assistant) is used until this one finishes.
+  const [ownClaims, setOwnClaims] = useState<Map<string, Claim[]> | null>(null);
+  const [claimRead, setClaimRead] = useState<{ busy: boolean; done: number; total: number; failed: number }>({ busy: false, done: 0, total: 0, failed: 0 });
+  const rowLeagueKey = useMemo(() => [...new Set(rows.map((r) => r.leagueId))].sort().join(","), [rows]);
+  const readClaims = useCallback(
+    async (ids: string[]) => {
+      if (!token || ids.length === 0) return;
+      const list = ids.map((id) => planLeagues.find((l) => l.leagueId === id)).filter((l): l is PlanLeague => !!l);
+      setClaimRead({ busy: true, done: 0, total: list.length, failed: 0 });
+      const got = new Map<string, Claim[]>();
+      let i = 0,
+        failed = 0,
+        auth = false;
+      const worker = async () => {
+        while (i < list.length && !auth) {
+          const l = list[i++];
+          try {
+            const raw = await fetchLeagueTransactions(token, { leagueId: l.leagueId, rosterId: l.rosterId });
+            got.set(l.leagueId, classifyTransactions(l.leagueId, l.rosterId, raw).claims);
+          } catch (e) {
+            failed++;
+            if (/401|403|auth|token/i.test(String((e as Error)?.message ?? e))) auth = true;
+          }
+          setClaimRead((c) => ({ ...c, done: c.done + 1, failed }));
+        }
+      };
+      await Promise.all(Array.from({ length: 8 }, worker));
+      setOwnClaims((prev) => {
+        const next = new Map(prev ?? []);
+        for (const [k, v] of got) next.set(k, v);
+        return next;
+      });
+      setClaimRead((c) => ({ ...c, busy: false }));
+    },
+    [token, planLeagues]
+  );
+  useEffect(() => {
+    if (!rowLeagueKey || !token) return;
+    const ids = rowLeagueKey.split(",").filter((id) => !ownClaims?.has(id));
+    // Started on the next tick so no state is set synchronously inside the effect.
+    if (ids.length) void Promise.resolve().then(() => readClaims(ids));
+    // ownClaims deliberately not a dependency: only new leagues on the board trigger a read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowLeagueKey, token, readClaims]);
+  const claimsOf = (leagueId: string): Claim[] => ownClaims?.get(leagueId) ?? claimsByLeague?.get(leagueId) ?? [];
+  const claimsKnown = !!ownClaims || !!claimsByLeague;
+
   // Find a specific row in a long batch (a player across 50+ leagues, or
   // several targets at once) instead of scrolling to it. Filters the VIEW
   // only — Select all/none below act on whatever's currently filtered in,
@@ -308,14 +358,15 @@ export default function BulkAdd({
   const visibleRows = useMemo(() => {
     const q = rowFilter.trim().toLowerCase();
     let out = rows;
-    if (noClaimsOnly && claimsByLeague) out = out.filter((r) => !r.full && (claimsByLeague.get(r.leagueId)?.length ?? 0) === 0);
+    if (noClaimsOnly && claimsKnown) out = out.filter((r) => !r.full && claimsOf(r.leagueId).length === 0);
     if (!q) return out;
     return out.filter((r) => r.leagueName.toLowerCase().includes(q) || nameOf(pmap, r.targetId).toLowerCase().includes(q));
-  }, [rows, rowFilter, pmap, noClaimsOnly, claimsByLeague]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, rowFilter, pmap, noClaimsOnly, claimsByLeague, ownClaims]);
   // What gets SENT: with a filter on (search or "Empty spot, no waivers queued"), only the ticked rows you can see. A filter
   // used to change only the view while the button still sent every ticked row (owner, 2026-10-13: "i filter for only teams with
   // empty spot and it still shows add 158 across 158 leagues").
-  const filterOn = !!rowFilter.trim() || (noClaimsOnly && !!claimsByLeague);
+  const filterOn = !!rowFilter.trim() || (noClaimsOnly && claimsKnown);
   const visibleKeys = useMemo(() => new Set(visibleRows.map((r) => r.key)), [visibleRows]);
   const selectedRows = filterOn ? tickedRows.filter((r) => visibleKeys.has(r.key)) : tickedRows;
   const hiddenTicked = tickedRows.length - selectedRows.length;
@@ -438,6 +489,7 @@ export default function BulkAdd({
     // Re-sync just the leagues that changed so the Action Queue, banners and
     // rosters reflect it right away (keys are "leagueId:playerId").
     const refreshed = result.done > 0 ? await refresh(doneKeys.map((k) => k.split(":")[0])) : null;
+    if (result.done > 0) void readClaims([...new Set(doneKeys.map((k) => k.split(":")[0]))]);
     const tone = bulkResultTone(result);
     setSummaryColor(tone.color);
     setSummary(
@@ -595,7 +647,7 @@ export default function BulkAdd({
                   onChange={(e) => setRowFilter(e.target.value)}
                   style={{ maxWidth: 220 }}
                 />
-                {claimsByLeague && (
+                {claimsKnown && (
                   <button
                     className={`chip-filter ${noClaimsOnly ? "on" : ""}`}
                     onClick={() => setNoClaimsOnly((v) => !v)}
@@ -654,11 +706,21 @@ export default function BulkAdd({
                 />
               )}
               {summary && <p className="hint" style={{ color: summaryColor, fontWeight: 600 }}>{summary}</p>}
+              {!token ? (
+                <p className="ba-claimread">Connect Sleeper to see the claims you already have in each league.</p>
+              ) : claimRead.busy ? (
+                <p className="ba-claimread">Reading your claims from Sleeper… {claimRead.done}/{claimRead.total}</p>
+              ) : claimRead.failed ? (
+                <p className="ba-claimread">
+                  {claimRead.failed} league{claimRead.failed === 1 ? "" : "s"}&rsquo; claims couldn&rsquo;t be read.{" "}
+                  <button type="button" className="link" onClick={() => void readClaims([...new Set(rows.map((r) => r.leagueId))])}>Try again</button>
+                </p>
+              ) : null}
 
               <div className="wpc-list">
                 {visibleRows.map((r) => {
                   const on = !deselected.has(r.key) && runnable(r);
-                  const cl = claimsByLeague?.get(r.leagueId) ?? [];
+                  const cl = claimsOf(r.leagueId);
                   const drop = dropFor(r);
                   return (
                     <article key={r.key} className={`wpc${on ? " on" : ""}${finished(r) ? " dim" : ""}`}>
@@ -675,19 +737,23 @@ export default function BulkAdd({
                         tags={[
                           r.full ? { text: "Roster full" } : { text: "Open spot", tone: "open" as const },
                           ...(r.budgetLeft != null ? [{ text: `$${r.budgetLeft} FAAB`, tone: r.budgetLeft < r.bidMin ? ("bad" as const) : undefined }] : []),
-                          ...(cl.length
-                            ? [
-                                {
-                                  text: `${cl.length} pending: ${cl.map((c) => (c.addId ? nameOf(pmap, c.addId) : "?")).join(", ")}`,
-                                  tone: "pend" as const,
-                                  title: cl
-                                    .map((c) => `${c.addId ? nameOf(pmap, c.addId) : "?"}${c.dropId ? ` (drop ${nameOf(pmap, c.dropId)})` : ""}${c.bid != null ? ` $${c.bid}` : ""}`)
-                                    .join("\n"),
-                                },
-                              ]
-                            : []),
                         ]}
-                      />
+                      >
+                        {cl.length > 0 ? (
+                          <ol className="ba-claims" aria-label="Your claims already in this league">
+                            <li className="ba-claimshd">Already claimed · {cl.length}</li>
+                            {cl.map((c) => (
+                              <li key={c.key} title={`${c.addId ? nameOf(pmap, c.addId) : "?"}${c.dropId ? ` — drops ${nameOf(pmap, c.dropId)}` : " — no drop"}${c.bid != null ? ` — $${c.bid}` : ""}`}>
+                                <b>{c.addId ? nameOf(pmap, c.addId) : "?"}</b>
+                                {c.bid != null && <span className="ba-claimbid">${c.bid}</span>}
+                                <small>{c.dropId ? `drops ${nameOf(pmap, c.dropId)}` : "no drop"}</small>
+                              </li>
+                            ))}
+                          </ol>
+                        ) : ownClaims?.has(r.leagueId) ? (
+                          <span className="ba-claimsnone">No claims yet</span>
+                        ) : null}
+                      </LeagueHead>
                       <div className="wpc-swap">
                         <PlayerCard id={r.targetId} pmap={pmap} verb="Add" variant="add" />
                         <SwapArrow />

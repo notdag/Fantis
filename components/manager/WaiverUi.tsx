@@ -25,10 +25,12 @@ export function LeagueHead({
   name,
   href,
   tags,
+  children,
 }: {
   name: string;
   href?: string;
   tags?: { text: React.ReactNode; tone?: "open" | "pend" | "bad"; title?: string }[];
+  children?: React.ReactNode;
 }) {
   const num = name.match(/#\s?(\d{1,4})/);
   const rest = num ? name.replace(num[0], "").replace(/\s{2,}/g, " ").trim() : name;
@@ -53,6 +55,7 @@ export function LeagueHead({
           ))}
         </div>
       )}
+      {children}
     </div>
   );
 }
