@@ -816,6 +816,8 @@ export default function LineupDesk({
   // Auto-fix needs one deliberate click to arm it (it saves every listed league without stopping).
   const [autoArmed, setAutoArmed] = useState(false);
   const [fixAllArmed, setFixAllArmed] = useState(false);
+  // "Fix all 200+ to highest projected" (owner, 2026-11-17): one button at the top, every league (filters ignored).
+  const [everyArmed, setEveryArmed] = useState(false);
 
   // Start a walkthrough requested by the link once the data it needs is in (alerts need injuries + kickoffs).
   const autoWalked = useRef(false);
@@ -1397,6 +1399,42 @@ export default function LineupDesk({
           )}
         </div>
       )}
+
+      <div className={`ldk-every${everyArmed ? " armed" : ""}`}>
+        {everyArmed ? (
+          <>
+            <span>
+              Save the <b>highest-projected</b> lineup in <b>all {leagues.length} leagues</b> now? Each league is read live from Sleeper,
+              saved, then read back to confirm. Leagues already set are passed; games already started are never touched. Stop / Esc halts it.
+            </span>
+            <button
+              className="btn sm"
+              onClick={() => {
+                setEveryArmed(false);
+                startWalk(leagues.map((l) => l.id), "proj", true);
+              }}
+            >
+              Yes, set all {leagues.length}
+            </button>
+            <button className="btn ghost sm" onClick={() => setEveryArmed(false)}>Cancel</button>
+          </>
+        ) : (
+          <>
+            <span>
+              <b>Every league to its highest projection</b> · this week, Sleeper projections with each league&rsquo;s scoring, early games in true
+              slots and late games in FLEX
+            </span>
+            <button
+              className="btn sm"
+              onClick={() => setEveryArmed(true)}
+              disabled={(!!walk && !walk.done) || !leagues.length}
+              title="Ignores the filters on the left — runs over every league on this page"
+            >
+              ⚡ Fix all {leagues.length} lineups
+            </button>
+          </>
+        )}
+      </div>
 
       <div className="ldk">
         <aside className="ldk-side">

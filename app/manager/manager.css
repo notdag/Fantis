@@ -2689,3 +2689,9 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .ba-order{margin:8px 0 0;padding:8px 10px;border-left:2px solid var(--mint);background:color-mix(in srgb,var(--mint) 6%,transparent);border-radius:0 6px 6px 0;font-size:12.5px;color:var(--muted);line-height:1.45}
 .ba-order b{color:var(--bone)}
 .ba-ordnum{color:var(--amber);font-weight:800;font-size:12px;font-variant-numeric:tabular-nums}
+
+/* Set lineups: "Fix all N lineups to highest projected" bar */
+.ldk-every{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:10px;background:color-mix(in srgb,var(--amber) 5%,var(--panel))}
+.ldk-every>span{flex:1 1 320px;font-size:13px;color:var(--muted);line-height:1.45}
+.ldk-every>span b{color:var(--bone)}
+.ldk-every.armed{border-left-color:var(--mint);background:color-mix(in srgb,var(--mint) 6%,var(--panel))}
