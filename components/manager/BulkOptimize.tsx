@@ -25,6 +25,7 @@ import { CardCheck, LeagueHead, SwapLine } from "./WaiverUi";
 import { BulkConfirm, StatusCell } from "./BulkConfirm";
 import { useRefreshLeagues } from "./useRefreshLeagues";
 import { useCuratedRanks } from "./useCuratedRanks";
+import { useWillPlay } from "@/lib/willPlay";
 
 // Statuses that score nothing this week. Doubtful/Questionable stay
 // eligible (they might play) and are just flagged next to the name.
@@ -41,6 +42,8 @@ const dayOfWeek = kickoffSlot;
 // Long-term designations that keep a player out of LATER weeks' lineups. "Out" / "COV" are this week's status and
 // are assumed over by a later week (toggle below), so they're not in here.
 const LONG_TERM_OUT = new Set(["IR", "PUP", "Sus", "NA", "DNR"]);
+// Out tags a "Mark: will play" can override (short-term — often last week's tag). Long-term statuses can't.
+const OVERRIDABLE_TAGS = new Set(["Out", "COV"]);
 
 // "Set ahead" covers the rest of the regular season. Week 18 is deliberately excluded (most leagues' playoffs end by 17).
 const AHEAD_LAST = 17;
@@ -200,13 +203,13 @@ export default function BulkOptimize({
   const [autoConfirm, setAutoConfirm] = useState(false);
   // How the one-click "Set weeks" ranks players. Highest projection by default; pick your tiers / exact rankings to follow your own order.
   const [aheadMode, setAheadMode] = useState<"rankings" | "tiers" | "projections">("rankings");
-  const isOutStatus = (week: number, inj: string | null | undefined) =>
-    !!inj && (week > currentWeek && futureHealthy ? LONG_TERM_OUT.has(inj) : OUT_STATUSES.has(inj));
+  const isOutStatus = (week: number, inj: string | null | undefined, id?: string) =>
+    !!inj && !(week === currentWeek && id && overrides(id, inj)) && (week > currentWeek && futureHealthy ? LONG_TERM_OUT.has(inj) : OUT_STATUSES.has(inj));
   const unavailableForWeek = (week: number, id: string) => {
     const e = pmap?.[id];
     if (!e) return true;
     if (week === currentWeek && doubts.has(id)) return true;
-    if (isOutStatus(week, e.inj)) return true;
+    if (isOutStatus(week, e.inj, id)) return true;
     return !!e.t && BYE_WEEKS_2026[e.t] === week;
   };
   const ranksPending = mode !== "projections" && !ranks;
@@ -219,6 +222,9 @@ export default function BulkOptimize({
   // optimizer picks the best replacement from your rankings + Sleeper projections. Per-run only.
   const [doubtIds, setDoubtIds] = useState<string[]>([]);
   const doubts = useMemo(() => new Set(doubtIds), [doubtIds]);
+  // Players YOU think WILL play despite an Out / Doubtful tag (often last week's tag): treated as playable this week, here and on
+  // Set lineups. Saved per browser for this week (lib/willPlay.ts).
+  const { willPlay, toggleWillPlay, overrides } = useWillPlay(currentWeek);
   // A ticking clock (once a minute) so "has his game started yet?" stays current while the page is open.
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -260,7 +266,7 @@ export default function BulkOptimize({
         const e = pmap[id];
         if (!e) return true;
         if (week === currentWeek && doubts.has(id)) return true;
-        if (e.inj && (week > currentWeek && futureHealthy ? LONG_TERM_OUT.has(e.inj) : OUT_STATUSES.has(e.inj))) return true;
+        if (e.inj && !(week === currentWeek && overrides(id, e.inj)) && (week > currentWeek && futureHealthy ? LONG_TERM_OUT.has(e.inj) : OUT_STATUSES.has(e.inj))) return true;
         return !!e.t && BYE_WEEKS_2026[e.t] === week;
       };
       const isLocked = (id: string) => {
@@ -321,7 +327,7 @@ export default function BulkOptimize({
     }
     out.sort((a, b) => a.week - b.week || b.result.gain - a.result.gain);
     return { rows: out, lockedCount: locked, unavailableCount: unavailable };
-  }, [leagues, pmap, weekData, weeksToShow, allWeeksLoading, doubts, forcedStart, priorityIndex, avoidSet, neverStartSet, flexFirstIndex, mode, ranks, ranksPending, hideLosing, lockEarlyFlex, futureHealthy, currentWeek]);
+  }, [leagues, pmap, weekData, weeksToShow, allWeeksLoading, doubts, forcedStart, priorityIndex, avoidSet, neverStartSet, flexFirstIndex, mode, ranks, ranksPending, hideLosing, lockEarlyFlex, futureHealthy, currentWeek, overrides]);
 
   // Players the optimizer starts although you rank someone at the same position HIGHER who sits (and is healthy). Grouped by the
   // pair so one answer settles every league; skipped once answered.
@@ -401,8 +407,8 @@ export default function BulkOptimize({
         info.set(id, e);
       }
     }
-    return [...info.values()].filter((e) => e.starting > 0 || doubts.has(e.id)).sort((a, b) => b.starting - a.starting).slice(0, 40);
-  }, [leagues, pmap, weekData, currentWeek, doubts, nowMs, rows]);
+    return [...info.values()].filter((e) => e.starting > 0 || doubts.has(e.id) || willPlay.has(e.id)).sort((a, b) => b.starting - a.starting).slice(0, 40);
+  }, [leagues, pmap, weekData, currentWeek, doubts, nowMs, rows, willPlay]);
   // Candidate replacements for each doubted player: healthy bench players at his position across the leagues that start him.
   const replacementOptions = useMemo(() => {
     const out = new Map<string, { id: string; n: number }[]>();
@@ -423,7 +429,7 @@ export default function BulkOptimize({
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doubtBoard, leagues, pmap, ranks, neverStartSet, doubts]);
+  }, [doubtBoard, leagues, pmap, ranks, neverStartSet, doubts, overrides]);
   const replacementsFor = (id: string) => {
     const tally = new Map<string, number>();
     let empty = 0;
@@ -472,7 +478,7 @@ export default function BulkOptimize({
     }
     return res;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [leagues, pmap, ranks, weekData, currentWeek, nowMs, neverStartSet, doubts, futureHealthy]);
+  }, [leagues, pmap, ranks, weekData, currentWeek, nowMs, neverStartSet, doubts, futureHealthy, overrides]);
   const unusableWeeks = weeksToShow.filter((w) => {
     const wd = weekData[w];
     return !!wd && (Object.keys(wd.proj).length === 0 || Object.keys(wd.kickoffs).length === 0);
@@ -496,7 +502,7 @@ export default function BulkOptimize({
     const e = pmap?.[id];
     if (!e) return true;
     if (week === currentWeek && doubts.has(id)) return true;
-    if (isOutStatus(week, e.inj)) return true;
+    if (isOutStatus(week, e.inj, id)) return true;
     return !!e.t && BYE_WEEKS_2026[e.t] === week;
   };
   const lockedFor = (week: number, id: string) => {
@@ -1203,7 +1209,7 @@ export default function BulkOptimize({
                 <div className="card" style={{ maxWidth: "none", margin: "0 0 12px", padding: "12px 14px" }}>
                   <b>Injury board — week {currentWeek}</b>
                   <span className="portmeta" style={{ display: "block", marginBottom: 8 }}>
-                    Players on your rosters with an injury designation (Questionable, Doubtful, Out…) who are starting, or are about to be started, and whose game hasn&rsquo;t started. Players already listed Out/IR are benched automatically. Press &ldquo;Mark: won&rsquo;t play&rdquo; for anyone you think is sitting:
+                    Players on your rosters with an injury designation (Questionable, Doubtful, Out…) who are starting, or are about to be started, and whose game hasn&rsquo;t started. Players listed Out are benched automatically — press &ldquo;Mark: will play&rdquo; if you think one is playing (Sleeper often keeps last week&rsquo;s tag) and he&rsquo;s started on his projection, here and on Set lineups (saved for this week). Press &ldquo;Mark: won&rsquo;t play&rdquo; for anyone you think is sitting:
                     he&rsquo;s treated as out this week and the best replacement from your rankings + Sleeper projections is started instead (shown here and in the
                     lineups below). Press it again to undo. Applies to this week only and isn&rsquo;t saved.
                   </span>
@@ -1215,7 +1221,21 @@ export default function BulkOptimize({
                     return (
                       <div key={d.id} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", padding: "8px 0", borderTop: "1px solid var(--line-soft)" }}>
                         {!on && inj && OUT_STATUSES.has(inj) ? (
-                          <span className="portmeta" style={{ minWidth: 150 }}>Already out — benched automatically</span>
+                          OVERRIDABLE_TAGS.has(inj) ? (
+                            <button
+                              type="button"
+                              className="chip-filter"
+                              disabled={running}
+                              aria-pressed={willPlay.has(d.id)}
+                              onClick={() => toggleWillPlay(d.id)}
+                              title={willPlay.has(d.id) ? "Back to benching him automatically" : `Treat ${name(d.id)} as playing this week — started on his projection instead of benched for the ${inj} tag`}
+                              style={{ minWidth: 150, fontWeight: 650, ...(willPlay.has(d.id) ? { background: "var(--mint)", color: "#10131A", borderColor: "var(--mint)" } : {}) }}
+                            >
+                              {willPlay.has(d.id) ? "✓ Will play (undo)" : "Mark: will play"}
+                            </button>
+                          ) : (
+                            <span className="portmeta" style={{ minWidth: 150 }}>Already out — benched automatically</span>
+                          )
                         ) : (
                         <button
                           type="button"

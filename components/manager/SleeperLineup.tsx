@@ -10,6 +10,7 @@
 // Sleeper app, a waiver, an IR move) nothing is sent and the screen reloads. A failed save reverts to the last lineup
 // Sleeper confirmed. Started games are locked exactly like Sleeper locks them.
 import { outTagIsStale } from "@/lib/injuryWindow";
+import { useWillPlay } from "@/lib/willPlay";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { getLeagueUsers, getMatchups, getProjections, getRawProjections, getRosters } from "@/lib/sleeper";
@@ -637,10 +638,12 @@ function LineupBody({
     return () => window.clearInterval(t);
   }, []);
   // Listed Out, but his game is days away and Sleeper projects him: last week's tag, so he can start (lib/injuryWindow.ts).
+  // "Mark: will play" on Optimize's injury board: an Out tag you've overridden for this week counts as playable.
+  const { overrides } = useWillPlay(week);
   const staleOut = (id: string) => !isEmpty(id) && !onBye(id) && outTagIsStale(pmap?.[id]?.inj, env?.kick[teamOf(id)], projOf(id), clock);
   const unavailable = (id: string) => {
     const inj = pmap?.[id]?.inj;
-    return (!!inj && OUT.has(inj) && !staleOut(id)) || onBye(id);
+    return (!!inj && OUT.has(inj) && !staleOut(id) && !overrides(id, inj)) || onBye(id);
   };
   const eff = (id: string) => (isEmpty(id) || unavailable(id) ? 0 : projOf(id));
   const totalOf = (arr: string[]) => arr.reduce((t, id) => t + eff(id), 0);

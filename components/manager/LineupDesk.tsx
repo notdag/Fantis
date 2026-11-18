@@ -27,6 +27,7 @@ import { formatCountdown, formatPacific } from "@/lib/waiverSchedule";
 import { checkLineup, type LineupFlag } from "@/lib/lineupCheck";
 import { makeProjector } from "@/lib/customScore";
 import { outTagIsStale } from "@/lib/injuryWindow";
+import { useWillPlay } from "@/lib/willPlay";
 import { fetchLeagueTransactions } from "@/lib/sleeperWrite";
 import { classifyTransactions, type Claim } from "@/lib/inbox";
 import { getStoredToken } from "@/lib/sleeperToken";
@@ -183,6 +184,19 @@ export default function LineupDesk({
   initialAdd?: { player: string; leagues: string[] } | null;
 }) {
   const { pmap, refresh, refreshing, updatedAt, newsAt } = usePlayerMap();
+  // "Mark: will play" (Lineups → Optimize's injury board): players you think are playing despite an Out tag this week.
+  const { overrides } = useWillPlay(week);
+  // The same player map with those tags cleared, for the checks below (the list still shows the real tag).
+  const pmapLogic = useMemo(() => {
+    if (!pmap) return pmap;
+    let copy: typeof pmap | null = null;
+    for (const id of Object.keys(pmap)) {
+      if (!overrides(id, pmap[id]?.inj)) continue;
+      copy = copy ?? { ...pmap };
+      copy[id] = { ...pmap[id], inj: null };
+    }
+    return copy ?? pmap;
+  }, [pmap, overrides]);
   const [q, setQ] = useState("");
   // Filters panel can fold away so the league list gets the sidebar (owner, 2026-10-23: "the leagues on the left is
   // small … after i filter can u collapse"). Folds by itself when you open a league from a filtered list.
@@ -338,7 +352,7 @@ export default function LineupDesk({
         const id = l.starters[i];
         if (!id || id === "0") { c++; continue; }
         const p = pmap[id];
-        if ((p?.inj && OUT.has(p.inj) && !outTagIsStale(p.inj, kick?.[p.t ?? ""], wenv?.proj[id]?.pts_ppr ?? 0, now)) || (p?.t && BYE_WEEKS_2026[p.t] === week)) c++;
+        if ((p?.inj && OUT.has(p.inj) && !overrides(id, p.inj) && !outTagIsStale(p.inj, kick?.[p.t ?? ""], wenv?.proj[id]?.pts_ppr ?? 0, now)) || (p?.t && BYE_WEEKS_2026[p.t] === week)) c++;
       }
       const live = liveIssues[l.id];
       const v = live ?? c;
@@ -367,7 +381,7 @@ export default function LineupDesk({
         reserve: l.reserve,
         posOf: (id) => pmap[id]?.p ?? null,
         // A stale Out tag doesn't count (lib/injuryWindow.ts), same as the lineup screen's suggestions.
-        injOf: (id) => (outTagIsStale(pmap[id]?.inj, kick?.[pmap[id]?.t ?? ""], proj(id), now) ? null : pmap[id]?.inj ?? null),
+        injOf: (id) => (overrides(id, pmap[id]?.inj) || outTagIsStale(pmap[id]?.inj, kick?.[pmap[id]?.t ?? ""], proj(id), now) ? null : pmap[id]?.inj ?? null),
         onBye: (id) => !!pmap[id]?.t && BYE_WEEKS_2026[pmap[id]!.t] === week,
         proj,
         locked: started,
@@ -400,9 +414,9 @@ export default function LineupDesk({
   // Game-day check: which starters can't play, in how many leagues — only games that haven't kicked off (a started game
   // is locked, nothing to do there). Leagues already fixed on this screen drop off via the live report.
   const alert = useMemo(() => {
-    if (!pmap || liveState.loading) return { players: [], leagueIds: new Set<string>() };
-    return cantPlayStarters(liveLeagues, pmap, week, kick, now, (id) => liveIssues[id] === 0, (id) => (wenv?.proj[id]?.pts_ppr ?? 0) > 0);
-  }, [liveLeagues, pmap, week, kick, now, liveIssues, liveState.loading, wenv]);
+    if (!pmapLogic || liveState.loading) return { players: [], leagueIds: new Set<string>() };
+    return cantPlayStarters(liveLeagues, pmapLogic, week, kick, now, (id) => liveIssues[id] === 0, (id) => (wenv?.proj[id]?.pts_ppr ?? 0) > 0);
+  }, [liveLeagues, pmapLogic, week, kick, now, liveIssues, liveState.loading, wenv]);
 
   // Where each filtered player sits in each league (live lineups once loaded): league → [player, role] in pick order.
   const roleIn = useMemo(() => {
@@ -514,9 +528,9 @@ export default function LineupDesk({
       const p = pmap?.[id];
       if (!p) return false;
       if (p.t && BYE_WEEKS_2026[p.t] === week) return true;
-      return !!p.inj && OUT.has(p.inj) && !outTagIsStale(p.inj, kick?.[p.t ?? ""], wenv?.proj[id]?.pts_ppr ?? 0, now);
+      return !!p.inj && OUT.has(p.inj) && !overrides(id, p.inj) && !outTagIsStale(p.inj, kick?.[p.t ?? ""], wenv?.proj[id]?.pts_ppr ?? 0, now);
     },
-    [pmap, week, kick, wenv, now]
+    [pmap, week, kick, wenv, now, overrides]
   );
   const noQbSet = useMemo(() => {
     const s = new Set<string>();
