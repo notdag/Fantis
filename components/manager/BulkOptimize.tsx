@@ -202,7 +202,8 @@ export default function BulkOptimize({
   // The one-click "set the rest of the season" flow: after the lineups are computed, open the single confirm automatically.
   const [autoConfirm, setAutoConfirm] = useState(false);
   // How the one-click "Set weeks" ranks players. Highest projection by default; pick your tiers / exact rankings to follow your own order.
-  const [aheadMode, setAheadMode] = useState<"rankings" | "tiers" | "projections">("rankings");
+  // Default = highest projection (owner, 2026-10: "set my lineups … with highest projections … 1 button").
+  const [aheadMode, setAheadMode] = useState<"rankings" | "tiers" | "projections">("projections");
   const isOutStatus = (week: number, inj: string | null | undefined, id?: string) =>
     !!inj && !(week === currentWeek && id && overrides(id, inj)) && (week > currentWeek && futureHealthy ? LONG_TERM_OUT.has(inj) : OUT_STATUSES.has(inj));
   const unavailableForWeek = (week: number, id: string) => {
@@ -995,7 +996,7 @@ export default function BulkOptimize({
           </p>
         ) : null}
         <div style={{ marginTop: 10, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <span className="portmeta">Rank players by (default: your current admin rankings):</span>
+          <span className="portmeta">Rank players by (default: highest projection):</span>
           {([["projections", "Highest projection"], ["tiers", "My tiers, then projection"], ["rankings", "My exact rankings"]] as const).map(([m, label]) => (
             <button key={m} type="button" className={`chip-filter${aheadMode === m ? " on" : ""}`} disabled={running} onClick={() => setAheadMode(m)}>
               {label}
