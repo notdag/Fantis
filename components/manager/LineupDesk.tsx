@@ -811,7 +811,7 @@ export default function LineupDesk({
   const onFail = useCallback((msg: string) => advance("failed", msg), [advance]);
   const walkInfo: WalkInfo | undefined =
     walk && !walk.done && walk.ids[walk.i] === activeId
-      ? { mode: walk.mode, step: walk.i + 1, total: walk.ids.length, changed: walk.changed, skipped: walk.skipped, same: walk.same, onAccept, onSkip, onSame, onStop: stopWalk, auto: walk.auto, failed: walk.failed, onFail, force: walk.force }
+      ? { mode: walk.mode, step: walk.i + 1, total: walk.ids.length, changed: walk.changed, skipped: walk.skipped, same: walk.same, onAccept, onSkip, onSame, onStop: stopWalk, onAuto: (on: boolean) => setWalk((w) => (w ? { ...w, auto: on } : w)), auto: walk.auto, failed: walk.failed, onFail, force: walk.force }
       : undefined;
   // Auto-fix needs one deliberate click to arm it (it saves every listed league without stopping).
   const [autoArmed, setAutoArmed] = useState(false);

@@ -60,6 +60,8 @@ export interface WalkInfo {
   auto?: boolean;
   failed?: number;
   onFail?: (msg: string) => void;
+  // Switch a running walkthrough between one-by-one and auto (owner, 2026-11-24: "needs an auto button, not just accept and next").
+  onAuto?: (on: boolean) => void;
   // "Start them all": these players are forced into the lineup (in this order) unless Out/Doubtful/bye or their game started.
   force?: string[];
 }
@@ -1233,10 +1235,27 @@ function LineupBody({
               </ul>
               <div className="sl-walk-act">
                 {walk.auto ? (
-                  <span className="sl-walk-auto">{walkBusy ? "Saving to Sleeper…" : token ? "Saving…" : "Connect Sleeper to auto-fix"}</span>
+                  <>
+                    <span className="sl-walk-auto">{walkBusy ? "Saving to Sleeper…" : token ? "Saving…" : "Connect Sleeper to auto-fix"}</span>
+                    {walk.onAuto && (
+                      <button className="btn ghost sm" onClick={() => walk.onAuto!(false)} title="Stop saving by itself and go back to Accept / Skip for each league">
+                        ⏸ One by one
+                      </button>
+                    )}
+                  </>
                 ) : (
                   <>
                     <button className="btn sm" disabled={!token || walkBusy} onClick={() => void acceptWalk()}>{walkBusy ? "Saving…" : "Accept & next ⏎"}</button>
+                    {walk.onAuto && (
+                      <button
+                        className="btn sm gd-auto"
+                        disabled={!token || walkBusy}
+                        onClick={() => walk.onAuto!(true)}
+                        title={`Save this league and the remaining ${walk.total - walk.step} the same way, one after another — each checked against Sleeper before saving and read back after. Leagues Sleeper refuses are listed at the end; Stop / Esc halts it.`}
+                      >
+                        ⚡ Auto-run the rest ({walk.total - walk.step + 1})
+                      </button>
+                    )}
                     <button className="btn ghost sm" disabled={walkBusy} onClick={walk.onSkip}>Skip →</button>
                   </>
                 )}
