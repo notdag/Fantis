@@ -310,11 +310,14 @@ function LineupBody({
   const [states, setStates] = useState<Record<string, GameState>>({});
   const [mu, setMu] = useState<MatchupInfo | null>(null);
   const [sel, setSel] = useState<Sel>(null);
-  const [save, setSave] = useState<SaveState>({ k: "idle" });
+  const [save, setSaveState] = useState<SaveState>({ k: "idle" });
+  // The last save error, kept in a ref that's set SYNCHRONOUSLY: the auto-run reads it right after `await flush()`, before any
+  // effect could run, and used to fall back to a generic "Sleeper didn't take the change" instead of Sleeper's real message.
   const saveMsgRef = useRef<string | null>(null);
-  useEffect(() => {
-    saveMsgRef.current = save.k === "error" ? save.msg : null;
-  }, [save]);
+  const setSave = (s: SaveState | ((p: SaveState) => SaveState)) => {
+    if (typeof s !== "function") saveMsgRef.current = s.k === "error" ? s.msg : null;
+    setSaveState(s);
+  };
   const [flash, setFlash] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
   const [allRostered, setAllRostered] = useState<Set<string> | null>(null);

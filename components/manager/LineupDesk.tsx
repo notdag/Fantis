@@ -252,6 +252,9 @@ export default function LineupDesk({
   // QB depth (owner, 2026-11-11: "filter for leagues with only 1 qb, or there's no startable qb this week").
   const [onlyQb1, setOnlyQb1] = useState(false);
   const [onlyNoQb, setOnlyNoQb] = useState(false);
+  // "Show these leagues" from a walkthrough's failure list (owner, 2026-11-28): only the leagues Sleeper refused, each with the
+  // reason it gave. Combines with the other filters; Clear filters resets it.
+  const [failFilter, setFailFilter] = useState<Map<string, string> | null>(null);
   // "Open roster spot" (owner, 2026-11-10: "where's the filter for empty bench / roster"): leagues where your active
   // roster (players not in IR spots) is below the league's roster size, from the live rosters. Combines with the others.
   const [onlyOpen, setOnlyOpen] = useState(false);
@@ -556,6 +559,7 @@ export default function LineupDesk({
         (!onlyQb1 || (qbsOf.has(l.id) && (qbsOf.get(l.id)?.length ?? 0) <= 1)) &&
         (!onlyNoQb || noQbSet.has(l.id)) &&
         (!onlyOpen || openOf.has(l.id)) &&
+        (!failFilter || failFilter.has(l.id)) &&
         (claimMode === "any" || !claimMap || (claimMap.has(l.id) && (claimMode === "has") === claimHas.has(l.id))) &&
         (qbKind === "all" || (qbKind === "sf") === isSf(l)) &&
         (!addMode || addSet.has(l.id)) &&
@@ -564,7 +568,7 @@ export default function LineupDesk({
             ? !!roleIn.get(l.id)?.some(([p, r]) => p === pFocus && (!pNotStart || r === "bench"))
             : roleIn.has(l.id) && (!pNotStart || notStarting(l.id))))
     );
-  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, onlyQb1, onlyNoQb, noQbSet, onlyOpen, openOf, claimMode, claimMap, claimHas, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, onlyQb1, onlyNoQb, noQbSet, onlyOpen, openOf, failFilter, claimMode, claimMap, claimHas, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
   const addTotal = useMemo(() => (addMode ? leagues.filter((l) => addSet.has(l.id)) : []), [addMode, addSet, leagues]);
   const shown = addMode && addAll ? addTotal : shownByFilters;
   const addOthers = addMode && !addAll ? addTotal.length - shownByFilters.length : 0;
@@ -721,7 +725,7 @@ export default function LineupDesk({
     const v: SavedFilters = { onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart };
     try { window.localStorage.setItem(FILTERS_KEY, JSON.stringify(v)); } catch { /* storage blocked */ }
   }, [onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart]);
-  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || onlyQb1 || onlyNoQb || onlyOpen || claimMode !== "any" || qbKind !== "all" || player || pNotStart || !!q || !!addMode;
+  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || onlyQb1 || onlyNoQb || onlyOpen || !!failFilter || claimMode !== "any" || qbKind !== "all" || player || pNotStart || !!q || !!addMode;
   const resetFilters = () => {
     setOnlyIssues(false);
     setOnlyInj(false);
@@ -731,6 +735,7 @@ export default function LineupDesk({
     setOnlyQb1(false);
     setOnlyNoQb(false);
     setOnlyOpen(false);
+    setFailFilter(null);
     setClaimMode("any");
     setQbKind("all");
     setQ("");
@@ -959,6 +964,11 @@ export default function LineupDesk({
       >
         No QB to start ({liveState.loading || !pmap ? "…" : noQbSet.size})
       </button>
+      {failFilter && (
+        <button className="chip-filter on" onClick={() => setFailFilter(null)} title="Only the leagues Sleeper refused in the last run, each with Sleeper's reason under the name. Tap to clear.">
+          Failed last run ({failFilter.size}) ×
+        </button>
+      )}
       <button
         className={`chip-filter ${onlyOpen ? "on" : ""}`}
         onClick={() => setOnlyOpen((v) => !v)}
@@ -1387,6 +1397,20 @@ export default function LineupDesk({
           <b>{walk.auto ? "Auto-run finished" : "Walkthrough finished"}</b> · {walk.changed} lineup{walk.changed === 1 ? "" : "s"} updated · {walk.skipped} skipped · {walk.same} already set
           {walk.failed ? <span className="walk-failed"> · {walk.failed} failed</span> : null}
           {walk.i < walk.ids.length ? <span> · stopped after {walk.i} of {walk.ids.length}{walk.auto ? " (Stop was pressed, or Sleeper isn’t connected — connect on the lineup screen and press Auto-fix / Auto-run again; leagues already set are passed)" : ""}</span> : null}
+          {walk.failures.length > 0 && (
+            <button
+              className="btn sm"
+              onClick={() => {
+                const m = new Map(walk.failures.map((x) => [x.id, x.msg] as [string, string]));
+                setFailFilter(m);
+                setToolsOpen(true);
+                select(walk.failures[0].id);
+              }}
+              title="Narrow the league list to just these leagues, with Sleeper's reason under each name"
+            >
+              Show these {walk.failures.length} leagues ›
+            </button>
+          )}
           <button className="btn ghost sm" onClick={() => setWalk(null)}>Dismiss</button>
           {walk.failures.length > 0 && (
             <ul className="walk-fails">
@@ -1547,6 +1571,7 @@ export default function LineupDesk({
                         Claimed: {claimMap.get(l.id)!.map((c) => `${pmap?.[c.addId ?? ""]?.n?.split(" ").slice(-1)[0] ?? "?"}${c.bid != null ? ` ${c.bid}` : ""}`).join(", ")}
                       </em>
                     ) : null}
+                    {failFilter?.get(l.id) ? <em className="ld-failwhy" title={failFilter.get(l.id)}>{failFilter.get(l.id)}</em> : null}
                     {onlyOpen && openOf.get(l.id) ? (
                       <em className="ld-open">{openOf.get(l.id)} open roster spot{openOf.get(l.id) === 1 ? "" : "s"} · add without a drop</em>
                     ) : null}
