@@ -268,6 +268,7 @@ export default function FillOpenSpots({
   // Top 3 projected free players in a league: Sleeper's weekly projections, this week → week 17, scored with the league's
   // scoring (lib/restOfSeason). Pool = Sleeper's 300 best-ranked players + today's most added, minus anyone not free there.
   const ros = useRosWeeks();
+  const [topPos, setTopPos] = useState<"ALL" | "QB" | "RB" | "WR" | "TE">("ALL");
   const projPool = useMemo(() => [...new Set([...ranked.slice(0, 300), ...trending.map((t) => t.id)])], [ranked, trending]);
   const topProjected = (r: Row) => {
     if (!ros || !r.live) return [] as { id: string; perWeek: number; thisWeek: number }[];
@@ -275,7 +276,7 @@ export default function FillOpenSpots({
     const claimedIds = new Set(claimedIn(r.league.league.id).map((c) => c.addId));
     const list = pickList(r);
     const pool = projPool.filter(
-      (id) => OFFENSE.has(posOf(id)) && !!pmap?.[id]?.t && !LONG_OUT.has(pmap?.[id]?.inj ?? "") && !taken.has(id) && !r.players.includes(id) && !claimedIds.has(id) && !list.includes(id)
+      (id) => OFFENSE.has(posOf(id)) && (topPos === "ALL" || posOf(id) === topPos) && !!pmap?.[id]?.t && !LONG_OUT.has(pmap?.[id]?.inj ?? "") && !taken.has(id) && !r.players.includes(id) && !claimedIds.has(id) && !list.includes(id)
     );
     const m = rosFor(ros, r.league.league.settings, pool);
     return pool
@@ -719,6 +720,12 @@ export default function FillOpenSpots({
             Hide fully covered · {existingClaims == null ? "–" : coveredLeagues}
           </button>
         </div>
+        <div className="fos-filters" role="group" aria-label="Position for top projected">
+          <span className="fos-label">Top projected</span>
+          {(["ALL", "QB", "RB", "WR", "TE"] as const).map((p) => (
+            <button key={p} className={`chip-filter ${topPos === p ? "on" : ""}`} onClick={() => setTopPos(p)}>{p === "ALL" ? "All positions" : p}</button>
+          ))}
+        </div>
         <div className="fos-filters" role="group" aria-label="Where suggestions come from">
           <span className="fos-label">Suggest</span>
           {SOURCES.map(([k, lbl]) => (
@@ -995,7 +1002,7 @@ export default function FillOpenSpots({
                   if (!top.length) return null;
                   return (
                     <div className="fos-top3">
-                      <span className="fos-label">Top projected free</span>
+                      <span className="fos-label">Top projected free{topPos === "ALL" ? "" : ` ${topPos}`}</span>
                       {top.map((t, i) => (
                         <button key={t.id} type="button" className="fos-top3-p" disabled={running} onClick={() => addPick(r, t.id)} title={`Queue ${nameOf(t.id)} — ${t.perWeek.toFixed(1)} pts/wk rest of season, ${t.thisWeek.toFixed(1)} this week`}>
                           <span className="fos-top3-n">{i + 1}</span>
