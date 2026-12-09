@@ -228,6 +228,11 @@ export default function WeekCommand({ data, portfolioExtra }: { data: ProtoData;
         )}
         <div className="cb-acts">
           <Link className="cb-primary" href={item.fix.href}>{item.fix.label}</Link>
+          {item.kind === "open" && (
+            <Link className="cb-ghost" href="/manager/open-spots?autofill=1" title="Queue the top available player in every league with an open spot, then review and Apply all">
+              Fill all at once
+            </Link>
+          )}
           <button className="cb-ghost" onClick={markDone}>Mark done <kbd>E</kbd></button>
           <button className="cb-ghost" onClick={() => step(1)}>Next <kbd>J</kbd></button>
         </div>
@@ -309,10 +314,19 @@ export default function WeekCommand({ data, portfolioExtra }: { data: ProtoData;
                     </Link>
                   )}
                   {opens.length > 0 && (
-                    <button className="cb-tile" onClick={() => openItem(opens[0])}>
-                      <b>{opens.length} leagues</b>
-                      <span>with an open roster spot — work through them one by one</span>
-                    </button>
+                    <>
+                      <Link
+                        className="cb-fixlock"
+                        href="/manager/open-spots?autofill=1"
+                        title="Opens Empty roster spots with the top available player queued in every open spot (add, or a waiver claim where he's on waivers). You review and press Apply all; nothing is sent before that."
+                      >
+                        Fill all {opens.length} at once ›
+                      </Link>
+                      <button className="cb-tile" onClick={() => openItem(opens[0])}>
+                        <b>{opens.length} leagues</b>
+                        <span>with an open roster spot — or work through them one by one</span>
+                      </button>
+                    </>
                   )}
                   {list.map((i) => {
                     const p = i.playerId ? pmap?.[i.playerId] : undefined;

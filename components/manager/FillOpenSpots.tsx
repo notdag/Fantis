@@ -63,7 +63,10 @@ export default function FillOpenSpots({
   existingClaims,
   onSent,
   onClaimsChanged,
+  autoStart,
 }: {
+  // Queue the top suggestion in every open spot once rosters, suggestions and (with Sleeper connected) your claims are loaded.
+  autoStart?: boolean;
   leagues: LineupLeague[];
   pmap: PlayerMap | null;
   token: string | null;
@@ -276,6 +279,21 @@ export default function FillOpenSpots({
     }
     setPicks(next);
   };
+  // Auto-start (from the Command Center): fill once, after everything it depends on has loaded. Nothing is sent — Apply all still
+  // asks to confirm. Waits for your pending claims when Sleeper is connected so leagues already covered by a claim aren't refilled.
+  const autoDone = useRef(false);
+  const [autoNote, setAutoNote] = useState("");
+  const autoReady = !!autoStart && !liveLoading && trending.length > 0 && !!pmap && (!token || existingClaims != null);
+  useEffect(() => {
+    if (!autoReady || autoDone.current) return;
+    autoDone.current = true;
+    void Promise.resolve().then(() => {
+      autoFill();
+      setAutoNote("Queued the top suggestion in every open spot below. Swap anyone you don't want, then press Apply all — nothing is sent until you confirm.");
+    });
+    // autoFill reads the latest state when it runs; only readiness should trigger this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoReady]);
   const searchMatches = (r: Row) => {
     const q = (search[r.league.league.id] ?? "").trim().toLowerCase();
     if (q.length < 2 || !pmap) return [];
@@ -649,6 +667,7 @@ export default function FillOpenSpots({
             <button key={k} className={`chip-filter ${source === k ? "on" : ""}`} onClick={() => setSource(k)}>{lbl}</button>
           ))}
         </div>
+        {autoNote && <p className="fos-autodone">{autoNote}</p>}
         <div className="fos-status" aria-live="polite">
           <b>{queue.length}</b> queued in <b>{queuedLeagues}</b> league{queuedLeagues === 1 ? "" : "s"} ·{" "}
           <span className={unfilled.length ? "fos-warn" : ""}>{unfilled.length} still {unfilled.length === 1 ? "has" : "have"} an empty spot</span>
@@ -662,6 +681,7 @@ export default function FillOpenSpots({
           <button className="btn ghost sm" disabled={running || liveLoading} onClick={autoFill} title="Fill every shown league's open spots with its top suggestions">
             Auto-fill open spots
           </button>
+          {autoStart && !autoNote && <span className="fos-autonote">Loading rosters and suggestions to fill every spot…</span>}
           {running ? (
             <button className="btn ghost sm" onClick={() => (abortRef.current.aborted = true)}>Abort</button>
           ) : (

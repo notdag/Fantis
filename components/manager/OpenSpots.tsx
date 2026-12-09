@@ -2,6 +2,7 @@
 
 import { ScopeBanner, useSelectionScope } from "./SelectionScope";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { usePlayerMap } from "@/lib/usePlayerMap";
 import { EMPTY_PREFS, loadPrefs, type PlayerPrefs } from "@/lib/playerPrefs";
 import { buildIrPlan, type PlanLeague } from "@/lib/bulkPlan";
@@ -24,6 +25,8 @@ export default function OpenSpots({ leagues: allLeagues }: { leagues: LineupLeag
     [allLeagues, scope.on, scope.selection]
   );
   const { pmap } = usePlayerMap();
+  // ?autofill=1 (Command Center's "Fill all N at once"): queue the top suggestion in every open spot as soon as the data is in.
+  const autoFill = useSearchParams()?.get("autofill") === "1";
   const [token, setToken] = useState<string | null>(null);
   const [claimsReload, setClaimsReload] = useState(0);
   const [pendingClaims, setPendingClaims] = useState<Claim[] | null>(null);
@@ -133,7 +136,7 @@ export default function OpenSpots({ leagues: allLeagues }: { leagues: LineupLeag
         {leagues.length === 0 ? (
           <p className="hint">No in-season leagues synced yet.</p>
         ) : (
-          <FillOpenSpots leagues={leagues} pmap={pmap} token={token} existingClaims={pendingClaims} onSent={() => setClaimsReload((n) => n + 1)} onClaimsChanged={() => setClaimsReload((n) => n + 1)} />
+          <FillOpenSpots autoStart={autoFill} leagues={leagues} pmap={pmap} token={token} existingClaims={pendingClaims} onSent={() => setClaimsReload((n) => n + 1)} onClaimsChanged={() => setClaimsReload((n) => n + 1)} />
         )}
       </section>
 
