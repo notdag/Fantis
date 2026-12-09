@@ -2740,3 +2740,30 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .fos-top3-pts small{font-weight:500;color:var(--muted);margin-left:1px}
 @media (max-width:640px){.fos-top3{padding-left:0}}
 @media (prefers-reduced-motion:reduce){.fos-top3-p{transition:none}}
+
+/* Transactions: "Which leagues did I add him in?" */
+.mra{border-bottom:1px solid var(--line)}
+.mra-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px 16px}
+.mra-title{margin:0;font-size:16px;font-weight:700;color:var(--bone)}
+.mra-sub{margin:4px 0 0}
+.mra-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:12px 0 4px}
+.mra-search{flex:1;min-width:220px;max-width:380px}
+.mra-label{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-left:6px}
+.mra-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.mra-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 3px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--bone);font:inherit;font-size:12.5px;cursor:pointer;transition:border-color .15s ease-out,background-color .15s ease-out}
+.mra-chip b{color:var(--amber);font-variant-numeric:tabular-nums}
+.mra-chip:hover{border-color:color-mix(in srgb,var(--amber) 60%,var(--line));background:color-mix(in srgb,var(--amber) 6%,var(--panel))}
+.mra-chip:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.mra-player{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--mint);border-radius:12px;background:var(--panel)}
+.mra-phead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.mra-count{margin-left:auto;font-size:12.5px;color:var(--mint);font-weight:650}
+.mra-list{list-style:none;margin:8px 0 0;padding:0}
+.mra-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:7px 0;border-top:1px solid var(--line-soft);font-size:13px}
+.mra-league{flex:1;min-width:200px;color:var(--bone)}
+.mra-num{color:var(--amber)}
+.mra-tag{font-size:11.5px;font-weight:650;padding:2px 8px;border-radius:999px}
+.mra-tag.w{color:var(--amber);background:color-mix(in srgb,var(--amber) 14%,transparent)}
+.mra-tag.fa{color:var(--mint);background:color-mix(in srgb,var(--mint) 14%,transparent)}
+.mra-drop{font-size:12px;color:var(--red)}
+.mra-when{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){.mra-chip{transition:none}}

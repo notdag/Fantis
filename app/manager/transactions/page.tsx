@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import TransactionFeed from "@/components/manager/TransactionFeed";
 import { db } from "@/lib/db";
 import { getState, currentProjectionWeek } from "@/lib/sleeper";
+import { lineupWeek } from "@/lib/weekClock";
 import type { ManagedTransaction, ManagedTransactionPlayer } from "@/lib/manager";
 
 export const metadata: Metadata = {
@@ -27,7 +28,7 @@ export default async function TransactionsPage() {
   const state = await getState().catch(() => null);
   const currentWeek = state ? currentProjectionWeek(state) : null;
 
-  const [recentRows, thisWeekRows, inSeasonLeagueCount] = await Promise.all([
+  const [recentRows, thisWeekRows, inSeasonLeagueCount, myRosters] = await Promise.all([
     db.leagueTransaction.findMany({
       orderBy: { createdAt: "desc" },
       take: FEED_LIMIT,
@@ -43,7 +44,14 @@ export default async function TransactionsPage() {
         })
       : Promise.resolve([]),
     db.league.count({ where: { status: "in_season" } }),
+    db.roster.findMany({
+      where: { league: { status: "in_season" } },
+      select: { leagueId: true, rosterId: true, league: { select: { name: true } } },
+    }),
   ]);
+  const addLeagues = myRosters
+    .map((r) => ({ id: r.leagueId, name: r.league.name, rosterId: r.rosterId }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 
   const map = (rows: typeof recentRows): ManagedTransaction[] =>
     rows.map((t) => ({
@@ -68,6 +76,8 @@ export default async function TransactionsPage() {
       thisWeek={map(thisWeekRows)}
       currentWeek={currentWeek}
       inSeasonLeagueCount={inSeasonLeagueCount}
+      addLeagues={addLeagues}
+      week={lineupWeek(state)}
     />
   );
 }

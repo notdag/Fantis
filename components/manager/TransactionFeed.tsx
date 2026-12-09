@@ -11,6 +11,7 @@ import { IconCheck, IconDollar, IconUsers } from "./MgrIcons";
 import { PageHead, SectionHead } from "./PageHead";
 import { StatCard, StatCardGrid } from "./StatCard";
 import { DataTable, TableRow } from "./DataRow";
+import MyRecentAdds, { type AddLeague } from "./MyRecentAdds";
 
 function PlayerList({
   players,
@@ -43,11 +44,15 @@ export default function TransactionFeed({
   thisWeek,
   currentWeek,
   inSeasonLeagueCount,
+  addLeagues,
+  week,
 }: {
   recent: ManagedTransaction[];
   thisWeek: ManagedTransaction[];
   currentWeek: number | null;
   inSeasonLeagueCount: number;
+  addLeagues: AddLeague[];
+  week: number;
 }) {
   const summary = useMemo(() => {
     const complete = thisWeek.filter((t) => t.status === "complete");
@@ -64,10 +69,16 @@ export default function TransactionFeed({
   // mixed together with no way to isolate just trades, making "show me my
   // trade history" a scroll through everything else first.
   const [typeFilter, setTypeFilter] = useState<"all" | "trade" | "waiver" | "free_agent">("all");
-  const filteredRecent = useMemo(
-    () => (typeFilter === "all" ? recent : recent.filter((t) => t.type === typeFilter)),
-    [recent, typeFilter]
-  );
+  // Player search over the synced feed (owner, 2026-12-09: "filter for a specific" player).
+  const [playerQ, setPlayerQ] = useState("");
+  const filteredRecent = useMemo(() => {
+    const n = playerQ.trim().toLowerCase();
+    return recent.filter(
+      (t) =>
+        (typeFilter === "all" || t.type === typeFilter) &&
+        (!n || [...(t.adds ?? []), ...(t.drops ?? [])].some((p) => p.playerName?.toLowerCase().includes(n)))
+    );
+  }, [recent, typeFilter, playerQ]);
 
   const dayKey = (iso: string) =>
     new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
@@ -117,6 +128,8 @@ export default function TransactionFeed({
         </StatCardGrid>
       </section>
 
+      <MyRecentAdds leagues={addLeagues} week={week} />
+
       {recent.length === 0 ? (
         <section className="sec">
           <p className="hint">
@@ -139,11 +152,19 @@ export default function TransactionFeed({
                   {label}
                 </button>
               ))}
+              <input
+                className="input"
+                style={{ maxWidth: 260 }}
+                placeholder="Filter by player…"
+                value={playerQ}
+                onChange={(e) => setPlayerQ(e.target.value)}
+                aria-label="Filter the feed by player"
+              />
             </div>
           </section>
           {filteredRecent.length === 0 && (
             <section className="sec">
-              <p className="hint">No {typeFilter.replace("_", " ")} transactions in this feed.</p>
+              <p className="hint">No {typeFilter === "all" ? "" : typeFilter.replace("_", " ") + " "}transactions{playerQ.trim() ? ` with "${playerQ.trim()}"` : ""} in this feed (the last 300 synced moves across every team).</p>
             </section>
           )}
           {Array.from(groups.entries()).map(([day, rows]) => (
