@@ -17,6 +17,7 @@ import { PlayerAvatar } from "./Avatar";
 import { BulkConfirm, StatusCell } from "./BulkConfirm";
 import { useRefreshLeagues } from "./useRefreshLeagues";
 import { useCuratedRanks } from "./useCuratedRanks";
+import { rosFor, useRosWeeks } from "@/lib/restOfSeason";
 
 const OFFENSE = new Set(["QB", "RB", "WR", "TE"]);
 const POS_ORDER = ["QB", "RB", "WR", "TE", "K", "DEF"];
@@ -264,6 +265,25 @@ export default function FillOpenSpots({
   };
 
   const pickList = (r: Row) => picks[r.league.league.id] ?? [];
+  // Top 3 projected free players in a league: Sleeper's weekly projections, this week → week 17, scored with the league's
+  // scoring (lib/restOfSeason). Pool = Sleeper's 300 best-ranked players + today's most added, minus anyone not free there.
+  const ros = useRosWeeks();
+  const projPool = useMemo(() => [...new Set([...ranked.slice(0, 300), ...trending.map((t) => t.id)])], [ranked, trending]);
+  const topProjected = (r: Row) => {
+    if (!ros || !r.live) return [] as { id: string; perWeek: number; thisWeek: number }[];
+    const taken = takenIn(r);
+    const claimedIds = new Set(claimedIn(r.league.league.id).map((c) => c.addId));
+    const list = pickList(r);
+    const pool = projPool.filter(
+      (id) => OFFENSE.has(posOf(id)) && !!pmap?.[id]?.t && !LONG_OUT.has(pmap?.[id]?.inj ?? "") && !taken.has(id) && !r.players.includes(id) && !claimedIds.has(id) && !list.includes(id)
+    );
+    const m = rosFor(ros, r.league.league.settings, pool);
+    return pool
+      .map((id) => ({ id, perWeek: m.get(id)?.perWeek ?? 0, thisWeek: m.get(id)?.thisWeek ?? 0 }))
+      .filter((x) => x.perWeek > 0)
+      .sort((a, b) => b.perWeek - a.perWeek)
+      .slice(0, 3);
+  };
   const addPick = (r: Row, id: string) =>
     setPicks((p) => {
       const cur = p[r.league.league.id] ?? [];
@@ -924,7 +944,7 @@ export default function FillOpenSpots({
                   </span>
                 </header>
                 {!isOpen(lid) && (
-                  <button type="button" className="fos-compact" onClick={() => setOpenMap((m) => ({ ...m, [lid]: true }))}>
+                  <div className="fos-compact" onClick={(e) => { if (e.target === e.currentTarget) setOpenMap((m) => ({ ...m, [lid]: true })); }}>
                     {needs.filter((n) => n.short).map((n) => (
                       <span key={n.pos} className="fos-need short">{n.pos} short</span>
                     ))}
@@ -942,15 +962,54 @@ export default function FillOpenSpots({
                         {c.bid != null ? <b> ${c.bid}</b> : null}
                       </span>
                     ))}
-                    <span className="fos-compact-q">
-                      {list.length
-                        ? `queued: ${list.map((id) => nameOf(id).split(" ").slice(-1)[0]).join(", ")}`
-                        : claimedIn(lid).length
-                          ? ""
-                          : "nothing queued — open to pick"}
-                    </span>
-                  </button>
+                    {list.map((id) => {
+                      const k = `${lid}:${id}`;
+                      return (
+                        <span key={k} className="fos-qchip" title={`${nameOf(id)} — queued here, not sent yet`}>
+                          <span className="pos" style={posChipStyle(posOf(id))}>{posOf(id)}</span>
+                          {nameOf(id).split(" ").slice(-1)[0]}
+                          {isFaab(l) && (
+                            <label className="fos-qbid">
+                              $
+                              <input
+                                type="number"
+                                min={bidMin(l)}
+                                max={left ?? undefined}
+                                value={bidFor(l, id)}
+                                disabled={running}
+                                onChange={(e) => setBids((b) => ({ ...b, [k]: Math.max(0, Math.trunc(Number(e.target.value) || 0)) }))}
+                                aria-label={`FAAB bid for ${nameOf(id)} in ${l.league.name}`}
+                              />
+                            </label>
+                          )}
+                          <button type="button" className="fos-qx" disabled={running} onClick={() => removePick(r, id)} aria-label={`Remove ${nameOf(id)}`}>✕</button>
+                        </span>
+                      );
+                    })}
+                    {!list.length && !claimedIn(lid).length && <span className="fos-compact-q">nothing queued</span>}
+                    <button type="button" className="fos-link fos-openbtn" onClick={() => setOpenMap((m) => ({ ...m, [lid]: true }))}>Open ›</button>
+                  </div>
                 )}
+                {(() => {
+                  const top = topProjected(r);
+                  if (!top.length) return null;
+                  return (
+                    <div className="fos-top3">
+                      <span className="fos-label">Top projected free</span>
+                      {top.map((t, i) => (
+                        <button key={t.id} type="button" className="fos-top3-p" disabled={running} onClick={() => addPick(r, t.id)} title={`Queue ${nameOf(t.id)} — ${t.perWeek.toFixed(1)} pts/wk rest of season, ${t.thisWeek.toFixed(1)} this week`}>
+                          <span className="fos-top3-n">{i + 1}</span>
+                          <PlayerAvatar playerId={t.id} pos={posOf(t.id)} size={20} />
+                          <span className="pos" style={posChipStyle(posOf(t.id))}>{posOf(t.id)}</span>
+                          <b>{nameOf(t.id)}</b>
+                          <span className="fos-top3-pts">{t.perWeek.toFixed(1)}<small>/wk</small></span>
+                          <span className="fos-dim">wk {t.thisWeek.toFixed(1)}</span>
+                          <span className="fos-plus" aria-hidden>+</span>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
                 {isOpen(lid) && (
                 <div id={`fos-body-${lid}`} className="fos-body">
 

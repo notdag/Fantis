@@ -2722,3 +2722,21 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .fos-fl-btn{width:22px;height:22px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--bone);cursor:pointer;font:inherit;line-height:1;transition:background-color .15s ease-out}
 .fos-fl-btn:hover:not(:disabled){background:color-mix(in srgb,var(--mint) 18%,transparent)}
 .fos-fl.q .fos-fl-btn{background:var(--mint);color:#0b0f14;border-color:var(--mint)}
+
+/* Empty roster spots: queued chips with FAAB + top projected free */
+.fos-qchip{display:inline-flex;align-items:center;gap:5px;padding:2px 3px 2px 6px;border:1px solid color-mix(in srgb,var(--mint) 50%,var(--line));border-radius:999px;font-size:12.5px;color:var(--bone);background:color-mix(in srgb,var(--mint) 7%,var(--panel))}
+.fos-qbid{display:inline-flex;align-items:center;gap:1px;color:var(--amber);font-weight:650}
+.fos-qbid input{width:46px;padding:2px 4px;border:1px solid var(--line);border-radius:6px;background:var(--ink);color:var(--bone);font:inherit;font-size:12px}
+.fos-qbid input:focus-visible{outline:2px solid var(--amber);outline-offset:1px}
+.fos-qx{width:20px;height:20px;border:0;border-radius:999px;background:transparent;color:var(--muted);cursor:pointer;font-size:11px}
+.fos-qx:hover:not(:disabled){color:var(--red);background:color-mix(in srgb,var(--red) 14%,transparent)}
+.fos-openbtn{margin-left:auto}
+.fos-top3{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 0 0 30px}
+.fos-top3-p{display:inline-flex;align-items:center;gap:6px;padding:3px 8px 3px 4px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--bone);font:inherit;font-size:12.5px;cursor:pointer;transition:border-color .15s ease-out,background-color .15s ease-out}
+.fos-top3-p:hover:not(:disabled){border-color:color-mix(in srgb,var(--amber) 60%,var(--line));background:color-mix(in srgb,var(--amber) 6%,var(--panel))}
+.fos-top3-p:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.fos-top3-n{width:16px;height:16px;border-radius:999px;display:inline-grid;place-items:center;font-size:10px;font-weight:700;background:color-mix(in srgb,var(--amber) 22%,transparent);color:var(--amber)}
+.fos-top3-pts{font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums}
+.fos-top3-pts small{font-weight:500;color:var(--muted);margin-left:1px}
+@media (max-width:640px){.fos-top3{padding-left:0}}
+@media (prefers-reduced-motion:reduce){.fos-top3-p{transition:none}}
