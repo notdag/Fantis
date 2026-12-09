@@ -146,6 +146,11 @@ export default function FillOpenSpots({
   // Multi-league view: leagues collapse to a one-line summary once there are more than a few; open any to edit.
   const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
   const [needFilter, setNeedFilter] = useState<string | null>(null); // "RB" etc — only leagues short/thin there
+  // Hide leagues by the claims you already placed on Sleeper: any claim, or only when the claims already cover every empty spot.
+  const [hideClaims, setHideClaims] = useState<"none" | "any" | "covered">("none");
+  // One player picked from "Across your leagues" / the search: see every league he's free in and queue him per league.
+  const [focus, setFocus] = useState<string | null>(null);
+  const [focusOnly, setFocusOnly] = useState(false);
   const [flash, setFlash] = useState("");
   const [status, setStatus] = useState<Record<string, TaskStatus>>({});
   const [confirming, setConfirming] = useState(false);
@@ -267,7 +272,7 @@ export default function FillOpenSpots({
   const removePick = (r: Row, id: string) => setPicks((p) => ({ ...p, [r.league.league.id]: (p[r.league.league.id] ?? []).filter((x) => x !== id) }));
   const autoFill = () => {
     const next = { ...picks };
-    for (const r of shown) {
+    for (const r of shownBase) {
       if (!r.live) continue; // without a live read we can't tell who's still free there
       const room = Math.max(0, r.spots - spotClaims(r.league.league.id));
       const cur = (next[r.league.league.id] ?? []).slice(0, room);
@@ -339,7 +344,7 @@ export default function FillOpenSpots({
   const weakLeagues = shownBySpots.filter((r) => weakIn(r).length > 0).length;
   // Leagues with an empty spot and NO waiver claim on Sleeper yet (claims with a drop don't count — they don't use the spot).
   const noClaimLeagues = shownBySpots.filter((r) => claimedIn(r.league.league.id).length === 0).length;
-  const shown =
+  const shownByNeed =
     needFilter === "NOCLAIM"
       ? shownBySpots.filter((r) => claimedIn(r.league.league.id).length === 0)
       : needFilter === "WEAK"
@@ -347,6 +352,20 @@ export default function FillOpenSpots({
       : needFilter
         ? shownBySpots.filter((r) => (needsByLeague.get(r.league.league.id) ?? []).some((n) => n.pos === needFilter || (n.pos === "FLEX" && needFilter !== "QB")))
         : shownBySpots;
+  const anyClaimLeagues = shownByNeed.filter((r) => claimedIn(r.league.league.id).length > 0).length;
+  const coveredLeagues = shownByNeed.filter((r) => spotClaims(r.league.league.id) >= r.spots).length;
+  const shownBase = shownByNeed.filter((r) =>
+    hideClaims === "any" ? claimedIn(r.league.league.id).length === 0 : hideClaims === "covered" ? spotClaims(r.league.league.id) < r.spots : true
+  );
+  const isFreeFor = (r: Row, id: string) =>
+    !!r.live && !takenIn(r).has(id) && !r.players.includes(id) && !claimedIn(r.league.league.id).some((c) => c.addId === id);
+  const hasRoomFor = (r: Row, id: string) => pickList(r).length + spotClaims(r.league.league.id) < r.spots && !pickList(r).includes(id);
+  const shown = focus && focusOnly ? shownBase.filter((r) => isFreeFor(r, focus) || pickList(r).includes(focus)) : shownBase;
+  const togglePickIn = (r: Row, id: string) => (pickList(r).includes(id) ? removePick(r, id) : addPick(r, id));
+  const jumpTo = (lid: string) => {
+    setOpenMap((m) => ({ ...m, [lid]: true }));
+    requestAnimationFrame(() => document.getElementById(`fos-${lid}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
   const isOpen = (lid: string) => openMap[lid] ?? shown.length <= 3;
   const setAllOpen = (on: boolean) => setOpenMap(Object.fromEntries(shown.map((r) => [r.league.league.id, on])));
   const unfilled = shown.filter((r) => pickList(r).length + spotClaims(r.league.league.id) < r.spots);
@@ -377,8 +396,7 @@ export default function FillOpenSpots({
     }
     return out.sort((a, b) => (pmap[a]?.rk ?? 1e9) - (pmap[b]?.rk ?? 1e9)).slice(0, 6);
   })();
-  const freeLeaguesFor = (id: string) =>
-    shown.filter((r) => !!r.live && !takenIn(r).has(id) && !r.players.includes(id) && !claimedIn(r.league.league.id).some((c) => c.addId === id));
+  const freeLeaguesFor = (id: string) => shownBase.filter((r) => isFreeFor(r, id));
   const queueInAll = (id: string) => {
     const ls = freeLeaguesFor(id);
     let n = 0;
@@ -661,6 +679,26 @@ export default function FillOpenSpots({
             </button>
           ))}
         </div>
+        <div className="fos-filters" role="group" aria-label="Hide leagues by your claims">
+          <span className="fos-label">Claims</span>
+          <button className={`chip-filter ${hideClaims === "none" ? "on" : ""}`} onClick={() => setHideClaims("none")}>Show all</button>
+          <button
+            className={`chip-filter ${hideClaims === "any" ? "on" : ""}`}
+            disabled={existingClaims == null}
+            onClick={() => setHideClaims((h) => (h === "any" ? "none" : "any"))}
+            title={existingClaims == null ? "Connect Sleeper access above to read your claims" : "Hide every league where you already placed a waiver claim"}
+          >
+            Hide leagues with a claim · {existingClaims == null ? "–" : anyClaimLeagues}
+          </button>
+          <button
+            className={`chip-filter ${hideClaims === "covered" ? "on" : ""}`}
+            disabled={existingClaims == null}
+            onClick={() => setHideClaims((h) => (h === "covered" ? "none" : "covered"))}
+            title={existingClaims == null ? "Connect Sleeper access above to read your claims" : "Hide leagues where your no-drop claims already cover every empty spot"}
+          >
+            Hide fully covered · {existingClaims == null ? "–" : coveredLeagues}
+          </button>
+        </div>
         <div className="fos-filters" role="group" aria-label="Where suggestions come from">
           <span className="fos-label">Suggest</span>
           {SOURCES.map(([k, lbl]) => (
@@ -743,6 +781,9 @@ export default function FillOpenSpots({
               <button type="button" className="btn sm" disabled={running || free.length === 0} onClick={() => queueInAll(id)}>
                 All leagues · {free.length}
               </button>
+              <button type="button" className="btn ghost sm" disabled={free.length === 0} onClick={() => { setFocus(id); setOneQuery(""); }}>
+                Pick leagues ›
+              </button>
             </span>
           );
         })}
@@ -752,13 +793,13 @@ export default function FillOpenSpots({
         <div className="fos-across">
           <div className="fos-across-head">
             <span className="fos-label">Across your leagues</span>
-            <span className="fos-note">free in several of the leagues shown — tap to queue him in every one that still has an empty spot</span>
+            <span className="fos-note">free in several of the leagues shown — tap one to see where he&rsquo;s free and queue him league by league</span>
           </div>
           <div className="fos-sugg">
             {across.map(({ s, leagues: ls }) => {
               const room = ls.filter((r) => pickList(r).length + spotClaims(r.league.league.id) < r.spots && !pickList(r).includes(s.id)).length;
               return (
-                <button key={s.id} type="button" className="fos-card" disabled={running || room === 0} onClick={() => queueEverywhere(s.id, ls)} title={`Queue ${nameOf(s.id)} in ${room} league${room === 1 ? "" : "s"}`}>
+                <button key={s.id} type="button" className={`fos-card${focus === s.id ? " on" : ""}`} aria-pressed={focus === s.id} onClick={() => setFocus((f) => (f === s.id ? null : s.id))} title={`See the ${ls.length} leagues ${nameOf(s.id)} is free in`}>
                   <PlayerAvatar playerId={s.id} pos={posOf(s.id)} size={30} />
                   <span className="fos-cbody">
                     <span className="fos-cname">{nameOf(s.id)}</span>
@@ -766,15 +807,64 @@ export default function FillOpenSpots({
                       <span className="pos" style={posChipStyle(posOf(s.id))}>{posOf(s.id)}</span> {pmap?.[s.id]?.t}
                       {pmap?.[s.id]?.inj ? <span className="fos-inj"> {INJ_SHORT[pmap[s.id].inj!] ?? pmap[s.id].inj}</span> : null}
                     </span>
-                    <span className="fos-cnote">free in {ls.length} · {room ? `fits ${room}` : "no empty spot left"}</span>
+                    <span className="fos-cnote">free in {ls.length} · {room ? `${room} with an empty spot` : "no empty spot left"}</span>
                   </span>
-                  <span className="fos-plus fos-plus-n" aria-hidden>{room ? `+${room}` : "✓"}</span>
+                  <span className="fos-plus fos-plus-n" aria-hidden>{focus === s.id ? "▾" : "›"}</span>
                 </button>
               );
             })}
           </div>
         </div>
       )}
+      {focus && (() => {
+        const free = shownBase.filter((r) => isFreeFor(r, focus) || pickList(r).includes(focus));
+        const room = free.filter((r) => hasRoomFor(r, focus));
+        const queuedHere = free.filter((r) => pickList(r).includes(focus));
+        return (
+          <div className="fos-focus" aria-label={`Leagues ${nameOf(focus)} is free in`}>
+            <div className="fos-focus-head">
+              <PlayerAvatar playerId={focus} pos={posOf(focus)} size={34} />
+              <span className="fos-focus-title">
+                <b>{nameOf(focus)}</b>{" "}
+                <span className="pos" style={posChipStyle(posOf(focus))}>{posOf(focus)}</span> <span className="fos-dim">{pmap?.[focus]?.t}</span>
+                <span className="fos-dim fos-focus-sub">
+                  free in {free.length} of {shownBase.length} leagues shown · {room.length} with an empty spot · {queuedHere.length} queued
+                </span>
+              </span>
+              <span className="fos-focus-actions">
+                <button type="button" className="btn sm" disabled={running || room.length === 0} onClick={() => queueEverywhere(focus, free)}>Queue in the {room.length} with room</button>
+                <button type="button" className="btn ghost sm" disabled={running || free.length === 0} onClick={() => queueInAll(focus)} title="Leagues without an empty spot get him as an extra claim with no drop — pick a drop in that league if you want one">
+                  All {free.length}
+                </button>
+                <button type="button" className={`chip-filter ${focusOnly ? "on" : ""}`} onClick={() => setFocusOnly((v) => !v)}>
+                  {focusOnly ? "Showing only his leagues" : "Show only his leagues"}
+                </button>
+                <button type="button" className="fos-link" onClick={() => { setFocus(null); setFocusOnly(false); }} aria-label="Close">✕</button>
+              </span>
+            </div>
+            <div className="fos-focus-list">
+              {free.map((r) => {
+                const lid = r.league.league.id;
+                const q = pickList(r).includes(focus);
+                const fits = q || hasRoomFor(r, focus);
+                const m = r.league.league.name.match(/#\s?(\d{1,4})/);
+                return (
+                  <span key={lid} className={`fos-fl ${q ? "q" : fits ? "room" : "full"}`}>
+                    <button type="button" className="fos-fl-name" onClick={() => jumpTo(lid)} title={`Open ${r.league.league.name}`}>
+                      {m ? <b>#{m[1]}</b> : r.league.league.name.slice(0, 18)}
+                    </button>
+                    <span className="fos-fl-state">{q ? "queued" : fits ? "empty spot" : "full · extra claim"}</span>
+                    <button type="button" className="fos-fl-btn" disabled={running} onClick={() => togglePickIn(r, focus)} aria-label={q ? `Remove from ${r.league.league.name}` : `Queue in ${r.league.league.name}`}>
+                      {q ? "✓" : "+"}
+                    </button>
+                  </span>
+                );
+              })}
+              {free.length === 0 && <span className="fos-note">Not free in any league shown{hideClaims !== "none" || needFilter ? " (some leagues are hidden by your filters)" : ""}.</span>}
+            </div>
+          </div>
+        );
+      })()}
       {shown.length === 0 ? (
         <p className="fos-note">{rows.length === 0 ? (liveLoading ? "Loading…" : "Every roster is full right now — nothing to add without a drop.") : "No leagues match this filter."}</p>
       ) : (
@@ -1069,7 +1159,20 @@ export default function FillOpenSpots({
                 )}
 
                 <div className="fos-sugg">
-                  {visible.map((s) => (
+                  {focus && isFreeFor(r, focus) && !list.includes(focus) && (
+                    <button type="button" className="fos-card on" disabled={running} onClick={() => addPick(r, focus)} title={`Queue ${nameOf(focus)}`}>
+                      <PlayerAvatar playerId={focus} pos={posOf(focus)} size={30} />
+                      <span className="fos-cbody">
+                        <span className="fos-cname">{nameOf(focus)}</span>
+                        <span className="fos-cmeta">
+                          <span className="pos" style={posChipStyle(posOf(focus))}>{posOf(focus)}</span> {pmap?.[focus]?.t}
+                        </span>
+                        <span className="fos-cnote">the player you picked · free here</span>
+                      </span>
+                      <span className="fos-plus" aria-hidden>+</span>
+                    </button>
+                  )}
+                  {visible.filter((s) => s.id !== focus).map((s) => (
                     <button key={s.id} type="button" className="fos-card" disabled={running} onClick={() => addPick(r, s.id)} title={`Queue ${nameOf(s.id)}`}>
                       <PlayerAvatar playerId={s.id} pos={posOf(s.id)} size={30} />
                       <span className="fos-cbody">

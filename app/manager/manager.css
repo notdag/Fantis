@@ -2702,3 +2702,23 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 /* Empty roster spots: note shown after the Command Center's "Fill all at once" queued picks */
 .fos-autonote{font-size:12px;color:var(--muted)}
 .fos-autodone{margin:0 0 12px;padding:9px 12px;border-left:3px solid var(--mint);background:color-mix(in srgb,var(--mint) 7%,transparent);border-radius:0 8px 8px 0;font-size:13px;color:var(--bone)}
+
+/* Empty roster spots: claims filter + "where is he free" panel */
+.fos-card.on{border-color:color-mix(in srgb,var(--amber) 70%,var(--line));background:color-mix(in srgb,var(--amber) 8%,var(--panel))}
+.fos-focus{margin:4px 0 14px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--amber) 45%,var(--line));border-left:3px solid var(--amber);border-radius:12px;background:color-mix(in srgb,var(--amber) 4%,var(--panel))}
+.fos-focus-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px}
+.fos-focus-title{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;flex:1;min-width:200px}
+.fos-focus-sub{flex-basis:100%;font-size:12px}
+.fos-focus-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.fos-focus-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;max-height:260px;overflow-y:auto}
+.fos-fl{display:inline-flex;align-items:center;gap:6px;padding:3px 3px 3px 9px;border:1px solid var(--line);border-radius:999px;font-size:12px;background:var(--panel)}
+.fos-fl.room{border-color:color-mix(in srgb,var(--mint) 50%,var(--line))}
+.fos-fl.q{border-color:var(--mint);background:color-mix(in srgb,var(--mint) 10%,var(--panel))}
+.fos-fl-name{all:unset;cursor:pointer;color:var(--bone)}
+.fos-fl-name:hover{color:var(--amber)}
+.fos-fl-name:focus-visible,.fos-fl-btn:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.fos-fl-state{color:var(--muted)}
+.fos-fl.room .fos-fl-state,.fos-fl.q .fos-fl-state{color:var(--mint)}
+.fos-fl-btn{width:22px;height:22px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--bone);cursor:pointer;font:inherit;line-height:1;transition:background-color .15s ease-out}
+.fos-fl-btn:hover:not(:disabled){background:color-mix(in srgb,var(--mint) 18%,transparent)}
+.fos-fl.q .fos-fl-btn{background:var(--mint);color:#0b0f14;border-color:var(--mint)}
