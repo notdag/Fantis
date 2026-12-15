@@ -562,7 +562,7 @@ export default function WaiverAssistant({
           </p>
         )}
 
-        {!soloLeagueId && scope.on && <ScopeBanner shown={new Set(leagues.map((l) => l.leagueId)).size} total={allLeagues.length} />}
+        {!soloLeagueId && scope.on && <ScopeBanner shown={new Set(leagues.map((l) => l.leagueId)).size} total={allLeagues.length} kind={scope.kind} playoff={scope.playoff} />}
       </section>
 
       <WaiverDeadlines

@@ -372,7 +372,7 @@ export default function LineupManager({
   return (
     <>
       <section className="sec">
-        {scope.on && <ScopeBanner shown={allLeagues.length} total={everyLeague.length} kind={scope.kind} />}
+        {scope.on && <ScopeBanner shown={allLeagues.length} total={everyLeague.length} kind={scope.kind} playoff={scope.playoff} />}
         <SectionHead
           title="Lineups"
           right="set starters, IR and adds across every league, in one place"

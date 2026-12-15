@@ -1,5 +1,6 @@
 "use client";
 
+import PlayoffToggle from "./PlayoffToggle";
 import { useEffect, useRef, useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
@@ -266,6 +267,7 @@ function TopNav({ pathname, compact, onPicked }: { pathname: string; compact: bo
         );
       })}
       <span style={{ flex: 1 }} />
+      <PlayoffToggle />
       <button
         type="button"
         className="cbs-collapse"

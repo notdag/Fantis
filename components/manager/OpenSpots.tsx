@@ -108,7 +108,7 @@ export default function OpenSpots({ leagues: allLeagues }: { leagues: LineupLeag
   return (
     <>
       <section className="sec" style={{ paddingBottom: 0 }}>
-        {scope.on && <ScopeBanner shown={leagues.length} total={allLeagues.length} />}
+        {scope.on && <ScopeBanner shown={leagues.length} total={allLeagues.length} kind={scope.kind} playoff={scope.playoff} />}
         <PageHead
           description={
             <>

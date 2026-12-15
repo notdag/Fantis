@@ -31,6 +31,7 @@ import { useWillPlay } from "@/lib/willPlay";
 import { fetchLeagueTransactions } from "@/lib/sleeperWrite";
 import { classifyTransactions, type Claim } from "@/lib/inbox";
 import { getStoredToken } from "@/lib/sleeperToken";
+import { keepForPlayoffs, setPlayoffOnly, usePlayoffScope } from "@/lib/usePlayoffStatus";
 
 export interface DeskLeague extends LineupLeagueInfo {
   group: string | null;
@@ -302,6 +303,9 @@ export default function LineupDesk({
   }, [claimMap]);
   // League type (owner, 2026-11-10: "a section to filter for only 1 qb leagues"). Superflex = a SUPER_FLEX slot or 2+ QB slots.
   const [qbKind, setQbKind] = useState<"all" | "1qb" | "sf">("all");
+  // Site-wide "Playoff leagues only" switch (top menu) — same setting, also a chip here.
+  const po = usePlayoffScope();
+  const poMap = po.map;
   const [walk, setWalk] = useState<Walk | null>(null);
   const [walkMode, setWalkMode] = useState<"proj" | "rank" | "tiers">("proj");
 
@@ -559,6 +563,7 @@ export default function LineupDesk({
         (!onlyQb1 || (qbsOf.has(l.id) && (qbsOf.get(l.id)?.length ?? 0) <= 1)) &&
         (!onlyNoQb || noQbSet.has(l.id)) &&
         (!onlyOpen || openOf.has(l.id)) &&
+        keepForPlayoffs(poMap, l.id) &&
         (!failFilter || failFilter.has(l.id)) &&
         (claimMode === "any" || !claimMap || (claimMap.has(l.id) && (claimMode === "has") === claimHas.has(l.id))) &&
         (qbKind === "all" || (qbKind === "sf") === isSf(l)) &&
@@ -568,7 +573,7 @@ export default function LineupDesk({
             ? !!roleIn.get(l.id)?.some(([p, r]) => p === pFocus && (!pNotStart || r === "bench"))
             : roleIn.has(l.id) && (!pNotStart || notStarting(l.id))))
     );
-  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, onlyQb1, onlyNoQb, noQbSet, onlyOpen, openOf, failFilter, claimMode, claimMap, claimHas, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, onlyQb1, onlyNoQb, noQbSet, onlyOpen, openOf, poMap, failFilter, claimMode, claimMap, claimHas, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
   const addTotal = useMemo(() => (addMode ? leagues.filter((l) => addSet.has(l.id)) : []), [addMode, addSet, leagues]);
   const shown = addMode && addAll ? addTotal : shownByFilters;
   const addOthers = addMode && !addAll ? addTotal.length - shownByFilters.length : 0;
@@ -975,6 +980,13 @@ export default function LineupDesk({
         title="Leagues with an empty roster spot: your active roster (IR spots not counted) is below the league's roster size, so you can add without dropping. Combines with the other filters."
       >
         Open roster spot ({liveState.loading ? "…" : openOf.size})
+      </button>
+      <button
+        className={`chip-filter ${po.on ? "on" : ""}`}
+        onClick={() => setPlayoffOnly(!po.on)}
+        title="Only leagues where you're in or still in contention for the playoffs (live Sleeper standings). Same switch as the trophy button in the top menu — it applies to the other tools too."
+      >
+        Playoff leagues {po.on ? (po.loading ? `(checking ${po.progress.done}/${po.progress.total || "…"})` : `(${leagues.filter((l) => keepForPlayoffs(poMap, l.id)).length})`) : ""}
       </button>
     </div>
     <div className="ld-qbkind" role="group" aria-label="Your waiver claims">
@@ -1572,6 +1584,12 @@ export default function LineupDesk({
                       </em>
                     ) : null}
                     {failFilter?.get(l.id) ? <em className="ld-failwhy" title={failFilter.get(l.id)}>{failFilter.get(l.id)}</em> : null}
+                    {po.on && poMap?.get(l.id) ? (
+                      <em className={`ld-po ${poMap.get(l.id)!.state}`} title={poMap.get(l.id)!.note}>
+                        {poMap.get(l.id)!.state === "in" ? "Playoffs ✓" : poMap.get(l.id)!.state === "alive" ? "In contention" : "Out"}
+                        {poMap.get(l.id)!.seed ? ` · #${poMap.get(l.id)!.seed}` : ""}
+                      </em>
+                    ) : null}
                     {onlyOpen && openOf.get(l.id) ? (
                       <em className="ld-open">{openOf.get(l.id)} open roster spot{openOf.get(l.id) === 1 ? "" : "s"} · add without a drop</em>
                     ) : null}

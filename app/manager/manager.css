@@ -2767,3 +2767,11 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .mra-drop{font-size:12px;color:var(--red)}
 .mra-when{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){.mra-chip{transition:none}}
+
+/* Playoff leagues only (top-menu switch + Set lineups chip) */
+.po-tog{display:inline-flex;align-items:center;gap:6px;margin-right:8px}
+.po-btn.on{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 55%,var(--line));background:color-mix(in srgb,var(--amber) 10%,transparent)}
+.ld-po{display:block;font-style:normal;font-size:11.5px;font-weight:650}
+.ld-po.in{color:var(--mint)}
+.ld-po.alive{color:var(--amber)}
+.ld-po.out{color:var(--red)}
