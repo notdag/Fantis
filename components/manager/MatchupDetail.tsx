@@ -1,8 +1,9 @@
 "use client";
 
+import { getPairedMatchups } from "@/lib/playoffPairing";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { getMatchups } from "@/lib/sleeper";
+
 import type { SleeperMatchupRow } from "@/lib/types";
 import { posChipStyle } from "@/lib/players";
 import { buildStartingSlots } from "@/lib/rosterSlots";
@@ -87,6 +88,8 @@ export default function MatchupDetail({
   opponentProjPoints,
   opponentStartersProjPoints,
   rosterPositions,
+  playoffStart,
+  playoffRoundType,
 }: {
   leagueId: string;
   leagueName: string;
@@ -105,6 +108,8 @@ export default function MatchupDetail({
   opponentProjPoints: number | null;
   opponentStartersProjPoints: number[];
   rosterPositions: string[];
+  playoffStart: number;
+  playoffRoundType: number;
 }) {
   const { pmap, loading: pmapLoading, error: pmapError, retry: retryPmap } = usePlayerMap();
 
@@ -115,7 +120,7 @@ export default function MatchupDetail({
   const [liveState, setLiveState] = useState<"loading" | "live" | "stored">("loading");
   useEffect(() => {
     let off = false;
-    getMatchups(leagueId, week)
+    getPairedMatchups(leagueId, week, { start: playoffStart, roundType: playoffRoundType })
       .then((rows) => {
         if (off) return;
         const all = (rows ?? []) as unknown as SleeperMatchupRow[];
@@ -123,7 +128,7 @@ export default function MatchupDetail({
         if (!me) return setLiveState("stored");
         const opp =
           (me.matchup_id != null ? all.find((r) => r.matchup_id === me.matchup_id && r.roster_id !== myRosterId) : undefined) ??
-          (opponentRosterId != null ? all.find((r) => r.roster_id === opponentRosterId) : undefined) ??
+          (opponentRosterId != null && !(playoffStart && week >= playoffStart) ? all.find((r) => r.roster_id === opponentRosterId) : undefined) ??
           null;
         setLive({ me, opp });
         setLiveState("live");
@@ -132,7 +137,7 @@ export default function MatchupDetail({
     return () => {
       off = true;
     };
-  }, [leagueId, week, myRosterId, opponentRosterId]);
+  }, [leagueId, week, myRosterId, opponentRosterId, playoffStart, playoffRoundType]);
   const keepProj = (stored: string[], proj: number[], now: string[]): (number | undefined)[] => now.map((id, i) => (stored[i] === id ? proj[i] : undefined));
   const ms = live ? live.me.starters ?? [] : myStarters;
   const mine = {
@@ -141,12 +146,12 @@ export default function MatchupDetail({
     proj: live ? keepProj(myStarters, myStartersProjPoints, ms) : myStartersProjPoints,
     total: live ? live.me.points ?? myPoints : myPoints,
   };
-  const os = live?.opp ? live.opp.starters ?? [] : opponentStarters;
+  const os = live ? live.opp?.starters ?? [] : opponentStarters;
   const theirs = {
     starters: os,
     points: live?.opp ? live.opp.starters_points ?? [] : opponentStartersPoints,
     proj: live?.opp ? keepProj(opponentStarters, opponentStartersProjPoints, os) : opponentStartersProjPoints,
-    total: live?.opp ? live.opp.points ?? opponentPoints : opponentPoints,
+    total: live ? live.opp?.points ?? null : opponentPoints,
   };
 
   const slots = buildStartingSlots(rosterPositions);

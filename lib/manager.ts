@@ -279,6 +279,7 @@ const SLIM_TOP_KEYS = ["avatar", "roster_positions"] as const;
 const SLIM_INNER_KEYS = [
   "playoff_teams",
   "playoff_week_start",
+  "playoff_round_type", // lib/playoffPairing.ts
   "reserve_slots",
   "reserve_allow_out",
   "reserve_allow_doubtful",

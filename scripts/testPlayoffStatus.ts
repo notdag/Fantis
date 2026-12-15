@@ -1,3 +1,4 @@
+import { pairByBracket, playoffRules } from "../lib/playoffPairing";
 import { regularSeasonVerdict, applyWeek, bracketVerdict, weekResults, type TeamRecord } from "../lib/playoffStatus";
 let n = 0, f = 0;
 const ok = (c: boolean, m: string) => { n++; if (!c) { f++; console.log("FAIL", m); } };
@@ -38,4 +39,17 @@ ok(bracketVerdict(B, 9).state === "out", "not in bracket out");
 // Week pairing.
 const W = weekResults([{ roster_id: 1, matchup_id: 1, points: 100 }, { roster_id: 2, matchup_id: 1, points: 90 }, { roster_id: 3, matchup_id: null, points: 0 }]);
 ok(W[0].oppPts === 90 && W[1].oppPts === 100 && W[2].oppPts === null, "pairs");
+// Playoff pairings from the bracket (Sleeper's week-15 rows still carried the old schedule).
+const PB = [{ r: 1, m: 1, t1: 4, t2: 5, w: null, l: null }, { r: 1, m: 2, t1: 3, t2: 6, w: null, l: null }, { r: 2, m: 3, t1: 1, t2: null, w: null, l: null }, { r: 2, m: 4, t1: 2, t2: null, w: null, l: null }];
+const raw = [[1, 1], [7, 1], [2, 2], [8, 2], [3, 3], [4, 3], [5, 4], [6, 4], [9, 5], [10, 5]].map(([r, m]) => ({ roster_id: r, matchup_id: m as number | null }));
+const P = new Map(pairByBracket(raw, PB, 1).map((r) => [r.roster_id, r.matchup_id]));
+ok(P.get(4) === P.get(5) && P.get(3) === P.get(6) && P.get(3) !== P.get(4), "bracket opponents paired");
+ok(P.get(1) === null && P.get(2) === null, "byes have no opponent");
+ok(P.get(7) === null && P.get(8) === null, "teams out, paired with a bye team, get none");
+ok(P.get(9) === 5 && P.get(10) === 5, "two teams out keep their game");
+ok(pairByBracket(raw, PB, 4) === raw, "no such round → untouched");
+ok(bracketVerdict(PB, 1, 1).bye === true && bracketVerdict(PB, 4, 1).bye === false, "bye flagged");
+const FIN = [{ r: 3, m: 6, t1: 1, t2: 2, w: 1, l: 2, p: 1 }];
+ok(bracketVerdict(FIN, 2).state === "out", "lost the final → out");
+ok(playoffRules({ settings: { playoff_week_start: 15 } }).start === 15 && playoffRules({ playoff_week_start: 15 }).start === 15, "rules from either shape");
 console.log(`${n - f}/${n} passed`); if (f) process.exit(1);

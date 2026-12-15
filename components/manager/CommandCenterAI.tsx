@@ -1,7 +1,8 @@
 "use client";
 
+import { getPairedMatchups, playoffRules } from "@/lib/playoffPairing";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getMatchups, getProjections, getRawProjections, getRosters, getState, getTransactions } from "@/lib/sleeper";
+import { getProjections, getRawProjections, getRosters, getState, getTransactions } from "@/lib/sleeper";
 import type { RawProjection } from "@/lib/customScore";
 import { getWeekGameStates, getWeekKickoffs } from "@/lib/espnGames";
 import { fetchMatchupLegs } from "@/lib/sleeperWrite";
@@ -144,7 +145,7 @@ export default function CommandCenterAI({ leagues, permission, onProposalsSaved 
           return null;
         }
       },
-      getMatchups: (id, w) => getMatchups(id, w) as unknown as Promise<RawMatchup[]>,
+      getMatchups: (id, w) => getPairedMatchups(id, w, playoffRules(leagues.find((l) => l.id === id)?.settings)) as unknown as Promise<RawMatchup[]>,
       // Sleeper's own projected scores, if the owner connected Sleeper access. Read-only query;
       // the token is read from this browser's storage at call time and goes only to sleeper.com.
       hasSleeperAccess: () => !!getStoredToken(),

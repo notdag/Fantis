@@ -34,6 +34,7 @@ export interface PlayoffVerdict {
   seed: number | null; // current rank by wins, then points (1 = best)
   remaining: number; // regular-season games still to count for you
   note: string;
+  bye?: boolean; // playoffs: no game this round
 }
 
 const winUnits = (t: TeamRecord) => t.wins + t.ties / 2;
@@ -96,14 +97,15 @@ export interface BracketGame {
 }
 
 // During the playoffs: in the title bracket and not knocked out.
-export function bracketVerdict(bracket: BracketGame[], myRosterId: number): PlayoffVerdict {
+export function bracketVerdict(bracket: BracketGame[], myRosterId: number, round?: number): PlayoffVerdict {
   const inBracket = bracket.some((g) => g.t1 === myRosterId || g.t2 === myRosterId);
   if (!inBracket) return { state: "out", seed: null, remaining: 0, note: "Missed the playoffs." };
   const lost = bracket.some((g) => g.l === myRosterId && (!g.p || g.p === 1));
   if (lost) return { state: "out", seed: null, remaining: 0, note: "Knocked out of the title bracket." };
   const won = bracket.some((g) => g.w === myRosterId && g.p === 1);
   if (won) return { state: "out", seed: null, remaining: 0, note: "Champion — season over." };
-  return { state: "in", seed: null, remaining: 0, note: "Still alive in the playoffs." };
+  const bye = round != null && bracket.some((g) => g.r === round) && !bracket.some((g) => g.r === round && (g.t1 === myRosterId || g.t2 === myRosterId));
+  return { state: "in", seed: null, remaining: 0, bye, note: bye ? "In the playoffs — bye this week, so this week's lineup doesn't count." : "Still alive in the playoffs." };
 }
 
 // Pair this week's matchup rows (Sleeper /matchups/{week}) into results.

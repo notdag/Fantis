@@ -9,11 +9,12 @@
 // Safety: before every save the roster is re-read from Sleeper; if the lineup or roster changed there (a move in the
 // Sleeper app, a waiver, an IR move) nothing is sent and the screen reloads. A failed save reverts to the last lineup
 // Sleeper confirmed. Started games are locked exactly like Sleeper locks them.
+import { getPairedMatchups, playoffRules } from "@/lib/playoffPairing";
 import { outTagIsStale } from "@/lib/injuryWindow";
 import { useWillPlay } from "@/lib/willPlay";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { getLeagueUsers, getMatchups, getProjections, getRawProjections, getRosters } from "@/lib/sleeper";
+import { getLeagueUsers, getProjections, getRawProjections, getRosters } from "@/lib/sleeper";
 import { makeProjector, type RawProjection } from "@/lib/customScore";
 import { getWeekGameContext, getWeekGameStates, getWeekKickoffs, type GameState, type TeamGameContext } from "@/lib/espnGames";
 import { BYE_WEEKS_2026 } from "@/lib/byeWeeks";
@@ -193,6 +194,7 @@ interface MatchupInfo {
   myActual: number | null;
   playerPoints: Record<string, number>;
   oppPoints: Record<string, number>;
+  noGame: string | null; // playoff week without an opponent: first-round bye, or the bracket hasn't filled in yet
 }
 
 export default function SleeperLineup(props: {
@@ -355,7 +357,8 @@ function LineupBody({
     try {
       const [rosters, matchups, users] = await Promise.all([
         getRosters(league.id),
-        getMatchups(league.id, week).catch(() => [] as Record<string, unknown>[]),
+        // Bracket unreadable → no opponent shown, never the wrong one.
+        getPairedMatchups(league.id, week, playoffRules(league.settings)).catch(() => [] as Record<string, unknown>[]),
         getLeagueUsers(league.id).catch(() => []),
       ]);
       const mine = rosters.find((r) => r.roster_id === league.rosterId);
@@ -374,7 +377,9 @@ function LineupBody({
       const opp = my?.matchup_id != null ? rows.find((r) => r.matchup_id === my.matchup_id && r.roster_id !== league.rosterId) : undefined;
       const oppRoster = opp ? rosters.find((r) => r.roster_id === opp.roster_id) : undefined;
       const oppUser = oppRoster ? users.find((u) => u.user_id === oppRoster.owner_id) : undefined;
+      const rules = playoffRules(league.settings);
       setMu({
+        noGame: !!my && my.matchup_id == null && rules.start > 0 && week >= rules.start ? (week === rules.start ? "Playoff bye" : "Not set yet") : null,
         oppName: oppUser ? oppUser.metadata?.team_name || oppUser.display_name || null : opp ? `Team ${opp.roster_id}` : null,
         oppStarters: opp?.starters ?? [],
         oppActual: opp?.points ?? null,
@@ -385,7 +390,7 @@ function LineupBody({
     } catch {
       setLive("stored");
     }
-  }, [league.id, league.rosterId, week, applyFresh]);
+  }, [league.id, league.rosterId, league.settings, week, applyFresh]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- async load; state is set when the fetch resolves
@@ -1056,7 +1061,7 @@ function LineupBody({
   };
 
   const myProj = lineup.reduce((s, id) => s + (unavailable(id) ? 0 : projOf(id)), 0);
-  const oppProj = mu ? mu.oppStarters.reduce((s, id) => s + projOf(id), 0) : null;
+  const oppProj = mu && mu.oppStarters.length > 0 ? mu.oppStarters.reduce((s, id) => s + projOf(id), 0) : null;
   const wp = oppProj != null && oppProj > 0 ? winProb(myProj, oppProj) : null;
   const issues = lineup.filter((id) => isEmpty(id) || unavailable(id)).length;
   const dirty = !same(lineup, savedLineup);
@@ -1209,7 +1214,7 @@ function LineupBody({
         <div className="sl-score">
           <div className="sl-me"><small>You</small><b>{myProj.toFixed(1)}</b>{toast && <span key={toast.k} className={`sl-toast ${toast.d > 0 ? "up" : "down"}`}>{toast.d > 0 ? "+" : "−"}{Math.abs(toast.d).toFixed(1)}</span>}{mu?.myActual ? <em>{mu.myActual.toFixed(1)} live</em> : null}</div>
           <div className="sl-vs">{wp != null ? <><b>{Math.round(wp * 100)}%</b><small>win est.</small></> : <small>vs</small>}</div>
-          <div><small title={mu?.oppName ?? ""}>{mu?.oppName ? mu.oppName.slice(0, 18) : "Opponent"}</small><b>{oppProj != null ? oppProj.toFixed(1) : "—"}</b>{mu?.oppActual ? <em>{mu.oppActual.toFixed(1)} live</em> : null}</div>
+          <div><small title={mu?.oppName ?? ""}>{mu?.noGame ? mu.noGame : mu?.oppName ? mu.oppName.slice(0, 18) : "Opponent"}</small><b>{oppProj != null ? oppProj.toFixed(1) : "—"}</b>{mu?.oppActual ? <em>{mu.oppActual.toFixed(1)} live</em> : null}</div>
         </div>
       </div>
 

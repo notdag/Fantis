@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import MatchupDetail from "@/components/manager/MatchupDetail";
 import { db } from "@/lib/db";
+import { playoffRules } from "@/lib/playoffPairing";
 
 export const metadata: Metadata = {
   title: "Fantis — Matchup",
@@ -49,6 +50,7 @@ export default async function MatchupPage({
     );
   }
 
+  const rules = playoffRules(league.settings);
   const rosterPositions = settingsField(league.settings, "roster_positions");
   const rosterPositionsArr = Array.isArray(rosterPositions) ? (rosterPositions as string[]) : [];
 
@@ -71,6 +73,8 @@ export default async function MatchupPage({
       opponentProjPoints={matchup.opponentProjPoints}
       opponentStartersProjPoints={matchup.opponentStartersProjPoints}
       rosterPositions={rosterPositionsArr}
+      playoffStart={rules.start}
+      playoffRoundType={rules.roundType}
     />
   );
 }

@@ -32,7 +32,7 @@ interface Loaded {
 // while the shell already has it. Also kept in sessionStorage so a reload doesn't start over. Older than TTL → refreshed
 // in the background while the last answer stays in use.
 const TTL = 10 * 60_000;
-const SS_KEY = "fantis_playoff_status_v1";
+const SS_KEY = "fantis_playoff_status_v2";
 const SS_MAX = 2 * 3600_000;
 interface Store {
   data: Loaded | null;
@@ -118,7 +118,7 @@ async function load(): Promise<Loaded> {
           const br = await fetch(`https://api.sleeper.app/v1/league/${l.id}/winners_bracket?_=${Date.now()}`, { cache: "no-store" });
           if (!br.ok) throw new Error(`bracket ${br.status}`);
           const bracket = (await br.json()) as BracketGame[];
-          map.set(l.id, Array.isArray(bracket) && bracket.length ? bracketVerdict(bracket, l.rosterId) : { state: "alive", seed: null, remaining: 0, note: "No bracket yet — not filtered out." });
+          map.set(l.id, Array.isArray(bracket) && bracket.length ? bracketVerdict(bracket, l.rosterId, week - pws + 1) : { state: "alive", seed: null, remaining: 0, note: "No bracket yet — not filtered out." });
         } else {
           const rosters = await getRosters(l.id);
           let teams: TeamRecord[] = rosters.map((x) => ({

@@ -13,7 +13,6 @@ import {
   getLeagues,
   getLeagueRaw,
   getRosters,
-  getMatchups,
   getDraft,
   getLeagueUsers,
   getPlayers,
@@ -21,6 +20,7 @@ import {
   getTransactions,
 } from "./sleeper";
 import { computeAlerts } from "./managerAlerts";
+import { getPairedMatchups, playoffRules } from "./playoffPairing";
 import { db } from "./db";
 import { Prisma } from "../generated/prisma/client";
 import type { PlayerMap, ProjectionMap, SleeperMatchupRow, SleeperDraftRaw } from "./types";
@@ -412,7 +412,9 @@ export async function syncAccount(
           // This week's matchup, the past-week backfill and this week's transactions are independent — run together.
           await Promise.all([
           (async () => {
-          const rawMatchups = await getMatchups(lg.league_id, week).catch(() => null);
+          const rules = playoffRules(raw);
+          // Playoff weeks: opponents come from the bracket (lib/playoffPairing.ts). A playoff bye is stored with no opponent.
+          const rawMatchups = await getPairedMatchups(lg.league_id, week, rules).catch(() => null);
           if (rawMatchups) {
             const matchupRows = rawMatchups as unknown as SleeperMatchupRow[];
             // Independent write from the Matchup upsert below (different
@@ -421,9 +423,11 @@ export async function syncAccount(
             // trip to every league's critical path.
             const weeklyResultsWrite = persistWeeklyResults(lg.league_id, week, matchupRows, prevWeeklyBy.get(lg.league_id) ?? []);
             const mine = matchupRows.find((r) => r.roster_id === myRoster.roster_id);
-            if (mine && mine.matchup_id != null) {
+            const playoffBye = !!mine && mine.matchup_id == null && rules.start > 0 && week >= rules.start;
+            if (mine && (mine.matchup_id != null || playoffBye)) {
+              const myMatchupId = mine.matchup_id ?? 0;
               const opponentRow = matchupRows.find(
-                (r) => r.matchup_id === mine.matchup_id && r.roster_id !== mine.roster_id
+                (r) => mine.matchup_id != null && r.matchup_id === mine.matchup_id && r.roster_id !== mine.roster_id
               );
               let opponentTeamName: string | null = null;
               if (opponentRow) {
@@ -449,7 +453,7 @@ export async function syncAccount(
 
               const nextMatchup = {
                 myRosterId: mine.roster_id,
-                myMatchupId: mine.matchup_id,
+                myMatchupId,
                 myPoints: mine.points ?? 0,
                 myStarters: mine.starters ?? [],
                 myStartersPoints: mine.starters_points ?? [],
@@ -483,7 +487,7 @@ export async function syncAccount(
                     leagueId: lg.league_id,
                     week,
                     myRosterId: mine.roster_id,
-                    myMatchupId: mine.matchup_id,
+                    myMatchupId,
                     myPoints: mine.points ?? 0,
                     myStarters: mine.starters ?? [],
                     myStartersPoints: mine.starters_points ?? [],
@@ -500,7 +504,7 @@ export async function syncAccount(
                   },
                   update: {
                     myRosterId: mine.roster_id,
-                    myMatchupId: mine.matchup_id,
+                    myMatchupId,
                     myPoints: mine.points ?? 0,
                     myStarters: mine.starters ?? [],
                     myStartersPoints: mine.starters_points ?? [],
@@ -559,7 +563,7 @@ export async function syncAccount(
             // one round trip at a time.
             await Promise.all(
               missing.slice(0, BACKFILL_WEEKS_PER_SYNC).map(async (w) => {
-                const rawPastWeek = await getMatchups(lg.league_id, w).catch(() => null);
+                const rawPastWeek = await getPairedMatchups(lg.league_id, w, playoffRules(raw)).catch(() => null);
                 if (rawPastWeek) {
                   await persistWeeklyResults(lg.league_id, w, rawPastWeek as unknown as SleeperMatchupRow[], existingWeeks);
                 }

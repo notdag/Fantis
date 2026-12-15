@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import { liveWeekNow } from "@/lib/weekClock";
 import { getStateCached } from "@/lib/stateCache";
-import { isBestBall } from "@/lib/manager";
+import { isBestBall, slimLeagueSettings } from "@/lib/manager";
 import { sleeperLeagueOrder } from "@/lib/sleeperOrder";
 import LiveScores, { type LiveLeague } from "@/components/manager/LiveScores";
 
@@ -45,7 +45,7 @@ export default async function LivePage() {
       rosterId,
       teamNames: teamNames.get(lg.id) ?? {},
       // Full scoring_settings so projections use this league's exact scoring (lib/customScore.ts).
-      settings: { scoring_settings: (lg.settings as { scoring_settings?: unknown } | null)?.scoring_settings },
+      settings: { ...(slimLeagueSettings(lg.settings) as object), scoring_settings: (lg.settings as { scoring_settings?: unknown } | null)?.scoring_settings },
     });
   }
   const week = await liveWeekNow(state);

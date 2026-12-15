@@ -4,10 +4,11 @@
 // league's matchup this week, read live from Sleeper (cache-busted, no database): score now, what each side's starters are
 // still projected to add, how many players are left, and a live win chance (lib/liveScore.ts — an estimate). Refreshes
 // itself every 90s while games are on and this tab is visible. Read-only: fixes link to Set lineups.
+import { getPairedMatchups, playoffRules } from "@/lib/playoffPairing";
 import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getMatchups } from "@/lib/sleeper";
+
 import { getWeekGameStates } from "@/lib/espnGames";
 import { makeProjector } from "@/lib/customScore";
 import { usePlayerMap } from "@/lib/usePlayerMap";
@@ -116,7 +117,7 @@ export default function LiveScores({ leagues: leaguesIn, week, season }: { leagu
       let done = 0;
       await pool(leagues, 8, async (lg) => {
         try {
-          const rows = (await getMatchups(lg.id, week)) as unknown as Row[];
+          const rows = (await getPairedMatchups(lg.id, week, playoffRules(lg.settings))) as unknown as Row[];
           const mine = rows.find((r) => r.roster_id === lg.rosterId) ?? null;
           const opp = mine?.matchup_id != null ? rows.find((r) => r.matchup_id === mine.matchup_id && r.roster_id !== lg.rosterId) ?? null : null;
           next[lg.id] = { ok: true, mine, opp };
@@ -166,7 +167,7 @@ export default function LiveScores({ leagues: leaguesIn, week, season }: { leagu
       if (!f) return { lg, idx, kind: "loading" as const };
       if (!f.ok) return { lg, idx, kind: "error" as const, error: f.error };
       if (!f.mine) return { lg, idx, kind: "none" as const, note: "No matchup this week" };
-      if (!f.opp) return { lg, idx, kind: "none" as const, note: "Bye / no opponent this week" };
+      if (!f.opp) return { lg, idx, kind: "none" as const, note: week > playoffRules(lg.settings).start ? "Opponent not set yet" : "Bye this week — nothing to win or lose" };
       const proj = makeProjector(env.raw, env.proj, lg.settings);
       const mine = sideLive(f.mine.starters ?? [], f.mine.points ?? 0, teamOf, states, proj);
       const opp = sideLive(f.opp.starters ?? [], f.opp.points ?? 0, teamOf, states, proj);
@@ -185,7 +186,7 @@ export default function LiveScores({ leagues: leaguesIn, week, season }: { leagu
         proj,
       };
     });
-  }, [leagues, data, pmap, env, states]);
+  }, [leagues, data, pmap, env, states, week]);
 
   const played = useMemo(() => (games ?? []).filter((g): g is Game => g.kind === "game"), [games]);
   const others = useMemo(() => (games ?? []).filter((g) => g.kind === "error" || g.kind === "none"), [games]);
