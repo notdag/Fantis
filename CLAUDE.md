@@ -3606,3 +3606,4 @@ Checked against live data (temporary scripts, deleted): the run on Mon 2026-11-2
 - The sync stores a playoff bye as a `Matchup` row with `opponentRosterId` null (`myMatchupId` 0). `playoff_round_type` added to `SLIM_INNER_KEYS`.
 - Shown as: Set lineups "Playoff bye" in the score header and "Bye this week" on the league row; Live scores lists byes under "leagues without a live game". After round 1, an opponent the bracket hasn't filled in yet reads "Not set yet".
 - Re-synced the account; live and stored opponents now match the bracket in all 117 leagues. Tests: `npx tsx scripts/testPlayoffStatus.ts` (26). Chat, Review queue, Activity log, home, Live and Set lineups were opened on real data in a throwaway copy of the app outside the repo. Nothing sent to Sleeper.
+- **Released (2026-12-14)** as production deployment `fantis-7t3a30zb3` (meta `release=fantis-v2-playoff-brackets`). Rollback target: `fantis-7yjjnec70-ayeitsdaryl-5976s-projects.vercel.app`.
