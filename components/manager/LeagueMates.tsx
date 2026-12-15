@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { keepForPlayoffs, usePlayoffScope } from "@/lib/usePlayoffStatus";
 import { useMemo, useState } from "react";
 import { PageHead } from "./PageHead";
 import { StatCard, StatCardGrid } from "./StatCard";
@@ -9,7 +10,7 @@ import { DataTable, TableHeaderRow, TableRow } from "./DataRow";
 export interface LeagueMate {
   ownerId: string;
   name: string; // their most-used team name across your shared leagues
-  leagues: { id: string; name: string; record: string }[];
+  leagues: { id: string; name: string; record: string; w: number; l: number; h2h: [number, number, number] }[]; // h2h = [W, L, T] against you there
   h2hW: number;
   h2hL: number;
   h2hT: number;
@@ -19,7 +20,20 @@ export interface LeagueMate {
 
 const PAGE = 50;
 
-export default function LeagueMates({ mates }: { mates: LeagueMate[] }) {
+export default function LeagueMates({ mates: matesIn }: { mates: LeagueMate[] }) {
+  // Site-wide "Playoffs only": keep the shared leagues that count, then re-total each manager from them.
+  const { map } = usePlayoffScope();
+  const mates = useMemo(() => {
+    if (!map) return matesIn;
+    return matesIn
+      .map((m) => {
+        const leagues = m.leagues.filter((l) => keepForPlayoffs(map, l.id));
+        const sum = (f: (l: LeagueMate["leagues"][number]) => number) => leagues.reduce((a, l) => a + f(l), 0);
+        return { ...m, leagues, wins: sum((l) => l.w), losses: sum((l) => l.l), h2hW: sum((l) => l.h2h[0]), h2hL: sum((l) => l.h2h[1]), h2hT: sum((l) => l.h2h[2]) };
+      })
+      .filter((m) => m.leagues.length > 0)
+      .sort((a, b) => b.leagues.length - a.leagues.length || a.name.localeCompare(b.name));
+  }, [matesIn, map]);
   const [q, setQ] = useState("");
   const [minShared, setMinShared] = useState(1);
   const [open, setOpen] = useState<string | null>(null);

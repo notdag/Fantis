@@ -5,7 +5,7 @@
 // league's playoff settings, then Sleeper's public API in the browser (rosters for standings; this week's matchups once
 // every NFL game of the week is final; the winners bracket only once the playoffs have started). No database writes,
 // nothing sent to Sleeper. Pure rules: lib/playoffStatus.ts.
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { getMatchups, getRosters, getState } from "./sleeper";
 import { getWeekGameStates } from "./espnGames";
 import {
@@ -24,31 +24,88 @@ interface Loaded {
   at: number;
   map: PlayoffMap;
   failed: number;
-  week: number;
-  weekFinal: boolean;
+  kept: number; // managed (non-best-ball) leagues in or still alive
+  total: number; // managed leagues checked
 }
 
+// One shared result for the whole app (every page and the shell read the same store), so a page never sees "not loaded"
+// while the shell already has it. Also kept in sessionStorage so a reload doesn't start over. Older than TTL → refreshed
+// in the background while the last answer stays in use.
 const TTL = 10 * 60_000;
-let cache: Loaded | null = null;
-let inflight: Promise<Loaded> | null = null;
-let progress = { done: 0, total: 0 };
-const progressSubs = new Set<() => void>();
-const setProgress = (p: typeof progress) => {
-  progress = p;
-  progressSubs.forEach((f) => f());
+const SS_KEY = "fantis_playoff_status_v1";
+const SS_MAX = 2 * 3600_000;
+interface Store {
+  data: Loaded | null;
+  error: string | null;
+  done: number;
+  total: number;
+}
+const EMPTY: Store = { data: null, error: null, done: 0, total: 0 };
+let store: Store = EMPTY;
+let inflight: Promise<void> | null = null;
+const storeSubs = new Set<() => void>();
+const setStore = (p: Partial<Store>) => {
+  store = { ...store, ...p };
+  storeSubs.forEach((f) => f());
 };
+const subscribeStore = (cb: () => void) => {
+  storeSubs.add(cb);
+  return () => void storeSubs.delete(cb);
+};
+const setProgress = (p: { done: number; total: number }) => setStore(p);
+
+const sameMap = (a: PlayoffMap, b: PlayoffMap) =>
+  a.size === b.size && [...a].every(([id, v]) => b.get(id)?.state === v.state && b.get(id)?.seed === v.seed && b.get(id)?.note === v.note);
+
+function restore(): Loaded | null {
+  try {
+    const d = JSON.parse(window.sessionStorage.getItem(SS_KEY) ?? "null") as (Omit<Loaded, "map"> & { map: [string, PlayoffVerdict][] }) | null;
+    return d && Array.isArray(d.map) && Date.now() - d.at < SS_MAX ? { ...d, map: new Map(d.map) } : null;
+  } catch {
+    return null;
+  }
+}
+
+function ensureLoaded(force: boolean) {
+  if (!store.data) {
+    const saved = restore();
+    if (saved) setStore({ data: saved });
+  }
+  if (inflight || (!force && store.data && Date.now() - store.data.at < TTL)) return;
+  setStore({ error: null });
+  inflight = load()
+    .then((d) => {
+      // Same answer → keep the same Map object, so pages don't re-read every league for nothing.
+      const data = store.data && sameMap(store.data.map, d.map) ? { ...d, map: store.data.map } : d;
+      setStore({ data });
+      try {
+        window.sessionStorage.setItem(SS_KEY, JSON.stringify({ ...data, map: [...data.map] }));
+      } catch {
+        /* storage blocked */
+      }
+    })
+    .catch((e) => setStore({ error: String((e as Error)?.message ?? e) }))
+    .finally(() => {
+      inflight = null;
+    });
+}
 
 async function load(): Promise<Loaded> {
   const r = await fetch("/api/manager/playoff-leagues", { cache: "no-store" });
   if (!r.ok) throw new Error(r.status === 401 ? "Admin session expired — reload the page." : `Couldn't load leagues (${r.status}).`);
-  const { leagues } = (await r.json()) as { leagues: { id: string; rosterId: number; playoffTeams: number; playoffWeekStart: number }[] };
+  const { leagues, inactive } = (await r.json()) as {
+    leagues: { id: string; bestBall: boolean; rosterId: number; playoffTeams: number; playoffWeekStart: number }[];
+    inactive: string[];
+  };
   const state = await getState();
   const week = state.season_type === "regular" ? state.week : 0;
   const season = state.season;
   // Is every NFL game of the current week over? Then this week's matchup scores are final.
   const states = week ? await getWeekGameStates(season, week).catch(() => null) : null;
   const weekFinal = !!states && Object.keys(states).length > 0 && Object.values(states).every((s) => s.state === "post");
-  const map: PlayoffMap = new Map();
+  const prev = store.data?.map;
+  const map: PlayoffMap = new Map(inactive.map((id) => [id, { state: "out", seed: null, remaining: 0, note: "Not in season." } as PlayoffVerdict]));
+  let done = 0;
   let failed = 0;
   let i = 0;
   setProgress({ done: 0, total: leagues.length });
@@ -59,7 +116,8 @@ async function load(): Promise<Loaded> {
         const pws = l.playoffWeekStart || 15;
         if (week >= pws) {
           const br = await fetch(`https://api.sleeper.app/v1/league/${l.id}/winners_bracket?_=${Date.now()}`, { cache: "no-store" });
-          const bracket = (br.ok ? await br.json() : []) as BracketGame[];
+          if (!br.ok) throw new Error(`bracket ${br.status}`);
+          const bracket = (await br.json()) as BracketGame[];
           map.set(l.id, Array.isArray(bracket) && bracket.length ? bracketVerdict(bracket, l.rosterId) : { state: "alive", seed: null, remaining: 0, note: "No bracket yet — not filtered out." });
         } else {
           const rosters = await getRosters(l.id);
@@ -81,53 +139,23 @@ async function load(): Promise<Loaded> {
         }
       } catch {
         failed++;
-        map.set(l.id, { state: "alive", seed: null, remaining: 0, note: "Couldn't read standings — not filtered out." });
+        map.set(l.id, prev?.get(l.id) ?? { state: "alive", seed: null, remaining: 0, note: "Couldn't read standings — not filtered out." });
       }
-      setProgress({ done: progress.done + 1, total: leagues.length });
+      setProgress({ done: ++done, total: leagues.length });
     }
   };
   await Promise.all(Array.from({ length: 8 }, worker));
-  return { at: Date.now(), map, failed, week, weekFinal };
+  const managed = leagues.filter((l) => !l.bestBall);
+  return { at: Date.now(), map, failed, kept: managed.filter((l) => map.get(l.id)?.state !== "out").length, total: managed.length };
 }
 
 export function usePlayoffStatus(enabled = true) {
-  const [data, setData] = useState<Loaded | null>(() => (cache && Date.now() - cache.at < TTL ? cache : null));
-  const [error, setError] = useState<string | null>(null);
-  const prog = useSyncExternalStore(
-    (cb) => {
-      progressSubs.add(cb);
-      return () => progressSubs.delete(cb);
-    },
-    () => progress,
-    () => progress
-  );
-  const run = useCallback((force: boolean) => {
-    if (!force && cache && Date.now() - cache.at < TTL) return Promise.resolve(cache);
-    if (!inflight) {
-      inflight = load()
-        .then((d) => (cache = d))
-        .finally(() => {
-          inflight = null;
-        });
-    }
-    return inflight;
-  }, []);
+  const st = useSyncExternalStore(subscribeStore, () => store, () => EMPTY);
   useEffect(() => {
-    if (!enabled || data) return;
-    let live = true;
-    run(false).then(
-      (d) => live && setData(d),
-      (e) => live && setError(String((e as Error)?.message ?? e))
-    );
-    return () => {
-      live = false;
-    };
-  }, [enabled, data, run]);
-  const reload = useCallback(() => {
-    setError(null);
-    run(true).then(setData, (e) => setError(String((e as Error)?.message ?? e)));
-  }, [run]);
-  return { data, error, loading: enabled && !data && !error, progress: prog, reload };
+    if (enabled) ensureLoaded(false);
+  }, [enabled]);
+  const reload = useCallback(() => ensureLoaded(true), []);
+  return { data: st.data, error: st.error, loading: enabled && !st.data && !st.error, progress: { done: st.done, total: st.total }, reload };
 }
 
 // ── The site-wide switch (per browser) ──
@@ -174,4 +202,13 @@ export function usePlayoffScope() {
   const st = usePlayoffStatus(on);
   const map = on ? (st.data?.map ?? null) : null;
   return { on, ready: !on || !!st.data, map, ...st };
+}
+
+// A page's list, narrowed to your playoff leagues when the switch is on; the same array otherwise. `key` is the field that
+// holds the league id. The shell (ManagerShell's PlayoffGate) doesn't draw a page until the status is known, so a tool never
+// runs over every league just because the check was still loading; anything outside that gate (the chat) gets an empty list
+// until then.
+export function usePlayoffRows<T, K extends keyof T>(rows: T[], key: K): T[] {
+  const { on, map } = usePlayoffScope();
+  return useMemo(() => (!on ? rows : map ? rows.filter((r) => r[key] == null || keepForPlayoffs(map, String(r[key]))) : []), [rows, on, map, key]);
 }

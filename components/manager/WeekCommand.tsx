@@ -12,6 +12,7 @@
  * FORM: user-directed combination of prototypes A (StatChasers shell), D (Triage) and E (This Week).
  * FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md
  */
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ProtoData, ProtoLeague } from "@/lib/protoData";
@@ -81,7 +82,31 @@ const IC = {
 
 // The Command Center home (from prototype G): the week laid out by lock time, a triage queue to work through it, and a
 // portfolio view. Read-only — every fix links to the existing tools.
-export default function WeekCommand({ data, portfolioExtra }: { data: ProtoData; portfolioExtra?: React.ReactNode }) {
+// Same counting as lib/protoData.ts (best ball left out), over a narrower set of leagues.
+function exposureOf(leagues: ProtoLeague[]): ProtoData["exposure"] {
+  const m = new Map<string, ProtoData["exposure"][number]>();
+  for (const l of leagues) {
+    if (l.bestBall) continue;
+    const starting = new Set(l.starters);
+    for (const id of new Set([...l.starters, ...l.bench, ...l.reserve])) {
+      if (!id || id === "0") continue;
+      const e = m.get(id) ?? { id, leagues: 0, starting: 0 };
+      e.leagues++;
+      if (starting.has(id)) e.starting++;
+      m.set(id, e);
+    }
+  }
+  return [...m.values()].sort((a, b) => b.leagues - a.leagues).slice(0, 160);
+}
+
+export default function WeekCommand({ data: dataIn, portfolioExtra }: { data: ProtoData; portfolioExtra?: React.ReactNode }) {
+  // Site-wide "Playoffs only": the leagues, the counts and the exposure all follow it.
+  const poLeagues = usePlayoffRows(dataIn.leagues, "id");
+  const data = useMemo<ProtoData>(() => {
+    if (poLeagues === dataIn.leagues) return dataIn;
+    const ids = new Set(poLeagues.map((l) => l.id));
+    return { ...dataIn, leagues: poLeagues, exposure: exposureOf(poLeagues), plansWaiting: dataIn.planLeagues.filter((id) => ids.has(id)).length };
+  }, [dataIn, poLeagues]);
   const { pmap } = usePlayerMap();
   const [view, setView] = useState<View>("week");
   const [now] = useState(() => Date.now());
@@ -411,7 +436,8 @@ export default function WeekCommand({ data, portfolioExtra }: { data: ProtoData;
   );
 }
 
-export function Portfolio({ leagues }: { leagues: ProtoLeague[] }) {
+export function Portfolio({ leagues: leaguesIn }: { leagues: ProtoLeague[] }) {
+  const leagues = usePlayoffRows(leaguesIn, "id");
   const [only, setOnly] = useState<"all" | "in" | "out" | "fix">("all");
   const [all, setAll] = useState(false);
   const inSpot = (l: ProtoLeague) => !!(l.rank && l.playoffTeams && l.rank <= l.playoffTeams);

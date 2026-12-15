@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { getState } from "@/lib/sleeper";
@@ -55,7 +56,8 @@ const SIMS = 2000;
 const BATCH = 25;
 const pct = (p: number) => `${Math.round(p * 100)}%`;
 
-export default function PlayoffOdds({ leagues }: { leagues: PoLeague[] }) {
+export default function PlayoffOdds({ leagues: leaguesIn }: { leagues: PoLeague[] }) {
+  const leagues = usePlayoffRows(leaguesIn, "id");
   const { pmap } = usePlayerMap();
   const ros = useRosWeeks();
   const [week, setWeek] = useState<number | null>(null);

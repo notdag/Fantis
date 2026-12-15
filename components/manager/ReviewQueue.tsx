@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { CcLeague } from "@/lib/commandCenter/types";
@@ -14,10 +15,17 @@ import { StatCard, StatCardGrid } from "./StatCard";
 //     exclude a league from the batch, reject, or queue a failed one again
 //   · alerts the sync raised (links to the Alerts page) and pending trades / waiver claims (links to Trades & Claims)
 // Sending still needs Live mode + Sleeper access, and the executor re-checks every proposal against a fresh read first.
-export default function ReviewQueue({ alertCount, actionRequired }: { alertCount: number; actionRequired: number }) {
+const NO_PLANS: { status: string; leagueId: string }[] = [];
+
+export default function ReviewQueue({ alerts: alertsIn }: { alerts: { leagueId: string; severity: string }[] }) {
+  const alerts = usePlayoffRows(alertsIn, "leagueId");
+  const alertCount = alerts.length;
+  const actionRequired = alerts.filter((a) => a.severity === "action_required").length;
   const [leagues, setLeagues] = useState<CcLeague[] | null>(null);
   const [error, setError] = useState("");
-  const [waiting, setWaiting] = useState<number | null>(null);
+  const [plans, setPlans] = useState<{ status: string; leagueId: string }[] | null>(null);
+  const keptPlans = usePlayoffRows(plans ?? NO_PLANS, "leagueId");
+  const waiting = plans ? keptPlans.length : null;
   const [, setTokenTick] = useState(0); // re-render once Sleeper access connects so Send buttons enable
 
   useEffect(() => {
@@ -32,7 +40,7 @@ export default function ReviewQueue({ alertCount, actionRequired }: { alertCount
     fetch("/api/manager/proposals")
       .then((r) => (r.ok ? r.json() : null))
       .then((b) => {
-        if (!cancelled && b?.proposals) setWaiting((b.proposals as { status: string }[]).filter((p) => p.status === "proposed" || p.status === "approved").length);
+        if (!cancelled && b?.proposals) setPlans((b.proposals as { status: string; leagueId: string }[]).filter((p) => p.status === "proposed" || p.status === "approved"));
       })
       .catch(() => undefined);
     return () => {

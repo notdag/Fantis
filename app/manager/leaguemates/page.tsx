@@ -37,7 +37,7 @@ export default async function LeagueMatesPage() {
   for (const t of teamRows) {
     if (!t.ownerId || mine.has(t.ownerId) || !myRoster.has(t.leagueId) || myRoster.get(t.leagueId) === t.rosterId) continue;
     const m = byOwner.get(t.ownerId) ?? { ownerId: t.ownerId, name: "", leagues: [], h2hW: 0, h2hL: 0, h2hT: 0, wins: 0, losses: 0 };
-    m.leagues.push({ id: t.leagueId, name: leagueName.get(t.leagueId) ?? t.leagueId, record: `${t.wins}-${t.losses}${t.ties ? `-${t.ties}` : ""}` });
+    m.leagues.push({ id: t.leagueId, name: leagueName.get(t.leagueId) ?? t.leagueId, record: `${t.wins}-${t.losses}${t.ties ? `-${t.ties}` : ""}`, w: t.wins, l: t.losses, h2h: [0, 0, 0] });
     m.wins += t.wins;
     m.losses += t.losses;
     byOwner.set(t.ownerId, m);
@@ -58,8 +58,11 @@ export default async function LeagueMatesPage() {
     const owner = ownerOf.get(`${mu.leagueId}:${mu.opponentRosterId}`);
     const m = owner ? byOwner.get(owner) : undefined;
     if (!m) continue;
-    if (r.won === true) m.h2hW++;
-    else if (r.won === false) m.h2hL++;
+    const lg = m.leagues.find((l) => l.id === mu.leagueId);
+    const k = r.won === true ? 0 : r.won === false ? 1 : 2;
+    if (lg) lg.h2h[k]++;
+    if (k === 0) m.h2hW++;
+    else if (k === 1) m.h2hL++;
     else m.h2hT++;
   }
   for (const [id, m] of byOwner) {

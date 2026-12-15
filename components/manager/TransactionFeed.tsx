@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useMemo, useState } from "react";
 import { posChipStyle } from "@/lib/players";
 import {
@@ -40,11 +41,11 @@ function PlayerList({
 }
 
 export default function TransactionFeed({
-  recent,
-  thisWeek,
+  recent: recentIn,
+  thisWeek: thisWeekIn,
   currentWeek,
-  inSeasonLeagueCount,
-  addLeagues,
+  inSeasonLeagueCount: inSeasonAll,
+  addLeagues: addLeaguesIn,
   week,
 }: {
   recent: ManagedTransaction[];
@@ -54,6 +55,10 @@ export default function TransactionFeed({
   addLeagues: AddLeague[];
   week: number;
 }) {
+  const addLeagues = usePlayoffRows(addLeaguesIn, "id");
+  const inSeasonLeagueCount = addLeagues === addLeaguesIn ? inSeasonAll : addLeagues.length;
+  const thisWeek = usePlayoffRows(thisWeekIn, "leagueId");
+  const recent = usePlayoffRows(recentIn, "leagueId");
   const summary = useMemo(() => {
     const complete = thisWeek.filter((t) => t.status === "complete");
     const trades = complete.filter((t) => t.type === "trade").length;

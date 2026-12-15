@@ -37,6 +37,7 @@ export default async function HistoryPage() {
     createdAt: a.createdAt.toISOString(),
     resolvedAt: a.resolvedAt?.toISOString() ?? null,
     snoozedUntil: a.snoozedUntil?.toISOString() ?? null,
+    leagueId: a.leagueId,
     leagueName: a.league.name,
   }));
 

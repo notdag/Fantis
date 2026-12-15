@@ -102,6 +102,7 @@ export function isSnoozed(alert: ManagedAlert): boolean {
 }
 
 export interface ManagedHistoryAlert extends ManagedAlert {
+  leagueId: string;
   leagueName: string;
 }
 

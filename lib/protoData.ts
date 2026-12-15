@@ -62,6 +62,7 @@ export interface ProtoData {
   exposure: ProtoExposure[];
   totalLeagues: number;
   plansWaiting: number;
+  planLeagues: string[]; // league of each waiting plan
   season: string;
   generatedAt: string;
 }
@@ -85,13 +86,13 @@ const tagOf = (name: string) => {
 };
 
 export async function loadProtoData(): Promise<ProtoData> {
-  const [leagueRows, rosterRows, leagueRosterRows, matchupRows, alertRows, plansWaiting] = await Promise.all([
+  const [leagueRows, rosterRows, leagueRosterRows, matchupRows, alertRows, planRows] = await Promise.all([
     db.league.findMany({ where: { status: "in_season" }, select: { id: true, name: true, season: true, settings: true, lastSyncedAt: true }, orderBy: { name: "asc" } }),
     db.roster.findMany({ select: { leagueId: true, rosterId: true, wins: true, losses: true, ties: true, fpts: true, starters: true, players: true, reserve: true, faabUsed: true } }),
     db.leagueRoster.findMany({ select: { leagueId: true, rosterId: true, wins: true, losses: true, ties: true, fpts: true } }),
     db.matchup.findMany({ select: { leagueId: true, week: true, myPoints: true, opponentPoints: true, opponentTeamName: true, myProjPoints: true, opponentProjPoints: true }, orderBy: { week: "desc" } }),
     db.alert.findMany({ where: { resolvedAt: null }, select: { id: true, leagueId: true, type: true, severity: true, message: true, playerId: true, snoozedUntil: true }, orderBy: { createdAt: "asc" } }),
-    db.commandProposal.count({ where: { status: { in: ["proposed", "approved"] } } }),
+    db.commandProposal.findMany({ where: { status: { in: ["proposed", "approved"] } }, select: { leagueId: true } }),
   ]);
   const totalLeagues = await db.league.count();
   const myRoster = new Map(rosterRows.map((r) => [r.leagueId, r]));
@@ -175,7 +176,8 @@ export async function loadProtoData(): Promise<ProtoData> {
     leagues,
     exposure: [...exposure.values()].sort((a, b) => b.leagues - a.leagues).slice(0, 160),
     totalLeagues,
-    plansWaiting,
+    plansWaiting: planRows.length,
+    planLeagues: planRows.map((p) => p.leagueId),
     season: leagueRows[0]?.season ?? String(new Date(nowMs).getFullYear()),
     generatedAt: new Date(nowMs).toISOString(),
   };

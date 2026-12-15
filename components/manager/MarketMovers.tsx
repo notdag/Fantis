@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
+import { usePlayoffScope, type PlayoffMap } from "@/lib/usePlayoffStatus";
 import Link from "next/link";
 import { posChipStyle } from "@/lib/players";
 import type { Mover } from "@/lib/marketMovers";
@@ -22,7 +23,45 @@ function ago(iso: string | null, now: number): string {
 }
 const signed = (n: number, d = 0) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toFixed(d)}`;
 
-export default function MarketMovers({ owned, free, leagueCount, asOf, formats }: { owned: Mover[]; free: Mover[]; leagueCount: number; asOf: string | null; formats: number }) {
+interface MarketProps {
+  owned: Mover[];
+  free: Mover[];
+  leagueCount: number;
+  asOf: string | null;
+  formats: number;
+}
+
+// The server sends numbers over every league; with the site-wide "Playoffs only" switch on they're recomputed over just
+// your playoff leagues before anything is shown.
+export default function MarketMovers(props: MarketProps) {
+  const { map } = usePlayoffScope();
+  const [got, setGot] = useState<{ map: PlayoffMap; data?: MarketProps; error?: string } | null>(null);
+  useEffect(() => {
+    if (!map) return;
+    let live = true;
+    const leagueIds = [...map].filter(([, v]) => v.state !== "out").map(([id]) => id);
+    fetch("/api/manager/market", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leagueIds }) })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const data = (await r.json()) as MarketProps;
+        if (live) setGot({ map, data });
+      })
+      .catch((e) => live && setGot({ map, error: String((e as Error)?.message ?? e) }));
+    return () => {
+      live = false;
+    };
+  }, [map]);
+  if (!map) return <MarketView {...props} />;
+  const cur = got?.map === map ? got : null;
+  if (cur?.data) return <MarketView {...cur.data} />;
+  return (
+    <section className="sec">
+      <p className="hint">{cur?.error ? `Couldn't work out the numbers for your playoff leagues (${cur.error}). Reload to try again.` : "Working out the numbers for your playoff leagues…"}</p>
+    </section>
+  );
+}
+
+function MarketView({ owned, free, leagueCount, asOf, formats }: MarketProps) {
   const [view, setView] = useState<View>("falling");
   const [sort, setSort] = useState<Sort>("impact");
   const [pos, setPos] = useState<string | null>(null);

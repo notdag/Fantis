@@ -2775,3 +2775,12 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .ld-po.in{color:var(--mint)}
 .ld-po.alive{color:var(--amber)}
 .ld-po.out{color:var(--red)}
+
+/* Playoffs only, every page: drawer button (phones), reminder strip (phones / compact header), page gate */
+.cbs-collapse.po-btn{margin-right:8px;white-space:nowrap;flex-shrink:0}
+.po-drawer{appearance:none;cursor:pointer;display:flex;align-items:center;gap:8px;width:calc(100% - 24px);min-height:44px;margin:4px 12px 10px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--muted);font:inherit;font-size:13.5px;font-weight:650;text-align:left}
+.po-note{display:none;align-items:center;gap:8px;padding:8px 0;margin-bottom:8px;font-size:12.5px;font-weight:650;color:var(--amber);border-bottom:1px solid var(--line-soft)}
+.po-note .link{margin-left:auto}
+.cbs-compact .po-note{display:flex}
+@media (max-width:768px){.po-note{display:flex}}
+.po-gate p{display:flex;align-items:center;gap:10px;color:var(--muted)}

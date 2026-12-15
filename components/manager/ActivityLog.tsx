@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHead, SectionHead } from "./PageHead";
@@ -61,13 +62,18 @@ const RANGES: [string, string, number | null][] = [
 const fmt = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-export default function ActivityLog({ leagues }: { leagues: { id: string; name: string }[] }) {
+const NO_ENTRIES: ActivityEntry[] = [];
+
+export default function ActivityLog({ leagues: leaguesIn }: { leagues: { id: string; name: string }[] }) {
+  const leagues = usePlayoffRows(leaguesIn, "id");
   const [range, setRange] = useState("7d");
   const [tool, setTool] = useState("");
   const [status, setStatus] = useState("");
   const [leagueId, setLeagueId] = useState("");
   const [player, setPlayer] = useState("");
-  const [entries, setEntries] = useState<ActivityEntry[] | null>(null);
+  const [allEntries, setEntries] = useState<ActivityEntry[] | null>(null);
+  const keptEntries = usePlayoffRows(allEntries ?? NO_ENTRIES, "leagueId");
+  const entries = allEntries ? keptEntries : null;
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 

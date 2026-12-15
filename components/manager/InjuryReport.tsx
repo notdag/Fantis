@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useMemo } from "react";
 import { posChipStyle } from "@/lib/players";
 import { alertSeverityChipStyle } from "@/lib/manager";
@@ -17,7 +18,8 @@ export interface InjuryLeagueRow {
   starters: string[];
 }
 
-export default function InjuryReport({ leagues }: { leagues: InjuryLeagueRow[] }) {
+export default function InjuryReport({ leagues: leaguesIn }: { leagues: InjuryLeagueRow[] }) {
+  const leagues = usePlayoffRows(leaguesIn, "leagueId");
   const { pmap, loading, error: pmapError, retry: retryPmap } = usePlayerMap();
 
   // Same real "is this player effectively unavailable" definition already

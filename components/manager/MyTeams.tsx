@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -67,7 +68,8 @@ function winPct(t: MyTeamRow): number {
   return g === 0 ? -1 : ((t.wins ?? 0) + (t.ties ?? 0) * 0.5) / g;
 }
 
-export default function MyTeams({ teams }: { teams: MyTeamRow[] }) {
+export default function MyTeams({ teams: teamsIn }: { teams: MyTeamRow[] }) {
+  const teams = usePlayoffRows(teamsIn, "leagueId");
   // Search, filters and sort live in the URL, so opening a league and pressing Back returns to exactly this view.
   const router = useRouter();
   const pathname = usePathname();

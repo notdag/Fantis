@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { SectionHead } from "./PageHead";
@@ -27,8 +28,12 @@ const GROUPS: { key: string; label: string; states: State[]; color: string }[] =
   { key: "other", label: "On another team", states: ["OTHER_TEAM"], color: "var(--dim)" },
 ];
 
+const NO_ROWS: Row[] = [];
+
 export default function PlayerOps({ playerId, name }: { playerId: string; name: string }) {
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const [allRows, setRows] = useState<Row[] | null>(null);
+  const keptRows = usePlayoffRows(allRows ?? NO_ROWS, "leagueId");
+  const rows = allRows ? keptRows : null;
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [hideBestBall, setHideBestBall] = useState(true);

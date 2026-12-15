@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useMemo, useState } from "react";
 import { computeStreak } from "@/lib/leagueRank";
 import { IconArrowDown, IconArrowUp, IconCheck, IconShield } from "./MgrIcons";
@@ -40,7 +41,8 @@ const WEEK_COLOR = {
   pending: "color-mix(in srgb, var(--muted) 40%, transparent)",
 };
 
-export default function WeeklyRecord({ leagues }: { leagues: WeeklyRecordLeague[] }) {
+export default function WeeklyRecord({ leagues: leaguesIn }: { leagues: WeeklyRecordLeague[] }) {
+  const leagues = usePlayoffRows(leaguesIn, "leagueId");
   const [hideBestBall, setHideBestBall] = useState(true);
   const [filter, setFilter] = useState<Filter>("all");
   // Exact record ("4-0", "0-4", "2-1-1"): one chip per record you actually have, best first.

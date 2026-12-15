@@ -1,7 +1,8 @@
 "use client";
 
-import PlayoffToggle from "./PlayoffToggle";
-import { useEffect, useRef, useState } from "react";
+import PlayoffToggle, { PlayoffGate, PlayoffStrip } from "./PlayoffToggle";
+import { keepForPlayoffs, usePlayoffScope } from "@/lib/usePlayoffStatus";
+import { useEffect, useRef, useState, useMemo } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { NAV_ENTRIES, QUICK_LINKS, GO_KEYS, isActive, type IconKey, type NavEntry } from "./managerNav";
@@ -390,7 +391,7 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
 
 export default function ManagerShell({
   children,
-  leagues,
+  leagues: allLeagues,
   lastSyncedAt,
 }: {
   children: React.ReactNode;
@@ -398,6 +399,13 @@ export default function ManagerShell({
   lastSyncedAt: string | null;
 }) {
   const pathname = usePathname();
+  const inLeague = extractLeagueContext(pathname)?.leagueId ?? null;
+  // League switcher, search and [ ] follow "Playoffs only" too; the league you're looking at always stays.
+  const poMap = usePlayoffScope().map;
+  const leagues = useMemo(
+    () => (poMap ? allLeagues.filter((l) => l.id === inLeague || keepForPlayoffs(poMap, l.id)) : allLeagues),
+    [allLeagues, poMap, inLeague]
+  );
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const compact = useCompact();
@@ -535,13 +543,16 @@ export default function ManagerShell({
             <IconX />
           </button>
         </div>
+        <PlayoffToggle drawer />
         <NavList pathname={pathname} collapsed={false} leagues={leagues} />
       </div>
 
       <div className="cbs-main">
+        <PlayoffStrip />
         <PageTitle leagues={leagues} />
         <LeagueSubNavigation />
-        {children}
+        {/* A single league's own pages aren't filtered */}
+        <PlayoffGate skip={inLeague != null}>{children}</PlayoffGate>
       </div>
       <BottomNavBar onOpenMore={() => setDrawerOpen(true)} />
       <BackToTop />

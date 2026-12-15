@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import CommandCenterAI from "./CommandCenterAI";
 import ProposalsPanel from "./ProposalsPanel";
@@ -40,6 +41,8 @@ export function openCommandCenter() {
   listeners.forEach((cb) => cb());
 }
 
+const NO_LEAGUES: CcLeague[] = [];
+
 export default function FloatingCommandCenter() {
   // Persisted open/closed flag; the server render is always "collapsed" so
   // hydration matches, then the real value takes over on the client.
@@ -47,6 +50,7 @@ export default function FloatingCommandCenter() {
   const [everOpened, setEverOpened] = useState(false);
   const mounted = everOpened || open;
   const [leagues, setLeagues] = useState<CcLeague[] | null>(null);
+  const chatLeagues = usePlayoffRows(leagues ?? NO_LEAGUES, "id");
   const [error, setError] = useState("");
   const permission = usePermission();
   const [tab, setTab] = useState<"chat" | "proposals">("chat");
@@ -113,7 +117,7 @@ export default function FloatingCommandCenter() {
               <>
                 {/* Both stay mounted so a running scan or an auto-rule timer survives switching tabs. */}
                 <div style={{ display: tab === "chat" ? "block" : "none" }}>
-                  <CommandCenterAI leagues={leagues} permission={permission} onProposalsSaved={() => setVersion((v) => v + 1)} />
+                  <CommandCenterAI leagues={chatLeagues} permission={permission} onProposalsSaved={() => setVersion((v) => v + 1)} />
                 </div>
                 <div style={{ display: tab === "proposals" ? "block" : "none" }}>
                   <ProposalsPanel leagues={leagues} version={version} />

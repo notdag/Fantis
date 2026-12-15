@@ -1,44 +1,69 @@
 "use client";
 
+import { Fragment } from "react";
 import { setPlayoffOnly, usePlayoffScope } from "@/lib/usePlayoffStatus";
 
-// Site-wide "Playoff leagues only" switch in the top menu (owner, 2026-12-14). Remembered per browser. When on, Set lineups,
-// Lineups & weekly planner, Waivers & adds and Empty roster spots only list leagues where you're in or still alive for the
-// playoffs. A league whose standings can't be read is kept, never hidden.
-export default function PlayoffToggle() {
-  const { on, map, loading, progress, error, reload } = usePlayoffScope();
-  const total = map?.size ?? 0;
-  const kept = map ? [...map.values()].filter((v) => v.state !== "out").length : 0;
-  const label = !on
-    ? "Playoff leagues only"
-    : error
-      ? "Playoff filter: error"
-      : loading
-        ? `Checking standings ${progress.done}/${progress.total || "…"}`
-        : `Playoff leagues: ${kept} of ${total}`;
+// Site-wide "Playoffs only" switch (owner, 2026-12-14: "a button to only filter for playoffs for all features on site, don't
+// remove the original, I need to use it next year"). Off = every league, exactly as before. On = every manager page, the
+// chat, search and the league switcher only use leagues where you're still in the playoffs (before week 15: in or still in
+// contention). Remembered per browser.
+const Trophy = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3a3 3 0 0 1-3 4M7 5H4a3 3 0 0 0 3 4" />
+  </svg>
+);
+
+export default function PlayoffToggle({ drawer = false }: { drawer?: boolean }) {
+  const { on, data, error, progress } = usePlayoffScope();
+  const label = !on ? "Playoffs only" : data ? `Playoffs only · ${data.kept}${drawer ? ` of ${data.total}` : ""}` : error ? "Playoffs only · error" : `Playoffs only · checking ${progress.done}/${progress.total || "…"}`;
   return (
-    <span className="po-tog">
-      <button
-        type="button"
-        className={`cbs-collapse po-btn ${on ? "on" : ""}`}
-        aria-pressed={on}
-        onClick={() => setPlayoffOnly(!on)}
-        title={
-          on
-            ? "On: only leagues where you're in or still alive for the playoffs are listed in Set lineups, Lineups & planner, Waivers and Empty roster spots. Click to show every league."
-            : "Only list leagues where you're in or still alive for the playoffs (live standings from Sleeper). Applies to Set lineups, Lineups & planner, Waivers and Empty roster spots."
-        }
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3a3 3 0 0 1-3 4M7 5H4a3 3 0 0 0 3 4" />
-        </svg>
-        {label}
-      </button>
-      {on && error && (
-        <button type="button" className="link" onClick={reload} title={error}>
-          Retry
-        </button>
+    <button
+      type="button"
+      className={`${drawer ? "po-drawer" : "cbs-collapse"} po-btn ${on ? "on" : ""}`}
+      aria-pressed={on}
+      onClick={() => setPlayoffOnly(!on)}
+      title={on ? "On: every page only uses the leagues where you're still in the playoffs. Click to go back to all your leagues." : "Show only the leagues where you're still in the playoffs, on every page. Click again any time to get all your leagues back."}
+    >
+      <Trophy />
+      {label}
+    </button>
+  );
+}
+
+// Slim reminder under the header where the button itself is out of sight (phones, compact header).
+export function PlayoffStrip() {
+  const { on, data } = usePlayoffScope();
+  if (!on || !data) return null;
+  return (
+    <div className="po-note" role="status">
+      <Trophy />
+      <span>Playoffs only · {data.kept} of {data.total} leagues</span>
+      <button type="button" className="link" onClick={() => setPlayoffOnly(false)}>Show all</button>
+    </div>
+  );
+}
+
+// Holds a page back until playoff status is known, so a bulk tool never starts on every league while it's still being
+// checked, and never falls back to every league by itself if the check fails. Switching the filter remounts the page, so
+// nothing half-done (a walkthrough, a selection) carries over to a different set of leagues.
+export function PlayoffGate({ skip, children }: { skip: boolean; children: React.ReactNode }) {
+  const { on, data, error, progress, reload } = usePlayoffScope();
+  if (skip || !on || data) return <Fragment key={on && !skip ? "playoffs" : "all"}>{children}</Fragment>;
+  return (
+    <section className="sec po-gate" role="status">
+      {error ? (
+        <>
+          <p>Couldn&rsquo;t check which leagues you&rsquo;re in the playoffs in: {error}</p>
+          <div className="field" style={{ gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn" onClick={reload}>Try again</button>
+            <button type="button" className="btn ghost" onClick={() => setPlayoffOnly(false)}>Show every league</button>
+          </div>
+        </>
+      ) : (
+        <p>
+          <span className="po-spin" aria-hidden /> Checking which leagues you&rsquo;re in the playoffs in… {progress.done}/{progress.total || "…"}
+        </p>
       )}
-    </span>
+    </section>
   );
 }

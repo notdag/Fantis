@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getMatchups, getRosters, getState, getTransactions } from "@/lib/sleeper";
 import { getWeekGameStates } from "@/lib/espnGames";
@@ -52,13 +53,18 @@ const WRITERS: ExecWriters = {
 
 type Filter = "review" | "history";
 
+const NO_PROPOSALS: Proposal[] = [];
+
 export default function ProposalsPanel({ leagues, version }: { leagues: CcLeague[]; version: number }) {
   const permission = usePermission();
   const bulkEnabled = useBulkEnabled();
   const { pmap } = usePlayerMap();
   const refresh = useRefreshLeagues();
 
-  const [proposals, setProposals] = useState<Proposal[] | null>(null);
+  const [allProposals, setProposals] = useState<Proposal[] | null>(null);
+  // Site-wide "Playoffs only": plans in other leagues aren't listed, so they can't be selected or bulk-sent.
+  const keptProposals = usePlayoffRows(allProposals ?? NO_PROPOSALS, "leagueId");
+  const proposals = allProposals ? keptProposals : null;
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("review");
   const [notes, setNotes] = useState<Record<string, string>>({}); // per-proposal outcome / error

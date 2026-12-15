@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import Link from "next/link";
 // "Set lineups" — every league on the left, the Sleeper-style lineup screen on the right. Click a league (or use
 // ‹ › / the ← → keys) to move through them without leaving the page; each league opens straight from Sleeper's
@@ -167,7 +168,7 @@ const subGd = (f: () => void) => {
 export const lookKey = (week: number, leagueId: string, f: { inId: string; outId: string | null }) => `${week}:${leagueId}:${f.inId}>${f.outId ?? "0"}`;
 
 export default function LineupDesk({
-  leagues,
+  leagues: leaguesIn,
   week,
   season,
   initialId,
@@ -184,6 +185,7 @@ export default function LineupDesk({
   // ?add=<id>&leagues=a,b,c (from "Where's he available"): only those leagues, each opening with + Add player on him.
   initialAdd?: { player: string; leagues: string[] } | null;
 }) {
+  const leagues = usePlayoffRows(leaguesIn, "id");
   const { pmap, refresh, refreshing, updatedAt, newsAt } = usePlayerMap();
   // "Mark: will play" (Lineups → Optimize's injury board): players you think are playing despite an Out tag this week.
   const { overrides } = useWillPlay(week);
@@ -230,7 +232,7 @@ export default function LineupDesk({
   const [addAll, setAddAll] = useState(false);
   // After adding a player with + Add player in one league: offer to queue him in every other league where he's free.
   const [justAdded, setJustAdded] = useState<{ pid: string; leagueId: string } | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(() => {
+  const [pickedId, setActiveId] = useState<string | null>(() => {
     if (initialId && leagues.some((l) => l.id === initialId)) return initialId;
     if (initialAdd) {
       const first = leagues.find((l) => initialAdd.leagues.includes(l.id));
@@ -242,6 +244,8 @@ export default function LineupDesk({
     }
     return leagues[0]?.id ?? null;
   });
+  // The open league can drop out of the list (site-wide "Playoffs only" switched on) — fall back to the first one left.
+  const activeId = pickedId && leagues.some((l) => l.id === pickedId) ? pickedId : (leagues[0]?.id ?? null);
   const listRef = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => Date.now());
   const [kick, setKick] = useState<Record<string, string> | null>(null);
@@ -850,7 +854,7 @@ export default function LineupDesk({
   if (leagues.length === 0) {
     return (
       <section className="sec">
-        <p className="hint">No in-season leagues with a synced roster yet.</p>
+        <p className="hint">{po.on ? "No playoff leagues to show. Turn off Playoffs only in the top menu to see every league." : "No in-season leagues with a synced roster yet."}</p>
       </section>
     );
   }
@@ -984,9 +988,9 @@ export default function LineupDesk({
       <button
         className={`chip-filter ${po.on ? "on" : ""}`}
         onClick={() => setPlayoffOnly(!po.on)}
-        title="Only leagues where you're in or still in contention for the playoffs (live Sleeper standings). Same switch as the trophy button in the top menu — it applies to the other tools too."
+        title="Only leagues where you're still in the playoffs. Same switch as the trophy button in the top menu — it applies to every page."
       >
-        Playoff leagues {po.on ? (po.loading ? `(checking ${po.progress.done}/${po.progress.total || "…"})` : `(${leagues.filter((l) => keepForPlayoffs(poMap, l.id)).length})`) : ""}
+        Playoffs only {po.on && !po.loading ? `(${leagues.length})` : ""}
       </button>
     </div>
     <div className="ld-qbkind" role="group" aria-label="Your waiver claims">

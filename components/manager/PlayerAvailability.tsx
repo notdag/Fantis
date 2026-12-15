@@ -8,6 +8,7 @@
 // guessed. Each available league has an Add / Claim button (owner, same day: "add an Add player / claim button … be able
 // to click drop down to see my current lineup … click on a player and it directs to set lineups") and a Lineup ▾ view of
 // your roster there; "Open on Set lineups" opens those leagues with + Add player already on him.
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getRosters } from "@/lib/sleeper";
@@ -288,7 +289,8 @@ function FreeCell({ r, total, checking, open, onToggle, onOpenPlayer }: { r: Boa
   );
 }
 
-export default function PlayerAvailability({ leagues, initialPlayer }: { leagues: AvailLeague[]; initialPlayer: string | null }) {
+export default function PlayerAvailability({ leagues: leaguesIn, initialPlayer }: { leagues: AvailLeague[]; initialPlayer: string | null }) {
+  const leagues = usePlayoffRows(leaguesIn, "id");
   const { pmap } = usePlayerMap();
   const [q, setQ] = useState("");
   const [playerId, setPlayerId] = useState<string | null>(initialPlayer);

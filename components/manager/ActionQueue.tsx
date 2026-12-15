@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { isSnoozed } from "@/lib/manager";
@@ -36,12 +37,13 @@ export interface ActionQueueRoster {
 const REPLACEABLE_TYPES = new Set(["injured_starter", "questionable_starter", "bye_starter"]);
 
 export default function ActionQueue({
-  items,
+  items: itemsIn,
   rosters,
 }: {
   items: ActionItem[];
   rosters: ActionQueueRoster[];
 }) {
+  const items = usePlayoffRows(itemsIn, "leagueId");
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     setMounted(true);

@@ -99,7 +99,7 @@ export interface BracketGame {
 export function bracketVerdict(bracket: BracketGame[], myRosterId: number): PlayoffVerdict {
   const inBracket = bracket.some((g) => g.t1 === myRosterId || g.t2 === myRosterId);
   if (!inBracket) return { state: "out", seed: null, remaining: 0, note: "Missed the playoffs." };
-  const lost = bracket.some((g) => g.l === myRosterId && !g.p);
+  const lost = bracket.some((g) => g.l === myRosterId && (!g.p || g.p === 1));
   if (lost) return { state: "out", seed: null, remaining: 0, note: "Knocked out of the title bracket." };
   const won = bracket.some((g) => g.w === myRosterId && g.p === 1);
   if (won) return { state: "out", seed: null, remaining: 0, note: "Champion — season over." };

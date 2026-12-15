@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useLeagueSelection, type Selection } from "@/lib/leagueSelection";
-import { keepForPlayoffs, setPlayoffOnly, usePlayoffScope } from "@/lib/usePlayoffStatus";
+import { keepForPlayoffs, usePlayoffScope } from "@/lib/usePlayoffStatus";
 
 // Narrowing a bulk tool to some leagues, from the URL:
 // - `?scope=selection` (the League Manager's "… for these" buttons): the leagues selected on /manager/teams.
@@ -39,16 +39,7 @@ export function useSelectionScope(): { on: boolean; selection: Selection; kind: 
 
 export function ScopeBanner({ shown, total, kind = "selection", playoff = false }: { shown: number; total: number; kind?: ScopeKind; playoff?: boolean }) {
   const pathname = usePathname();
-  if (kind === "playoff") {
-    return (
-      <div className="lmscope" role="status">
-        <span>
-          <b>Playoff leagues only:</b> showing the <b>{shown}</b> league{shown === 1 ? "" : "s"} where you&rsquo;re in or still in contention (of {total}).
-        </span>
-        <button type="button" className="linklike" onClick={() => setPlayoffOnly(false)}>Show every league</button>
-      </div>
-    );
-  }
+  if (kind === "playoff") return null; // the top-menu button / playoff strip already says it
   return (
     <div className="lmscope" role="status">
       <span>

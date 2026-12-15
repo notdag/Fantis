@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useMemo, useState } from "react";
 import { alertSeverityChipStyle, formatRelative, type ManagedHistoryAlert } from "@/lib/manager";
 import { IconCalendar, IconCheck, IconFlag } from "./MgrIcons";
@@ -36,7 +37,8 @@ const FILTERS: { key: "all" | Classification; label: string }[] = [
   { key: "snoozed", label: "Snoozed" },
 ];
 
-export default function AlertHistory({ alerts }: { alerts: ManagedHistoryAlert[] }) {
+export default function AlertHistory({ alerts: alertsIn }: { alerts: ManagedHistoryAlert[] }) {
+  const alerts = usePlayoffRows(alertsIn, "leagueId");
   const [filter, setFilter] = useState<"all" | Classification>("all");
 
   const summary = useMemo(() => {

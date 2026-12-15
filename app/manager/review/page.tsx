@@ -18,12 +18,9 @@ export default async function ReviewPage() {
       </section>
     );
   }
-  // Counts only (pure DB read); proposals and leagues load client-side.
+  // For the counts only (pure DB read); proposals and leagues load client-side.
   const now = new Date();
   const open = { resolvedAt: null, OR: [{ snoozedUntil: null }, { snoozedUntil: { lt: now } }] };
-  const [alertCount, actionRequired] = await Promise.all([
-    db.alert.count({ where: open }),
-    db.alert.count({ where: { ...open, severity: "action_required" } }),
-  ]);
-  return <ReviewQueue alertCount={alertCount} actionRequired={actionRequired} />;
+  const alerts = await db.alert.findMany({ where: open, select: { leagueId: true, severity: true } });
+  return <ReviewQueue alerts={alerts} />;
 }

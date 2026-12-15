@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import PlayerOps from "./PlayerOps";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -32,12 +33,13 @@ const OFFENSE_POS = new Set(["QB", "RB", "WR", "TE"]);
 type Status = "starting" | "bench" | "ir" | "not_rostered";
 
 export default function PlayerLeagues({
-  leagues,
+  leagues: leaguesIn,
   alertRefs,
 }: {
   leagues: PlayerLeagueRow[];
   alertRefs: PlayerAlertRef[];
 }) {
+  const leagues = usePlayoffRows(leaguesIn, "leagueId");
   const { pmap, loading: pmapLoading, error: pmapError, retry: retryPmap } = usePlayerMap();
 
   const [query, setQuery] = useState("");

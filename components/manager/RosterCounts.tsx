@@ -3,6 +3,7 @@
 // Roster counts (owner, 2026-10-28: "a page where i can filter for all leagues i have 3 QBs"). Every in-season league's
 // roster is read LIVE from Sleeper (cache-busted, 8 at a time, no database calls). Pick a position and a count; the list
 // shows the leagues that match, with those players, a Set lineups link and a Sleeper link. Read-only.
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getRosters } from "@/lib/sleeper";
@@ -28,7 +29,8 @@ interface Mine {
 const POSITIONS = ["QB", "RB", "WR", "TE", "K", "DEF"] as const;
 type Cmp = "eq" | "ge" | "le";
 
-export default function RosterCounts({ leagues }: { leagues: CountLeague[] }) {
+export default function RosterCounts({ leagues: leaguesIn }: { leagues: CountLeague[] }) {
+  const leagues = usePlayoffRows(leaguesIn, "id");
   const { pmap } = usePlayerMap();
   const [pos, setPos] = useState<string>("QB");
   const [n, setN] = useState(3);

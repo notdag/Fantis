@@ -4,6 +4,7 @@
 // every lineup, empty roster spots, and waivers. Steps tick themselves off when the data says they're done (nobody
 // left who can't play, no open spots); the rest you tick as you go — saved in this browser for the week. Every step
 // links straight to the tool that fixes it; nothing on this page changes anything on Sleeper.
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { usePlayerMap } from "@/lib/usePlayerMap";
@@ -59,7 +60,8 @@ function useTicks(key: string): [StepId[], (id: StepId) => void] {
   return [ticks, toggle];
 }
 
-export default function GameDay({ leagues, week, season }: { leagues: GameDayInput[]; week: number; season: string }) {
+export default function GameDay({ leagues: leaguesIn, week, season }: { leagues: GameDayInput[]; week: number; season: string }) {
+  const leagues = usePlayoffRows(leaguesIn, "id");
   const { pmap, refresh, refreshing, updatedAt, newsAt } = usePlayerMap();
   const [kick, setKick] = useState<Record<string, string> | null>(null);
   const [now, setNow] = useState(() => Date.now());

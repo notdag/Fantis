@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { classifyTransactions, type Claim, type Trade, type TradeSide } from "@/lib/inbox";
 import { runBulk, type BulkTask, type TaskStatus } from "@/lib/bulkRun";
@@ -76,7 +77,12 @@ const ACTION_LABEL: Record<Action["kind"], string> = {
   cancelClaim: "Cancel claim",
 };
 
-export default function InboxManager({ leagues, completedTrades, leagueTrades = [] }: { leagues: InboxLeague[]; completedTrades: CompletedTrade[]; leagueTrades?: LeagueTrade[] }) {
+const NO_TRADES: LeagueTrade[] = [];
+
+export default function InboxManager({ leagues: leaguesIn, completedTrades: completedTradesIn, leagueTrades: leagueTradesIn = NO_TRADES }: { leagues: InboxLeague[]; completedTrades: CompletedTrade[]; leagueTrades?: LeagueTrade[] }) {
+  const leagues = usePlayoffRows(leaguesIn, "id");
+  const leagueTrades = usePlayoffRows(leagueTradesIn, "leagueId");
+  const completedTrades = usePlayoffRows(completedTradesIn, "leagueId");
   const [token, setToken] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("incoming");
   const { pmap } = usePlayerMap();

@@ -4,6 +4,7 @@
 // league's matchup this week, read live from Sleeper (cache-busted, no database): score now, what each side's starters are
 // still projected to add, how many players are left, and a live win chance (lib/liveScore.ts — an estimate). Refreshes
 // itself every 90s while games are on and this tab is visible. Read-only: fixes link to Set lineups.
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getMatchups } from "@/lib/sleeper";
@@ -79,7 +80,8 @@ const STATUS_LABEL: Record<LiveStatus, string> = {
   upcoming: "Not started",
 };
 
-export default function LiveScores({ leagues, week, season }: { leagues: LiveLeague[]; week: number; season: string }) {
+export default function LiveScores({ leagues: leaguesIn, week, season }: { leagues: LiveLeague[]; week: number; season: string }) {
+  const leagues = usePlayoffRows(leaguesIn, "id");
   const { pmap } = usePlayerMap();
   const [env, setEnv] = useState<Env | null>(null);
   const [states, setStates] = useState<Record<string, GameStateLite> | null>(null);

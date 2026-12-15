@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -81,11 +82,11 @@ function computePlayoffPct(
 
 export default function ManagerDashboard({
   accounts,
-  leagues,
+  leagues: leaguesIn,
   lastRun,
   draftsByLeague,
   automationLastPingAt,
-  rosters,
+  rosters: rostersIn,
   leagueRostersByLeague,
   currentWeek,
   part = "all",
@@ -109,6 +110,8 @@ export default function ManagerDashboard({
   leagueRostersByLeague: Record<string, LeagueRosterRow[]>;
   currentWeek: number;
 }) {
+  const leagues = usePlayoffRows(leaguesIn, "id");
+  const rosters = usePlayoffRows(rostersIn, "leagueId");
   // Shared guard for every Date.now()-dependent render below
   // (automationConnected, formatRelative, formatUpcoming) —
   // each of those differs between the server render and the client

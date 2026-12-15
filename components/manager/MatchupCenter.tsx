@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useMemo, useState } from "react";
 import { IconArrowUp, IconArrowDown, IconFlag, IconCheck, IconUsers } from "./MgrIcons";
 import { PageHead } from "./PageHead";
@@ -36,7 +37,8 @@ function Margin({ value }: { value: number | null }) {
 // projection shown as a muted secondary line — never a Fantis-computed
 // win probability or prediction. "Leading"/"Trailing" describes the score
 // as synced right now, not a forecast of the final result.
-export default function MatchupCenter({ rows }: { rows: MatchupCenterRow[] }) {
+export default function MatchupCenter({ rows: rowsIn }: { rows: MatchupCenterRow[] }) {
+  const rows = usePlayoffRows(rowsIn, "leagueId");
   const [sortBy, setSortBy] = useState<SortKey>("margin");
   const [trailingOnly, setTrailingOnly] = useState(false);
 

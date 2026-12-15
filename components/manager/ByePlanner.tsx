@@ -1,5 +1,6 @@
 "use client";
 
+import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useEffect, useMemo, useState } from "react";
 import { getState, currentProjectionWeek } from "@/lib/sleeper";
 import { posChipStyle } from "@/lib/players";
@@ -17,7 +18,8 @@ export interface ByeLeagueRow {
   players: string[];
 }
 
-export default function ByePlanner({ leagues }: { leagues: ByeLeagueRow[] }) {
+export default function ByePlanner({ leagues: leaguesIn }: { leagues: ByeLeagueRow[] }) {
+  const leagues = usePlayoffRows(leaguesIn, "leagueId");
   const { pmap, loading: pmapLoading, error: pmapError, retry: retryPmap } = usePlayerMap();
   const [currentWeek, setCurrentWeek] = useState<number | null>(null);
   const [stateError, setStateError] = useState(false);
