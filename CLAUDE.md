@@ -3622,3 +3622,4 @@ Once playoffs start Sleeper moves leagues one by one from `in_season` to **`post
 `LineupDesk.tsx` (`onlyTe1` / `tesOf`): chip after Only 1 QB — leagues with one TE or none on the active roster (IR spots not counted), from live rosters. Combines with every filter, reset by Clear filters, not remembered; rows name the TE and his injury tag. Real data: 26 of 117 playoff leagues.
 - **Released (2026-12-15)** post_season fix, Only 1 TE and Missed Tuesday as production deployment `fantis-fjvzmzof8` (meta `release=fantis-v2-post-season`). Don't roll back past this one during the playoffs: older builds hide every post_season league.
 - The temporary "Missed Tuesday" filter in that release was removed at the owner's request (2026-12-15).
+- **Released (2026-12-15)** that removal as production deployment `fantis-dwyvob9uy` (meta `release=fantis-v2-remove-missed`). Rollback target: `fantis-fjvzmzof8-ayeitsdaryl-5976s-projects.vercel.app`.
