@@ -1,3 +1,4 @@
+import { LIVE_WHERE, isLiveLeague } from "@/lib/leagueStatus";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isValidToken } from "@/lib/adminAuth";
@@ -13,11 +14,11 @@ export async function GET() {
   if (!isValidToken(store.get(ADMIN_COOKIE)?.value)) return NextResponse.json({ error: "Not authorized." }, { status: 401 });
   const [leagues, mine] = await Promise.all([
     db.league.findMany({ select: { id: true, name: true, status: true, settings: true } }),
-    db.roster.findMany({ where: { league: { status: "in_season" } }, select: { leagueId: true, rosterId: true } }),
+    db.roster.findMany({ where: { league: { status: LIVE_WHERE } }, select: { leagueId: true, rosterId: true } }),
   ]);
   const rid = new Map(mine.map((r) => [r.leagueId, r.rosterId]));
   const out = leagues
-    .filter((l) => l.status === "in_season" && rid.has(l.id))
+    .filter((l) => isLiveLeague(l.status) && rid.has(l.id))
     .map((l) => {
       const s = (l.settings ?? {}) as Record<string, unknown>;
       const inner = (s.settings ?? {}) as Record<string, unknown>;

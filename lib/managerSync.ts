@@ -9,6 +9,7 @@
 // per-league batched closure that already fetches settings, rather than a
 // second pass — a second pass would either re-chunk for no benefit or lose
 // the deliberate batch-of-10 concurrency control below.
+import { isLiveLeague } from "./leagueStatus";
 import {
   getLeagues,
   getLeagueRaw,
@@ -408,7 +409,7 @@ export async function syncAccount(
           rosterOkIds.push(lg.league_id);
         }
 
-        if (myRoster && lg.status === "in_season") {
+        if (myRoster && isLiveLeague(lg.status)) {
           // This week's matchup, the past-week backfill and this week's transactions are independent — run together.
           await Promise.all([
           (async () => {

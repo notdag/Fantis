@@ -48,7 +48,7 @@ export const STATE_LABEL: Record<AvailState, string> = {
 export interface CcLeague {
   id: string;
   name: string;
-  status: string; // Sleeper's own: pre_draft | drafting | in_season | complete
+  status: string; // Sleeper's own: pre_draft | drafting | in_season | post_season | complete
   settings: unknown; // slimmed raw GET /league/{id} JSON
   rosterId: number; // my roster_id in this league
   ownerId: string; // my Sleeper user_id (the roster's owner_id must match)

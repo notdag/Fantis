@@ -33,7 +33,7 @@ interface Loaded {
 // while the shell already has it. Also kept in sessionStorage so a reload doesn't start over. Older than TTL → refreshed
 // in the background while the last answer stays in use.
 const TTL = 10 * 60_000;
-const SS_KEY = "fantis_playoff_status_v3";
+const SS_KEY = "fantis_playoff_status_v4";
 const SS_MAX = 2 * 3600_000;
 interface Store {
   data: Loaded | null;

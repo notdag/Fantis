@@ -1,5 +1,6 @@
 "use client";
 
+import { isLiveLeague } from "@/lib/leagueStatus";
 import { ScopeBanner, useSelectionScope } from "./SelectionScope";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -302,7 +303,7 @@ export default function LineupManager({
   const liveTargets = useMemo(
     () =>
       allLeagues
-        .filter((l) => l.roster && l.league.status === "in_season")
+        .filter((l) => l.roster && isLiveLeague(l.league.status))
         .map((l) => ({ leagueId: l.league.id, rosterId: l.roster!.rosterId })),
     [allLeagues]
   );

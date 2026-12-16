@@ -1,3 +1,4 @@
+import { isLiveLeague } from "@/lib/leagueStatus";
 import type { Metadata } from "next";
 import InboxManager, { type InboxLeague, type CompletedTrade } from "@/components/manager/InboxManager";
 import type { LeagueTrade } from "@/components/manager/AllLeagueTrades";
@@ -80,7 +81,7 @@ export default async function InboxPage() {
   // "All league trades" tab. Same synced rows, no extra query.
   const leagueById = new Map(leagues.map((l) => [l.id, l]));
   const allTrades: LeagueTrade[] = tradeRows
-    .filter((t) => t.league.status === "in_season" && leagueById.has(t.leagueId))
+    .filter((t) => isLiveLeague(t.league.status) && leagueById.has(t.leagueId))
     .map((t) => {
       const lg = leagueById.get(t.leagueId)!;
       return {

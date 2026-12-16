@@ -1,5 +1,6 @@
 "use client";
 
+import { isLiveLeague } from "@/lib/leagueStatus";
 import { getPairedMatchups, playoffRules } from "@/lib/playoffPairing";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getProjections, getRawProjections, getRosters, getState, getTransactions } from "@/lib/sleeper";
@@ -309,7 +310,7 @@ export default function CommandCenterAI({ leagues, permission, onProposalsSaved 
     }
   };
 
-  const eligible = leagues.filter((l) => l.status === "in_season" && !l.bestBall).length;
+  const eligible = leagues.filter((l) => isLiveLeague(l.status) && !l.bestBall).length;
 
   return (
     <section className="sec" style={{ paddingTop: 12 }}>

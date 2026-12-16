@@ -1,3 +1,4 @@
+import { LIVE_WHERE } from "@/lib/leagueStatus";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isValidToken } from "@/lib/adminAuth";
@@ -42,7 +43,7 @@ export default async function AdminPage() {
   let exposureLeagues = 0;
   if (authed) {
     const rosters = await db.roster.findMany({
-      where: { league: { status: "in_season" } },
+      where: { league: { status: LIVE_WHERE } },
       select: { players: true, league: { select: { settings: true } } },
     });
     for (const r of rosters) {

@@ -1,3 +1,4 @@
+import { LIVE_WHERE } from "@/lib/leagueStatus";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isValidToken } from "@/lib/adminAuth";
@@ -23,7 +24,7 @@ export async function GET(req: Request) {
   const playerId = new URL(req.url).searchParams.get("playerId") ?? "";
   if (!/^\d{1,10}$|^[A-Z]{2,3}$/.test(playerId)) return NextResponse.json({ error: "Bad playerId." }, { status: 400 });
 
-  const leagues = await db.league.findMany({ where: { status: "in_season" }, select: { id: true, name: true, settings: true }, orderBy: { name: "asc" } });
+  const leagues = await db.league.findMany({ where: { status: LIVE_WHERE }, select: { id: true, name: true, settings: true }, orderBy: { name: "asc" } });
   const ids = leagues.map((l) => l.id);
   const [mine, others, drops] = await Promise.all([
     db.roster.findMany({ where: { leagueId: { in: ids } }, select: { leagueId: true, rosterId: true, players: true, starters: true, reserve: true } }),

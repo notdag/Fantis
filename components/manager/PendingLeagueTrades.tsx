@@ -8,6 +8,7 @@
 // Sleeper lists you as commissioner (is_owner), those can be pushed through: two clicks, then
 // process_transaction, then a re-read — success is only reported once Sleeper shows the trade complete.
 
+import { isLiveLeague } from "@/lib/leagueStatus";
 import { useMemo, useState } from "react";
 import { fetchLeagueTrades, processTransaction, type RawTransaction } from "@/lib/sleeperWrite";
 import { decodeJwtUnverified } from "@/lib/sleeperToken";
@@ -65,7 +66,7 @@ async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<void>) {
 }
 
 export default function PendingLeagueTrades({ leagues, token, pmap }: { leagues: PendingLeague[]; token: string | null; pmap: PlayerMap | null }) {
-  const inSeason = useMemo(() => leagues.filter((l) => l.status === "in_season"), [leagues]);
+  const inSeason = useMemo(() => leagues.filter((l) => isLiveLeague(l.status)), [leagues]);
   const [results, setResults] = useState<LeagueResult[] | null>(null);
   const [scanning, setScanning] = useState(false);
   const [progress, setProgress] = useState(0);

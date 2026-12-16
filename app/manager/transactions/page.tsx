@@ -1,3 +1,4 @@
+import { LIVE_WHERE } from "@/lib/leagueStatus";
 import type { Metadata } from "next";
 import TransactionFeed from "@/components/manager/TransactionFeed";
 import { db } from "@/lib/db";
@@ -43,9 +44,9 @@ export default async function TransactionsPage() {
           include: { league: { select: { name: true } } },
         })
       : Promise.resolve([]),
-    db.league.count({ where: { status: "in_season" } }),
+    db.league.count({ where: { status: LIVE_WHERE } }),
     db.roster.findMany({
-      where: { league: { status: "in_season" } },
+      where: { league: { status: LIVE_WHERE } },
       select: { leagueId: true, rosterId: true, league: { select: { name: true } } },
     }),
   ]);

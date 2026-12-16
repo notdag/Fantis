@@ -1,3 +1,4 @@
+import { LIVE_WHERE } from "@/lib/leagueStatus";
 import type { Metadata } from "next";
 import OpenSpots from "@/components/manager/OpenSpots";
 import { db } from "@/lib/db";
@@ -24,7 +25,7 @@ export default async function OpenSpotsPage() {
 
   const [leagueRows, rosterRows] = await Promise.all([
     db.league.findMany({
-      where: { status: "in_season" },
+      where: { status: LIVE_WHERE },
       select: {
         id: true,
         accountId: true,

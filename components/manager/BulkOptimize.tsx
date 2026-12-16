@@ -1,5 +1,6 @@
 "use client";
 
+import { isLiveLeague } from "@/lib/leagueStatus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { getProjections, getRawProjections } from "@/lib/sleeper";
@@ -111,7 +112,7 @@ export default function BulkOptimize({
   const overLimit = useMemo(
     () =>
       allLeagues
-        .filter((l) => l.roster && l.league.status === "in_season" && l.rosterPositions.length > 0)
+        .filter((l) => l.roster && isLiveLeague(l.league.status) && l.rosterPositions.length > 0)
         .map((l) => ({ l, over: l.roster!.players.length - l.roster!.reserve.length - l.rosterPositions.length }))
         .filter((x) => x.over > 0)
         .sort((a, b) => b.over - a.over),
@@ -457,7 +458,7 @@ export default function BulkOptimize({
     };
     const res: { leagueId: string; leagueName: string; notes: string[] }[] = [];
     for (const l of leagues) {
-      if (!l.roster || l.league.status !== "in_season") continue;
+      if (!l.roster || !isLiveLeague(l.league.status)) continue;
       const slotCodes = buildStartingSlots(l.rosterPositions).map((s) => s.code);
       if (slotCodes.length === 0) continue;
       const key = scoringKey(l.league.settings);

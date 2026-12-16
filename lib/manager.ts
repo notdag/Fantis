@@ -187,6 +187,7 @@ const STATUS_COLOR: Record<string, string> = {
   pre_draft: "var(--dim)",
   drafting: "var(--amber)",
   in_season: "var(--mint)",
+  post_season: "var(--mint)",
   complete: "var(--muted)",
 };
 
@@ -210,6 +211,8 @@ export function statusLabel(status: string): string {
       return "Drafting";
     case "in_season":
       return "In season";
+    case "post_season":
+      return "Playoffs";
     case "complete":
       return "Complete";
     default:

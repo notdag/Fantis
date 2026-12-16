@@ -1,3 +1,4 @@
+import { LIVE_WHERE } from "@/lib/leagueStatus";
 import type { Metadata } from "next";
 import WaiverAssistant from "@/components/manager/WaiverAssistant";
 import { db } from "@/lib/db";
@@ -28,7 +29,7 @@ export default async function WaiverPage() {
   // real waivers the same way). Same filter Lineups/Open Spots already use.
   const [leagueRows, rosterRows, leagueRosterRows, waiverHistoryRows] = await Promise.all([
     db.league.findMany({
-      where: { status: "in_season" },
+      where: { status: LIVE_WHERE },
       select: {
         id: true,
         accountId: true,

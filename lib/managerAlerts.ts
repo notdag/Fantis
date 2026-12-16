@@ -8,6 +8,7 @@
 //   - /out|doubtful|ir/i.test(entry.inj), the exact regex already used in
 //     components/Portfolio.tsx for "is this player effectively unavailable".
 //   - BYE_WEEKS_2026 (lib/byeWeeks.ts), real hand-checked bye data.
+import { isLiveLeague } from "./leagueStatus";
 import { buildStartingSlots } from "./rosterSlots";
 import { BYE_WEEKS_2026 } from "./byeWeeks";
 import type { PlayerMap } from "./types";
@@ -53,7 +54,7 @@ export interface ComputeAlertsInput {
 
 export function computeAlerts(input: ComputeAlertsInput): ComputedAlert[] {
   const alerts: ComputedAlert[] = [];
-  if (input.leagueStatus === "in_season") {
+  if (isLiveLeague(input.leagueStatus)) {
     alerts.push(...checkEmptySlots(input));
     alerts.push(...checkInjuredStarters(input));
     alerts.push(...checkQuestionableStarters(input));

@@ -1,3 +1,4 @@
+import { LIVE_WHERE } from "./leagueStatus";
 import { after } from "next/server";
 import { db } from "@/lib/db";
 import { isBestBall } from "@/lib/manager";
@@ -9,7 +10,7 @@ import { computeMovers, type FcRow, type MarketLeague } from "@/lib/marketMovers
 export async function loadMarket(only?: Set<string>) {
   const { byLeague, keys } = await leagueFormats();
   const [leagueRows, myRosters, teams, valueRows, fetches] = await Promise.all([
-    db.league.findMany({ where: { status: "in_season" }, select: { id: true, settings: true } }),
+    db.league.findMany({ where: { status: LIVE_WHERE }, select: { id: true, settings: true } }),
     db.roster.findMany({ select: { leagueId: true, players: true } }),
     db.leagueRoster.findMany({ select: { leagueId: true, players: true } }),
     db.fantasyCalcValue.findMany({

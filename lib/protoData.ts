@@ -1,5 +1,6 @@
 // Command Center home data — one server-side read of already-synced data (no Sleeper calls) shaped for the
 // Week, Triage and Portfolio views. Read-only; nothing here writes anywhere.
+import { LIVE_WHERE } from "./leagueStatus";
 import { db } from "@/lib/db";
 import { isBestBall, rosterPositionsFromSettings, waiverBudget } from "@/lib/manager";
 import { irSlots } from "@/lib/bulkPlan";
@@ -87,7 +88,7 @@ const tagOf = (name: string) => {
 
 export async function loadProtoData(): Promise<ProtoData> {
   const [leagueRows, rosterRows, leagueRosterRows, matchupRows, alertRows, planRows] = await Promise.all([
-    db.league.findMany({ where: { status: "in_season" }, select: { id: true, name: true, season: true, settings: true, lastSyncedAt: true }, orderBy: { name: "asc" } }),
+    db.league.findMany({ where: { status: LIVE_WHERE }, select: { id: true, name: true, season: true, settings: true, lastSyncedAt: true }, orderBy: { name: "asc" } }),
     db.roster.findMany({ select: { leagueId: true, rosterId: true, wins: true, losses: true, ties: true, fpts: true, starters: true, players: true, reserve: true, faabUsed: true } }),
     db.leagueRoster.findMany({ select: { leagueId: true, rosterId: true, wins: true, losses: true, ties: true, fpts: true } }),
     db.matchup.findMany({ select: { leagueId: true, week: true, myPoints: true, opponentPoints: true, opponentTeamName: true, myProjPoints: true, opponentProjPoints: true }, orderBy: { week: "desc" } }),

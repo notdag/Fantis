@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { isLiveLeague } from "../lib/leagueStatus";
 import { pairByBracket, playoffRules } from "../lib/playoffPairing";
 import { regularSeasonVerdict, applyWeek, bracketVerdict, weekResults, type TeamRecord } from "../lib/playoffStatus";
 let n = 0, f = 0;
@@ -52,4 +54,10 @@ ok(bracketVerdict(PB, 1, 1).bye === true && bracketVerdict(PB, 4, 1).bye === fal
 const FIN = [{ r: 3, m: 6, t1: 1, t2: 2, w: 1, l: 2, p: 1 }];
 ok(bracketVerdict(FIN, 2).state === "out", "lost the final → out");
 ok(playoffRules({ settings: { playoff_week_start: 15 } }).start === 15 && playoffRules({ playoff_week_start: 15 }).start === 15, "rules from either shape");
+// Sleeper moves leagues to "post_season" during the playoffs; they must still count as live everywhere.
+ok(isLiveLeague("in_season") && isLiveLeague("post_season"), "in_season and post_season are live");
+ok(!isLiveLeague("complete") && !isLiveLeague("pre_draft") && !isLiveLeague(null), "others are not");
+const walk = (d: string): string[] => readdirSync(d).flatMap((x) => { const q = d + "/" + x; return statSync(q).isDirectory() ? walk(q) : /\.tsx?$/.test(q) ? [q] : []; });
+const bad = ["app", "components", "lib"].flatMap(walk).filter((x) => /(===|!==|status:)\s*"in_season"/.test(readFileSync(x, "utf8")));
+ok(bad.length === 0, "nothing compares to in_season alone: " + bad.join(", "));
 console.log(`${n - f}/${n} passed`); if (f) process.exit(1);

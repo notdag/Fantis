@@ -1,5 +1,6 @@
 "use client";
 
+import { isLiveLeague } from "@/lib/leagueStatus";
 import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -151,11 +152,11 @@ export default function MyTeams({ teams: teamsIn }: { teams: MyTeamRow[] }) {
         (recordFilter === "all" || recordOf(t) === recordFilter) &&
         (!exact || recLabel(t) === exact) &&
         (statusFilter === "all" ||
-          (statusFilter === "active" && t.status === "in_season" && !t.bestBall) ||
+          (statusFilter === "active" && isLiveLeague(t.status) && !t.bestBall) ||
           (statusFilter === "attention" && t.alertCount > 0) ||
           (statusFilter === "bestball" && t.bestBall) ||
-          (statusFilter === "stale" && t.status === "in_season" && syncAge(t.lastSyncedAt, now).stale) ||
-          (statusFilter === "other" && t.status !== "in_season"))
+          (statusFilter === "stale" && isLiveLeague(t.status) && syncAge(t.lastSyncedAt, now).stale) ||
+          (statusFilter === "other" && !isLiveLeague(t.status)))
     );
   }, [teams, query, groupFilter, pinnedOnly, favorites, statusFilter, selOnly, selection, now, recordFilter, exact]);
   // One chip per exact record you actually have (4-0, 3-1 … 0-4), best first.
@@ -204,11 +205,11 @@ export default function MyTeams({ teams: teamsIn }: { teams: MyTeamRow[] }) {
   const statusCounts = useMemo(() => {
     const c: Record<StatusFilter, number> = { all: teams.length, active: 0, attention: 0, bestball: 0, stale: 0, other: 0 };
     for (const t of teams) {
-      if (t.status === "in_season" && !t.bestBall) c.active++;
+      if (isLiveLeague(t.status) && !t.bestBall) c.active++;
       if (t.alertCount > 0) c.attention++;
       if (t.bestBall) c.bestball++;
-      if (t.status === "in_season" && syncAge(t.lastSyncedAt, now).stale) c.stale++;
-      if (t.status !== "in_season") c.other++;
+      if (isLiveLeague(t.status) && syncAge(t.lastSyncedAt, now).stale) c.stale++;
+      if (!isLiveLeague(t.status)) c.other++;
     }
     return c;
   }, [teams, now]);
@@ -257,7 +258,7 @@ export default function MyTeams({ teams: teamsIn }: { teams: MyTeamRow[] }) {
       losses += t.losses ?? 0;
       ties += t.ties ?? 0;
       if (t.alertCount > 0) needAttention += 1;
-      if (t.status === "in_season") inSeason += 1;
+      if (isLiveLeague(t.status)) inSeason += 1;
       const rank = rankByLeague.get(t.leagueId);
       if (rank?.rank != null) {
         ranked += 1;
@@ -521,10 +522,10 @@ export default function MyTeams({ teams: teamsIn }: { teams: MyTeamRow[] }) {
                 >
                   <IconStar width={16} height={16} fill={isFavorite(t.leagueId) ? "currentColor" : "none"} />
                 </button>
-                <LeagueQuick leagueId={t.leagueId} lineup={t.status === "in_season" && !t.bestBall} />
+                <LeagueQuick leagueId={t.leagueId} lineup={isLiveLeague(t.status) && !t.bestBall} />
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span className="tname" style={{ display: "block" }}>{t.leagueName}</span>
-                  <span className="portmeta" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontWeight: 400, color: age.stale && t.status === "in_season" ? "var(--red)" : undefined }}>
+                  <span className="portmeta" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontWeight: 400, color: age.stale && isLiveLeague(t.status) ? "var(--red)" : undefined }}>
                     <span>
                       {age.text}
                       {t.bestBall ? " · best ball" : ""}

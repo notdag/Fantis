@@ -1,3 +1,4 @@
+import { LIVE_WHERE } from "@/lib/leagueStatus";
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import { lineupWeek } from "@/lib/weekClock";
@@ -23,7 +24,7 @@ export default async function SetLineupPage({ searchParams }: { searchParams: Pr
   }
   const [leagueRows, rosterRows, state] = await Promise.all([
     db.league.findMany({
-      where: { status: "in_season" },
+      where: { status: LIVE_WHERE },
       select: { id: true, name: true, settings: true, group: true, accountId: true },
       orderBy: { name: "asc" },
     }),

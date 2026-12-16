@@ -1,3 +1,4 @@
+import { LIVE_WHERE } from "@/lib/leagueStatus";
 import type { Metadata } from "next";
 import PlayoffOdds, { type PoLeague } from "@/components/manager/PlayoffOdds";
 import { db } from "@/lib/db";
@@ -28,7 +29,7 @@ export default async function PlayoffsPage() {
   }
   const [myRosters, leagueRows, teamRows] = await Promise.all([
     db.roster.findMany({ select: { leagueId: true, rosterId: true } }),
-    db.league.findMany({ where: { status: "in_season" }, select: { id: true, name: true, group: true, settings: true }, orderBy: { name: "asc" } }),
+    db.league.findMany({ where: { status: LIVE_WHERE }, select: { id: true, name: true, group: true, settings: true }, orderBy: { name: "asc" } }),
     db.leagueRoster.findMany({ select: { leagueId: true, rosterId: true, players: true, wins: true, losses: true, ties: true, fpts: true, teamName: true } }),
   ]);
   const myRosterBy = new Map(myRosters.map((r) => [r.leagueId, r.rosterId]));

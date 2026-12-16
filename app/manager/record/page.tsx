@@ -1,3 +1,4 @@
+import { LIVE_WHERE } from "@/lib/leagueStatus";
 import type { Metadata } from "next";
 import WeeklyRecord from "@/components/manager/WeeklyRecord";
 import { db } from "@/lib/db";
@@ -26,7 +27,7 @@ export default async function RecordPage() {
   // Pure DB read, no Sleeper call. Same per-week results as Leagues & record (lib/weeklyRecords.ts): finished weeks
   // only, opponent's final score, fake 0-point rows skipped.
   const [leagueRows, weeksByLeague] = await Promise.all([
-    db.league.findMany({ where: { status: "in_season" }, select: { id: true, name: true, settings: true, group: true }, orderBy: { name: "asc" } }),
+    db.league.findMany({ where: { status: LIVE_WHERE }, select: { id: true, name: true, settings: true, group: true }, orderBy: { name: "asc" } }),
     loadWeeklyResults(),
   ]);
 

@@ -1,3 +1,4 @@
+import { LIVE_WHERE } from "@/lib/leagueStatus";
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import { liveWeekNow } from "@/lib/weekClock";
@@ -22,7 +23,7 @@ export default async function LivePage() {
     );
   }
   const [leagueRows, rosterRows, teamRows, state] = await Promise.all([
-    db.league.findMany({ where: { status: "in_season" }, select: { id: true, name: true, settings: true, accountId: true }, orderBy: { name: "asc" } }),
+    db.league.findMany({ where: { status: LIVE_WHERE }, select: { id: true, name: true, settings: true, accountId: true }, orderBy: { name: "asc" } }),
     db.roster.findMany({ select: { leagueId: true, rosterId: true } }),
     db.leagueRoster.findMany({ select: { leagueId: true, rosterId: true, teamName: true } }),
     getStateCached(),

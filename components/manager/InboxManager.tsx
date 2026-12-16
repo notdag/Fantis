@@ -1,5 +1,6 @@
 "use client";
 
+import { isLiveLeague } from "@/lib/leagueStatus";
 import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { classifyTransactions, type Claim, type Trade, type TradeSide } from "@/lib/inbox";
@@ -90,7 +91,7 @@ export default function InboxManager({ leagues: leaguesIn, completedTrades: comp
   const fcValues = useFantasyCalcValues();
 
   const eligible = useMemo(
-    () => leagues.filter((l) => l.status === "in_season" && !isBestBall(l.settings)),
+    () => leagues.filter((l) => isLiveLeague(l.status) && !isBestBall(l.settings)),
     [leagues]
   );
   const leagueById = useMemo(() => new Map(leagues.map((l) => [l.id, l])), [leagues]);

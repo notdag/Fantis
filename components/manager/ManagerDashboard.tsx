@@ -1,5 +1,6 @@
 "use client";
 
+import { isLiveLeague } from "@/lib/leagueStatus";
 import { usePlayoffRows } from "@/lib/usePlayoffStatus";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -514,7 +515,7 @@ export default function ManagerDashboard({
   const portfolioComposition = useMemo(() => {
     let activeLeagues = 0, upcomingDrafts = 0, completedDrafts = 0;
     for (const lg of leagues) {
-      if (lg.status === "in_season") activeLeagues += 1;
+      if (isLiveLeague(lg.status)) activeLeagues += 1;
       const draft = draftsByLeague[lg.id];
       if (draft) {
         if (draft.status === "complete") completedDrafts += 1;

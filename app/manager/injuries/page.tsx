@@ -1,3 +1,4 @@
+import { LIVE_WHERE } from "@/lib/leagueStatus";
 import type { Metadata } from "next";
 import InjuryReport from "@/components/manager/InjuryReport";
 import { db } from "@/lib/db";
@@ -22,7 +23,7 @@ export default async function InjuriesPage() {
   }
 
   const [leagueRows, rosterRows] = await Promise.all([
-    db.league.findMany({ where: { status: "in_season" }, orderBy: { name: "asc" } }),
+    db.league.findMany({ where: { status: LIVE_WHERE }, orderBy: { name: "asc" } }),
     db.roster.findMany(),
   ]);
 

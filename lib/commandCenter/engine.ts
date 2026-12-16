@@ -4,6 +4,7 @@
 // in lib/commandCenter, and an instruction that sounds like a change
 // ("add him", "drop Player A everywhere") is answered with a refusal and a
 // PREVIEW of what a later phase could propose.
+import { isLiveLeague } from "../leagueStatus";
 import { kickoffSlot } from "../kickoffSlot";
 import { buildActivateIrPlan, buildIrPlan, irAllowed, irSlots, SEVERITY, type DropRank, type PlanLeague } from "../bulkPlan";
 import { classifyPlayer, positionEligible, rosterPositions, activeCount } from "./classify";
@@ -237,9 +238,9 @@ async function scanAll(
   const now = env.now ?? (() => Date.now());
   const started = now();
   const all = env.tools.get_my_leagues();
-  const scope = all.filter((l) => l.status === "in_season" && !l.bestBall);
+  const scope = all.filter((l) => isLiveLeague(l.status) && !l.bestBall);
   const excludedBestBall = all.filter((l) => l.bestBall).length;
-  const excludedNotInSeason = all.filter((l) => !l.bestBall && l.status !== "in_season").length;
+  const excludedNotInSeason = all.filter((l) => !l.bestBall && !isLiveLeague(l.status)).length;
 
   const snaps: LeagueSnapshot[] = new Array(scope.length);
   let done = 0;
@@ -2512,7 +2513,7 @@ async function scanMatchups(
   const now = env.now ?? (() => Date.now());
   const started = now();
   const all = env.tools.get_my_leagues();
-  const scope = all.filter((l) => l.status === "in_season" && !l.bestBall);
+  const scope = all.filter((l) => isLiveLeague(l.status) && !l.bestBall);
   const rows: MatchupRow[] = new Array(scope.length);
   let done = 0;
   let failed = 0;
@@ -2568,7 +2569,7 @@ async function scanMatchups(
     failedLeagues: bad.map((r) => ({ id: r.leagueId, name: r.leagueName, error: r.warnings[0] ?? "unknown error" })),
     partialLeagues: [],
     excludedBestBall: all.filter((l) => l.bestBall).length,
-    excludedNotInSeason: all.filter((l) => !l.bestBall && l.status !== "in_season").length,
+    excludedNotInSeason: all.filter((l) => !l.bestBall && !isLiveLeague(l.status)).length,
     durationMs: now() - started,
     fetchedAt: started,
   });

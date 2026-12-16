@@ -1,5 +1,6 @@
 "use client";
 
+import { isLiveLeague } from "@/lib/leagueStatus";
 import { useEffect, useMemo, useState } from "react";
 import { getProjections } from "@/lib/sleeper";
 import { scoringKey } from "@/lib/scoringKey";
@@ -68,7 +69,7 @@ export default function TopPlayersWatch({
   const rows = useMemo(() => {
     if (!pmap || !ranks) return null;
     const watchLeagues = leagues
-      .filter((l) => l.roster && l.league.status === "in_season")
+      .filter((l) => l.roster && isLiveLeague(l.league.status))
       .map((l) => ({
         leagueId: l.league.id,
         leagueName: l.league.name,

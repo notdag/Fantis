@@ -1,5 +1,6 @@
 "use client";
 
+import { isLiveLeague } from "@/lib/leagueStatus";
 import SeasonOutlook from "./SeasonOutlook";
 import SleeperLineup from "./SleeperLineup";
 import { useEffect, useState } from "react";
@@ -129,7 +130,7 @@ export default function LeagueTeam({
   return (
     <>
       <LeagueIdentityBar league={league} myTeamName={myTeamName} />
-      {roster && season && week && league.status === "in_season" && (
+      {roster && season && week && isLiveLeague(league.status) && (
         <section className="sec">
           <SleeperLineup
             league={{ id: league.id, name: league.name, rosterId: roster.rosterId, rosterPositions, settings: league.settings, starters: roster.starters, players: roster.players, reserve: roster.reserve }}
