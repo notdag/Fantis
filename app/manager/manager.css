@@ -2784,3 +2784,7 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .cbs-compact .po-note{display:flex}
 @media (max-width:768px){.po-note{display:flex}}
 .po-gate p{display:flex;align-items:center;gap:10px;color:var(--muted)}
+/* Playoffs only: all / playing / bye (weeks with playoff byes) */
+.po-note.has-views{display:flex}
+.po-views{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ldk-side .po-views,.ldk-mobtools .po-views{margin-top:6px}

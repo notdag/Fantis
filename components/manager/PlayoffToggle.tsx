@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment } from "react";
-import { setPlayoffOnly, usePlayoffScope } from "@/lib/usePlayoffStatus";
+import { setPlayoffOnly, setPlayoffView, usePlayoffScope } from "@/lib/usePlayoffStatus";
 
 // Site-wide "Playoffs only" switch (owner, 2026-12-14: "a button to only filter for playoffs for all features on site, don't
 // remove the original, I need to use it next year"). Off = every league, exactly as before. On = every manager page, the
@@ -14,8 +14,8 @@ const Trophy = () => (
 );
 
 export default function PlayoffToggle({ drawer = false }: { drawer?: boolean }) {
-  const { on, data, error, progress } = usePlayoffScope();
-  const label = !on ? "Playoffs only" : data ? `Playoffs only · ${data.kept}${drawer ? ` of ${data.total}` : ""}` : error ? "Playoffs only · error" : `Playoffs only · checking ${progress.done}/${progress.total || "…"}`;
+  const { on, data, error, progress, view, counts } = usePlayoffScope();
+  const label = !on ? "Playoffs only" : data ? `${view === "bye" ? "Playoff byes" : view === "play" ? "Playoff games" : "Playoffs only"} · ${counts[view]}${drawer ? ` of ${data.total}` : ""}` : error ? "Playoffs only · error" : `Playoffs only · checking ${progress.done}/${progress.total || "…"}`;
   return (
     <button
       type="button"
@@ -30,15 +30,34 @@ export default function PlayoffToggle({ drawer = false }: { drawer?: boolean }) 
   );
 }
 
+// All / playing this week / on a bye. Shown only in a week where you have byes; applies to every page like the switch.
+export function PlayoffViews() {
+  const { on, view, counts } = usePlayoffScope();
+  if (!on || !counts.bye) return null;
+  return (
+    <div className="po-views" role="group" aria-label="Which playoff leagues">
+      {([
+        ["all", "All playoff leagues", "Every league you're in the playoffs in"],
+        ["play", "Playing this week", "Only leagues where you have a playoff game this week"],
+        ["bye", "First-round bye", "Only leagues where you have a bye this week (your lineup doesn't count)"],
+      ] as const).map(([k, label, title]) => (
+        <button key={k} type="button" className={`chip-filter ${view === k ? "on" : ""}`} aria-pressed={view === k} title={title} onClick={() => setPlayoffView(k)}>
+          {label} ({counts[k]})
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // Slim reminder under the header where the button itself is out of sight (phones, compact header).
 export function PlayoffStrip() {
-  const { on, data } = usePlayoffScope();
+  const { on, data, counts } = usePlayoffScope();
   if (!on || !data) return null;
   return (
-    <div className="po-note" role="status">
+    <div className={`po-note ${counts.bye ? "has-views" : ""}`} role="status">
       <Trophy />
-      <span>Playoffs only · {data.kept} of {data.total} leagues</span>
-      <button type="button" className="link" onClick={() => setPlayoffOnly(false)}>Show all</button>
+      {counts.bye ? <PlayoffViews /> : <span>Playoffs only · {data.kept} of {data.total} leagues</span>}
+      <button type="button" className="link" onClick={() => setPlayoffOnly(false)}>Show every league</button>
     </div>
   );
 }
@@ -47,8 +66,8 @@ export function PlayoffStrip() {
 // checked, and never falls back to every league by itself if the check fails. Switching the filter remounts the page, so
 // nothing half-done (a walkthrough, a selection) carries over to a different set of leagues.
 export function PlayoffGate({ skip, children }: { skip: boolean; children: React.ReactNode }) {
-  const { on, data, error, progress, reload } = usePlayoffScope();
-  if (skip || !on || data) return <Fragment key={on && !skip ? "playoffs" : "all"}>{children}</Fragment>;
+  const { on, data, error, progress, reload, view } = usePlayoffScope();
+  if (skip || !on || data) return <Fragment key={on && !skip ? `playoffs-${view}` : "all"}>{children}</Fragment>;
   return (
     <section className="sec po-gate" role="status">
       {error ? (

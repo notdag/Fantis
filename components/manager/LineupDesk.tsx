@@ -32,6 +32,7 @@ import { useWillPlay } from "@/lib/willPlay";
 import { fetchLeagueTransactions } from "@/lib/sleeperWrite";
 import { classifyTransactions, type Claim } from "@/lib/inbox";
 import { getStoredToken } from "@/lib/sleeperToken";
+import { PlayoffViews } from "./PlayoffToggle";
 import { keepForPlayoffs, setPlayoffOnly, usePlayoffScope } from "@/lib/usePlayoffStatus";
 
 export interface DeskLeague extends LineupLeagueInfo {
@@ -993,6 +994,7 @@ export default function LineupDesk({
         Playoffs only {po.on && !po.loading ? `(${leagues.length})` : ""}
       </button>
     </div>
+    <PlayoffViews />
     <div className="ld-qbkind" role="group" aria-label="Your waiver claims">
       <span>Your claims</span>
       {([["any", "Any"], ["has", "Already claimed"], ["none", "No claim yet"]] as const).map(([k, label]) => (

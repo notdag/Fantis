@@ -26,13 +26,14 @@ interface Loaded {
   failed: number;
   kept: number; // managed (non-best-ball) leagues in or still alive
   total: number; // managed leagues checked
+  byes: number; // managed leagues where you have a playoff bye this week
 }
 
 // One shared result for the whole app (every page and the shell read the same store), so a page never sees "not loaded"
 // while the shell already has it. Also kept in sessionStorage so a reload doesn't start over. Older than TTL → refreshed
 // in the background while the last answer stays in use.
 const TTL = 10 * 60_000;
-const SS_KEY = "fantis_playoff_status_v2";
+const SS_KEY = "fantis_playoff_status_v3";
 const SS_MAX = 2 * 3600_000;
 interface Store {
   data: Loaded | null;
@@ -146,7 +147,7 @@ async function load(): Promise<Loaded> {
   };
   await Promise.all(Array.from({ length: 8 }, worker));
   const managed = leagues.filter((l) => !l.bestBall);
-  return { at: Date.now(), map, failed, kept: managed.filter((l) => map.get(l.id)?.state !== "out").length, total: managed.length };
+  return { at: Date.now(), map, failed, kept: managed.filter((l) => map.get(l.id)?.state !== "out").length, total: managed.length, byes: managed.filter((l) => map.get(l.id)?.bye).length };
 }
 
 export function usePlayoffStatus(enabled = true) {
@@ -177,20 +178,49 @@ export function setPlayoffOnly(on: boolean) {
   }
   subs.forEach((f) => f());
 }
+const subscribePrefs = (cb: () => void) => {
+  subs.add(cb);
+  const onStorage = (e: StorageEvent) => (e.key === KEY || e.key === VIEW_KEY) && cb();
+  window.addEventListener("storage", onStorage);
+  return () => {
+    subs.delete(cb);
+    window.removeEventListener("storage", onStorage);
+  };
+};
 export function usePlayoffOnly(): boolean {
-  return useSyncExternalStore(
-    (cb) => {
-      subs.add(cb);
-      const onStorage = (e: StorageEvent) => e.key === KEY && cb();
-      window.addEventListener("storage", onStorage);
-      return () => {
-        subs.delete(cb);
-        window.removeEventListener("storage", onStorage);
-      };
-    },
-    readPref,
-    () => false
-  );
+  return useSyncExternalStore(subscribePrefs, readPref, () => false);
+}
+
+// Within "Playoffs only": every playoff league, only the ones with a game this week, or only the ones on a first-round bye.
+// Ignored (= all) in any week without byes, so a leftover "bye" choice can't empty the site in week 16.
+export type PlayoffView = "all" | "play" | "bye";
+const VIEW_KEY = "fantis_playoff_view_v1";
+const readView = (): PlayoffView => {
+  try {
+    const v = window.localStorage.getItem(VIEW_KEY);
+    return v === "play" || v === "bye" ? v : "all";
+  } catch {
+    return "all";
+  }
+};
+export function setPlayoffView(v: PlayoffView) {
+  try {
+    if (v === "all") window.localStorage.removeItem(VIEW_KEY);
+    else window.localStorage.setItem(VIEW_KEY, v);
+  } catch {
+    /* storage blocked */
+  }
+  subs.forEach((f) => f());
+}
+
+// The status map for a view: leagues outside it read as "out", so everything that follows the switch follows the view too.
+// One Map object per (status, view), so pages don't re-read leagues on every render.
+const viewMaps = new WeakMap<PlayoffMap, Partial<Record<PlayoffView, PlayoffMap>>>();
+function mapFor(map: PlayoffMap, view: PlayoffView): PlayoffMap {
+  if (view === "all") return map;
+  const cached = viewMaps.get(map) ?? {};
+  viewMaps.set(map, cached);
+  return (cached[view] ??= new Map([...map].map(([id, v]) => [id, v.state !== "out" && !!v.bye !== (view === "bye") ? { ...v, state: "out" } : v])));
 }
 
 // Keep a league when its status is in/alive or unknown — never hide a league on uncertainty.
@@ -200,8 +230,13 @@ export const keepForPlayoffs = (map: PlayoffMap | null | undefined, id: string) 
 export function usePlayoffScope() {
   const on = usePlayoffOnly();
   const st = usePlayoffStatus(on);
-  const map = on ? (st.data?.map ?? null) : null;
-  return { on, ready: !on || !!st.data, map, ...st };
+  const picked = useSyncExternalStore(subscribePrefs, readView, () => "all" as PlayoffView);
+  const byes = st.data?.byes ?? 0;
+  const kept = st.data?.kept ?? 0;
+  const view: PlayoffView = byes > 0 ? picked : "all";
+  const map = on && st.data ? mapFor(st.data.map, view) : null;
+  const counts: Record<PlayoffView, number> = { all: kept, play: kept - byes, bye: byes };
+  return { on, ready: !on || !!st.data, map, view, counts, ...st };
 }
 
 // A page's list, narrowed to your playoff leagues when the switch is on; the same array otherwise. `key` is the field that
