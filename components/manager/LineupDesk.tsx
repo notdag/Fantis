@@ -33,7 +33,6 @@ import { fetchLeagueTransactions } from "@/lib/sleeperWrite";
 import { classifyTransactions, type Claim } from "@/lib/inbox";
 import { getStoredToken } from "@/lib/sleeperToken";
 import { PlayoffViews } from "./PlayoffToggle";
-import { MISSED_LEAGUES } from "@/lib/missedLeagues";
 import { keepForPlayoffs, setPlayoffOnly, usePlayoffScope } from "@/lib/usePlayoffStatus";
 
 export interface DeskLeague extends LineupLeagueInfo {
@@ -258,7 +257,6 @@ export default function LineupDesk({
   const [onlyQb3, setOnlyQb3] = useState(false);
   // QB depth (owner, 2026-11-11: "filter for leagues with only 1 qb, or there's no startable qb this week").
   const [onlyQb1, setOnlyQb1] = useState(false);
-  const [onlyMissed, setOnlyMissed] = useState(false); // TEMPORARY, see lib/missedLeagues.ts
   const [onlyTe1, setOnlyTe1] = useState(false); // one TE (or none) on the active roster
   const [onlyNoQb, setOnlyNoQb] = useState(false);
   // "Show these leagues" from a walkthrough's failure list (owner, 2026-11-28): only the leagues Sleeper refused, each with the
@@ -579,7 +577,6 @@ export default function LineupDesk({
         (!onlyRoom || roomLeagues.has(l.id)) &&
         (!onlyLook || lookMap.has(l.id)) &&
         (!onlyQb3 || (qbsOf.get(l.id)?.length ?? 0) >= 3) &&
-        (!onlyMissed || MISSED_LEAGUES.has(l.id)) &&
         (!onlyTe1 || (tesOf.has(l.id) && (tesOf.get(l.id)?.length ?? 0) <= 1)) &&
         (!onlyQb1 || (qbsOf.has(l.id) && (qbsOf.get(l.id)?.length ?? 0) <= 1)) &&
         (!onlyNoQb || noQbSet.has(l.id)) &&
@@ -594,7 +591,7 @@ export default function LineupDesk({
             ? !!roleIn.get(l.id)?.some(([p, r]) => p === pFocus && (!pNotStart || r === "bench"))
             : roleIn.has(l.id) && (!pNotStart || notStarting(l.id))))
     );
-  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, onlyQb1, onlyTe1, tesOf, onlyMissed, onlyNoQb, noQbSet, onlyOpen, openOf, poMap, failFilter, claimMode, claimMap, claimHas, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, onlyQb1, onlyTe1, tesOf, onlyNoQb, noQbSet, onlyOpen, openOf, poMap, failFilter, claimMode, claimMap, claimHas, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
   const addTotal = useMemo(() => (addMode ? leagues.filter((l) => addSet.has(l.id)) : []), [addMode, addSet, leagues]);
   const shown = addMode && addAll ? addTotal : shownByFilters;
   const addOthers = addMode && !addAll ? addTotal.length - shownByFilters.length : 0;
@@ -751,7 +748,7 @@ export default function LineupDesk({
     const v: SavedFilters = { onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart };
     try { window.localStorage.setItem(FILTERS_KEY, JSON.stringify(v)); } catch { /* storage blocked */ }
   }, [onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart]);
-  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || onlyQb1 || onlyTe1 || onlyMissed || onlyNoQb || onlyOpen || !!failFilter || claimMode !== "any" || qbKind !== "all" || player || pNotStart || !!q || !!addMode;
+  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || onlyQb1 || onlyTe1 || onlyNoQb || onlyOpen || !!failFilter || claimMode !== "any" || qbKind !== "all" || player || pNotStart || !!q || !!addMode;
   const resetFilters = () => {
     setOnlyIssues(false);
     setOnlyInj(false);
@@ -760,7 +757,6 @@ export default function LineupDesk({
     setOnlyQb3(false);
     setOnlyQb1(false);
     setOnlyTe1(false);
-    setOnlyMissed(false);
     setOnlyNoQb(false);
     setOnlyOpen(false);
     setFailFilter(null);
@@ -941,11 +937,6 @@ export default function LineupDesk({
   const filterTools = (
     <>
     <div className="ldk-chips">
-      {leagues.some((l) => MISSED_LEAGUES.has(l.id)) && (
-        <button className={`chip-filter ${onlyMissed ? "on" : ""}`} aria-pressed={onlyMissed} onClick={() => setOnlyMissed((v) => !v)} title="Temporary: playoff leagues Fantis may have hidden on Tuesday night (Dec 15). Combines with the other filters.">
-          Missed Tuesday ({leagues.filter((l) => MISSED_LEAGUES.has(l.id)).length})
-        </button>
-      )}
       <button className={`chip-filter ${!onlyIssues && !onlyInj && !onlyRoom && !onlyLook ? "on" : ""}`} onClick={() => { setOnlyIssues(false); setOnlyInj(false); setOnlyRoom(false); setOnlyLook(false); }}>All ({leagues.length})</button>
       <button className={`chip-filter ${onlyIssues ? "on" : ""}`} onClick={() => { setOnlyIssues(true); setOnlyInj(false); setOnlyRoom(false); setOnlyLook(false); }}>Needs a fix ({issues.size})</button>
       <button
