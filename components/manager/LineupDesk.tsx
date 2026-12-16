@@ -257,6 +257,7 @@ export default function LineupDesk({
   const [onlyQb3, setOnlyQb3] = useState(false);
   // QB depth (owner, 2026-11-11: "filter for leagues with only 1 qb, or there's no startable qb this week").
   const [onlyQb1, setOnlyQb1] = useState(false);
+  const [onlyTe1, setOnlyTe1] = useState(false); // one TE (or none) on the active roster
   const [onlyNoQb, setOnlyNoQb] = useState(false);
   // "Show these leagues" from a walkthrough's failure list (owner, 2026-11-28): only the leagues Sleeper refused, each with the
   // reason it gave. Combines with the other filters; Clear filters resets it.
@@ -522,6 +523,16 @@ export default function LineupDesk({
     }
     return m;
   }, [liveLeagues, pmap]);
+  // Same for tight ends (IR spots not counted).
+  const tesOf = useMemo(() => {
+    const m = new Map<string, string[]>();
+    if (!pmap) return m;
+    for (const l of liveLeagues) {
+      const ir = new Set(l.reserve);
+      m.set(l.id, l.players.filter((id) => pmap[id]?.p === "TE" && !ir.has(id)));
+    }
+    return m;
+  }, [liveLeagues, pmap]);
   const openOf = useMemo(() => {
     const m = new Map<string, number>();
     for (const l of liveLeagues) {
@@ -550,6 +561,7 @@ export default function LineupDesk({
     return s;
   }, [qbsOf, qbCantPlay]);
   const qb1Count = useMemo(() => [...qbsOf.values()].filter((x) => x.length <= 1).length, [qbsOf]);
+  const te1Count = useMemo(() => [...tesOf.values()].filter((x) => x.length <= 1).length, [tesOf]);
   const qb3Count = useMemo(() => [...qbsOf.values()].filter((x) => x.length >= 3).length, [qbsOf]);
 
   const isSf = useCallback((l: { rosterPositions: string[] }) => l.rosterPositions.includes("SUPER_FLEX") || l.rosterPositions.filter((x) => x === "QB").length >= 2, []);
@@ -565,6 +577,7 @@ export default function LineupDesk({
         (!onlyRoom || roomLeagues.has(l.id)) &&
         (!onlyLook || lookMap.has(l.id)) &&
         (!onlyQb3 || (qbsOf.get(l.id)?.length ?? 0) >= 3) &&
+        (!onlyTe1 || (tesOf.has(l.id) && (tesOf.get(l.id)?.length ?? 0) <= 1)) &&
         (!onlyQb1 || (qbsOf.has(l.id) && (qbsOf.get(l.id)?.length ?? 0) <= 1)) &&
         (!onlyNoQb || noQbSet.has(l.id)) &&
         (!onlyOpen || openOf.has(l.id)) &&
@@ -578,7 +591,7 @@ export default function LineupDesk({
             ? !!roleIn.get(l.id)?.some(([p, r]) => p === pFocus && (!pNotStart || r === "bench"))
             : roleIn.has(l.id) && (!pNotStart || notStarting(l.id))))
     );
-  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, onlyQb1, onlyNoQb, noQbSet, onlyOpen, openOf, poMap, failFilter, claimMode, claimMap, claimHas, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
+  }, [leagues, q, onlyIssues, issues, onlyInj, injOk, onlyRoom, roomLeagues, onlyLook, lookMap, onlyQb3, qbsOf, onlyQb1, onlyTe1, tesOf, onlyNoQb, noQbSet, onlyOpen, openOf, poMap, failFilter, claimMode, claimMap, claimHas, qbKind, isSf, player, roleIn, pNotStart, notStarting, pFocus, addMode, addSet]);
   const addTotal = useMemo(() => (addMode ? leagues.filter((l) => addSet.has(l.id)) : []), [addMode, addSet, leagues]);
   const shown = addMode && addAll ? addTotal : shownByFilters;
   const addOthers = addMode && !addAll ? addTotal.length - shownByFilters.length : 0;
@@ -735,7 +748,7 @@ export default function LineupDesk({
     const v: SavedFilters = { onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart };
     try { window.localStorage.setItem(FILTERS_KEY, JSON.stringify(v)); } catch { /* storage blocked */ }
   }, [onlyIssues, onlyInj, injMin, injActiveOnly, injFewer, onlyRoom, walkMode, players, pNotStart]);
-  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || onlyQb1 || onlyNoQb || onlyOpen || !!failFilter || claimMode !== "any" || qbKind !== "all" || player || pNotStart || !!q || !!addMode;
+  const filtersOn = onlyIssues || onlyInj || onlyRoom || onlyLook || onlyQb3 || onlyQb1 || onlyTe1 || onlyNoQb || onlyOpen || !!failFilter || claimMode !== "any" || qbKind !== "all" || player || pNotStart || !!q || !!addMode;
   const resetFilters = () => {
     setOnlyIssues(false);
     setOnlyInj(false);
@@ -743,6 +756,7 @@ export default function LineupDesk({
     setOnlyLook(false);
     setOnlyQb3(false);
     setOnlyQb1(false);
+    setOnlyTe1(false);
     setOnlyNoQb(false);
     setOnlyOpen(false);
     setFailFilter(null);
@@ -966,6 +980,13 @@ export default function LineupDesk({
         title="Leagues where you roster only one QB (or none) — players in IR spots not counted. Combines with the other filters."
       >
         Only 1 QB ({liveState.loading || !pmap ? "…" : qb1Count})
+      </button>
+      <button
+        className={`chip-filter ${onlyTe1 ? "on" : ""}`}
+        onClick={() => setOnlyTe1((v) => !v)}
+        title="Leagues where you have only one TE (or none) on your active roster — players in IR spots not counted. Combines with the other filters."
+      >
+        Only 1 TE ({liveState.loading || !pmap ? "…" : te1Count})
       </button>
       <button
         className={`chip-filter ${onlyNoQb ? "on" : ""}`}
@@ -1598,6 +1619,11 @@ export default function LineupDesk({
                     ) : null}
                     {onlyOpen && openOf.get(l.id) ? (
                       <em className="ld-open">{openOf.get(l.id)} open roster spot{openOf.get(l.id) === 1 ? "" : "s"} · add without a drop</em>
+                    ) : null}
+                    {onlyTe1 && tesOf.has(l.id) ? (
+                      <em className="ld-qbs">
+                        {tesOf.get(l.id)!.length === 0 ? "No TE on your active roster" : `TE: ${tesOf.get(l.id)!.map((id) => `${pmap?.[id]?.n ?? id}${pmap?.[id]?.inj ? ` (${pmap[id].inj})` : ""}`).join(", ")}`}
+                      </em>
                     ) : null}
                     {(onlyQb1 || onlyNoQb) && qbsOf.has(l.id) ? (
                       <em className="ld-qbs">

@@ -3616,3 +3616,7 @@ With Playoffs only on, a row under the header (every page) and in Set lineups' f
 ### Sleeper's "post_season" league status (2026-12-15; real bug reported by the owner — "i saw 87 and also 111?")
 
 Once playoffs start Sleeper moves leagues one by one from `in_season` to **`post_season`** (85 of 246 that night). Every page, the sync, alerts, the chat and Playoffs only filtered on `status === "in_season"`, so leagues vanished as they flipped (117 → 111 → 87). New `lib/leagueStatus.ts`: `isLiveLeague(status)` and `LIVE_WHERE` (Prisma) = in_season or post_season, used everywhere. **Never compare to "in_season" alone** — `scripts/testPlayoffStatus.ts` (29) fails if any file does. Badge label for post_season: "Playoffs". Recounted from live brackets: 117 of 210 managed leagues (80 playing, 37 byes; +19 best ball).
+
+### Set lineups: "Only 1 TE" filter (2026-12-15; owner: "a filter only 1 TE in active roster (non IR)")
+
+`LineupDesk.tsx` (`onlyTe1` / `tesOf`): chip after Only 1 QB — leagues with one TE or none on the active roster (IR spots not counted), from live rosters. Combines with every filter, reset by Clear filters, not remembered; rows name the TE and his injury tag. Real data: 26 of 117 playoff leagues.
