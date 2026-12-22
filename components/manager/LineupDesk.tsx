@@ -1524,6 +1524,11 @@ export default function LineupDesk({
           onDone={liveState.reload}
           allLeagues={liveLeagues}
           startOpen
+          flagOver={3}
+          onOpenLeague={(id) => {
+            select(id);
+            rememberLeague(id);
+          }}
           onPickPlayer={(id) => {
             setMassIr(false);
             choosePlayer(id);

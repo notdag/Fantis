@@ -2788,3 +2788,9 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .po-note.has-views{display:flex}
 .po-views{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .ldk-side .po-views,.ldk-mobtools .po-views{margin-top:6px}
+
+.irs-flagged{border-top-color:color-mix(in srgb,var(--amber) 45%,transparent)}
+.irs-flagged .irs-blocked-h{color:var(--amber)}
+.irs-flaglist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12px;max-height:240px;overflow:auto}
+.irs-flaglist li{line-height:1.4}
+.irs-flaglist .link{font-weight:600}

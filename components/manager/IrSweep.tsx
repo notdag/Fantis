@@ -7,7 +7,7 @@
 // starter leaves the lineup first (Sleeper's rule), then ONE reserve-list write puts all of that league's players on IR
 // (moveManyToIR — two moves in the same league can't overwrite each other), then a fresh read confirms it.
 import { useMemo, useRef, useState } from "react";
-import { planIrSweep, type SweepLeague } from "@/lib/irSweep";
+import { planIrSweep, staleIr, type SweepLeague } from "@/lib/irSweep";
 import { irSlots } from "@/lib/bulkPlan";
 import { fetchLiveLeague } from "@/lib/liveRosters";
 import { reserveFirst, setStarters, updateReserve } from "@/lib/sleeperWrite";
@@ -29,6 +29,8 @@ export default function IrSweep({
   allLeagues,
   onPickPlayer,
   startOpen = false,
+  flagOver,
+  onOpenLeague,
 }: {
   leagues: SweepLeague[];
   pmap: PlayerMap | null;
@@ -39,6 +41,11 @@ export default function IrSweep({
   allLeagues?: SweepLeague[];
   onPickPlayer?: (id: string) => void;
   startOpen?: boolean; // opened from the top "Mass move to IR" button: show the panel straight away
+  // Leagues with MORE than this many IR-eligible players (already in IR + to move + blocked by a full IR) are left out of
+  // the run and only flagged — you decide who sits in IR there (owner, 2026-12-22: "ignore the ones with more than 3 on
+  // IR possible, just flag to me").
+  flagOver?: number;
+  onOpenLeague?: (id: string) => void;
 }) {
   const [keep, setKeep] = useState<Set<string>>(new Set());
   const [kq, setKq] = useState("");
@@ -57,7 +64,15 @@ export default function IrSweep({
     () => (pmap ? planIrSweep(leagues, (id) => pmap[id]?.inj ?? null, { keep, locked }) : []),
     [leagues, pmap, keep, locked]
   );
-  const toMove = plan.filter((r) => r.move.length > 0);
+  // IR-eligible per league: players already in IR who still qualify + everyone the plan would move or couldn't fit.
+  const eligibleOf = (r: (typeof plan)[number]) => {
+    const l = leagues.find((x) => x.id === r.leagueId);
+    const inIr = l ? l.reserve.length - staleIr(l, (id) => pmap?.[id]?.inj ?? null).length : 0;
+    return inIr + r.move.length + r.left.filter((x) => x.why === "IR full").length;
+  };
+  const flagged = flagOver == null ? [] : plan.filter((r) => eligibleOf(r) > flagOver);
+  const flaggedIds = new Set(flagged.map((r) => r.leagueId));
+  const toMove = plan.filter((r) => r.move.length > 0 && !flaggedIds.has(r.leagueId));
   const players = toMove.reduce((s, r) => s + r.move.length, 0);
   const swapCount = toMove.reduce((s, r) => s + r.swaps.length, 0);
   // Players left out because IR is full — across ALL your leagues, since the "IR not full" filter hides exactly those
@@ -264,6 +279,32 @@ export default function IrSweep({
           </div>
         )}
       </div>
+      {flagged.length > 0 && (
+        <div className="irs-blocked irs-flagged">
+          <span className="irs-blocked-h">
+            Flagged, not moved — {flagged.length} league{flagged.length === 1 ? "" : "s"} with more than {flagOver} IR-eligible players. You choose who sits in IR there:
+          </span>
+          <ul className="irs-flaglist">
+            {flagged.map((r) => {
+              const l = leagues.find((x) => x.id === r.leagueId);
+              const stale = new Set(l ? staleIr(l, (id) => pmap?.[id]?.inj ?? null) : []);
+              const inIr = (l?.reserve ?? []).filter((id) => !stale.has(id));
+              const want = [...r.move, ...r.left.filter((x) => x.why === "IR full").map((x) => x.id)];
+              return (
+                <li key={r.leagueId}>
+                  <button type="button" className="link" onClick={() => onOpenLeague?.(r.leagueId)} disabled={!onOpenLeague}>
+                    {r.leagueName}
+                  </button>{" "}
+                  <b>{eligibleOf(r)} eligible</b>
+                  <span className="irs-note">
+                    {" "}· in IR: {inIr.map(name).join(", ") || "—"} · not in IR: {want.map(name).join(", ") || "—"}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       {blocked.length > 0 && (
         <div className="irs-blocked">
           <span className="irs-blocked-h">
