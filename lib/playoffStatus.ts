@@ -35,7 +35,7 @@ export interface PlayoffVerdict {
   remaining: number; // regular-season games still to count for you
   note: string;
   bye?: boolean; // playoffs: no game this round
-  place?: number; // playoffs: out of the title race but still playing a placement game (3 = 3rd place, 5 = 5th)
+  place?: number; // playoffs: out of the title race but playing the 3rd-place game
 }
 
 const winUnits = (t: TeamRecord) => t.wins + t.ties / 2;
@@ -141,14 +141,15 @@ export function roundName(bracket: BracketGame[], round: number): string {
 
 const ordinal = (n: number) => `${n}${n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"}`;
 
-// During the playoffs: in the title bracket and not knocked out, or still to play a placement game.
+// During the playoffs: in the title bracket and not knocked out, or still to play the 3rd-place game.
 export function bracketVerdict(bracket: BracketGame[], myRosterId: number, round?: number): PlayoffVerdict {
   const inBracket = bracket.some((g) => g.t1 === myRosterId || g.t2 === myRosterId);
   if (!inBracket) return { state: "out", seed: null, remaining: 0, note: "Missed the playoffs." };
   const lost = bracket.some((g) => g.l === myRosterId && (!g.p || g.p === 1));
   if (lost) {
-    // Knocked out of the title race, but a placement game still to play (5th after round 1, 3rd after the semis) counts.
-    const next = bracket.filter((g) => g.p && g.p > 1 && g.w == null && (g.t1 === myRosterId || g.t2 === myRosterId)).sort((a, b) => a.r - b.r)[0];
+    // Knocked out of the title race. Only the 3rd-place game (semifinal losers) still counts — owner, Dec 22: "no need for
+    // 5th place". A 5th-place game (round-1 losers) is out.
+    const next = bracket.filter((g) => g.p === 3 && g.w == null && (g.t1 === myRosterId || g.t2 === myRosterId)).sort((a, b) => a.r - b.r)[0];
     if (next) return { state: "in", seed: null, remaining: 0, place: next.p ?? undefined, note: `Out of the title race — playing for ${ordinal(next.p ?? 0)} place.` };
     return { state: "out", seed: null, remaining: 0, note: "Knocked out of the title bracket." };
   }

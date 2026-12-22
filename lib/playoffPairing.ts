@@ -3,7 +3,8 @@
 // first-round games listed the wrong opponent, and all 37 first-round byes had a made-up one. The winners bracket is right,
 // so in playoff weeks the rows' matchup_id is rewritten from it: bracket opponents get a shared id, a bye gets null.
 // Everything downstream pairs rows by matchup_id, so nothing else has to know about the playoffs.
-import { getMatchups } from "./sleeper";
+import { getMatchups, getState } from "./sleeper";
+import { getWeekGameStates } from "./espnGames";
 import { fillBracket, unsettledRounds, type BracketGame } from "./playoffStatus";
 
 export interface PlayoffRules {
@@ -49,9 +50,21 @@ export function pairByBracket<T extends PairRow>(rows: T[], bracket: BracketGame
 export async function settledBracket(leagueId: string, bracket: BracketGame[], start: number, round: number): Promise<BracketGame[]> {
   const todo = unsettledRounds(bracket, round);
   if (todo.length === 0) return bracket;
+  // Only a week whose NFL games are ALL final (ESPN) is settled — Sleeper can move to the next week before Monday night's
+  // game ends, and a half-played score must never decide who advanced. Can't tell → left unsettled (never filtered out).
+  const season = (await getState().catch(() => null))?.season;
+  const finals = await Promise.all(
+    todo.map(async (r) => {
+      if (!season) return false;
+      const st = await getWeekGameStates(season, start + r - 1).catch(() => null);
+      return !!st && Object.keys(st).length > 0 && Object.values(st).every((s) => s.state === "post");
+    }),
+  );
+  const ready = todo.filter((_, i) => finals[i]);
+  if (ready.length === 0) return bracket;
   const pts = new Map<number, Map<number, number>>();
   await Promise.all(
-    todo.map(async (r) => {
+    ready.map(async (r) => {
       const rows = (await getMatchups(leagueId, start + r - 1)) as { roster_id: number; points?: number | null }[];
       pts.set(r, new Map(rows.filter((x) => typeof x.points === "number").map((x) => [x.roster_id, x.points as number])));
     }),

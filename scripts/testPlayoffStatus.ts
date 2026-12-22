@@ -66,12 +66,14 @@ ok(unsettledRounds(S, 2).join() === "1" && unsettledRounds(S, 1).length === 0, "
 ok(bracketVerdict(S, 5, 2).bye === true, "before the fix a round-1 team looked like it had a bye");
 const SF = fillBracket(S, new Map([[1, new Map([[1, 146.94], [2, 123.88], [5, 116.2], [6, 150.34]])]]));
 ok(bracketVerdict(SF, 6, 2).state === "in" && bracketVerdict(SF, 6, 2).bye === false, "round-1 winner in the semis, no bye");
-ok(bracketVerdict(SF, 5, 2).state === "in" && bracketVerdict(SF, 5, 2).place === 5 && bracketVerdict(SF, 2, 2).place === 5, "round-1 losers still play for 5th");
+ok(bracketVerdict(SF, 5, 2).state === "out" && bracketVerdict(SF, 2, 2).state === "out", "round-1 losers (5th-place game) are out");
 ok(!bracketVerdict(SF, 6, 2).place && !bracketVerdict(SF, 11, 2).place, "semifinal teams aren't placement teams");
 const P5done = SF.map((g) => (g.p === 5 ? { ...g, w: 5, l: 2 } : g));
 ok(bracketVerdict(P5done, 5, 3).state === "out" && bracketVerdict(P5done, 2, 3).state === "out", "after the 5th-place game: out");
 const SEMI = SF.map((g) => (g.m === 3 ? { ...g, w: 11, l: 6 } : g.m === 4 ? { ...g, w: 1, l: 8 } : g));
 const SEMIF = fillBracket(SEMI, new Map());
+const FIN3 = SEMIF.map((g) => (g.p === 3 ? { ...g, w: 6, l: 8 } : g.p === 1 ? { ...g, w: 11, l: 1 } : g));
+ok(bracketVerdict(FIN3, 6, 4).state === "out" && bracketVerdict(FIN3, 1, 4).state === "out", "after week 17: season over");
 ok(bracketVerdict(SEMIF, 6, 3).place === 3 && bracketVerdict(SEMIF, 8, 3).place === 3 && bracketVerdict(SEMIF, 11, 3).state === "in" && !bracketVerdict(SEMIF, 11, 3).place, "semifinal losers play for 3rd");
 ok(bracketVerdict(SF, 11, 2).state === "in" && bracketVerdict(SF, 11, 2).bye === false, "bye team now plays in the semis");
 const PSF = new Map(pairByBracket([11, 6, 8, 1, 5, 2].map((id) => ({ roster_id: id, matchup_id: 9 })), SF, 2).map((r) => [r.roster_id, r.matchup_id]));
