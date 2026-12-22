@@ -4,7 +4,7 @@
 // so in playoff weeks the rows' matchup_id is rewritten from it: bracket opponents get a shared id, a bye gets null.
 // Everything downstream pairs rows by matchup_id, so nothing else has to know about the playoffs.
 import { getMatchups } from "./sleeper";
-import type { BracketGame } from "./playoffStatus";
+import { fillBracket, unsettledRounds, type BracketGame } from "./playoffStatus";
 
 export interface PlayoffRules {
   start: number; // playoff_week_start (0 = unknown → never rewritten)
@@ -45,6 +45,20 @@ export function pairByBracket<T extends PairRow>(rows: T[], bracket: BracketGame
   });
 }
 
+// The bracket with finished rounds Sleeper hasn't written yet settled from those weeks' final points (see fillBracket).
+export async function settledBracket(leagueId: string, bracket: BracketGame[], start: number, round: number): Promise<BracketGame[]> {
+  const todo = unsettledRounds(bracket, round);
+  if (todo.length === 0) return bracket;
+  const pts = new Map<number, Map<number, number>>();
+  await Promise.all(
+    todo.map(async (r) => {
+      const rows = (await getMatchups(leagueId, start + r - 1)) as { roster_id: number; points?: number | null }[];
+      pts.set(r, new Map(rows.filter((x) => typeof x.points === "number").map((x) => [x.roster_id, x.points as number])));
+    }),
+  );
+  return fillBracket(bracket, pts);
+}
+
 // getMatchups with playoff pairings fixed. Throws if the bracket can't be read, rather than show a wrong opponent.
 export async function getPairedMatchups(leagueId: string, week: number, rules: PlayoffRules): Promise<Record<string, unknown>[]> {
   if (!rules.start || week < rules.start || rules.roundType !== 0) return getMatchups(leagueId, week);
@@ -55,5 +69,7 @@ export async function getPairedMatchups(leagueId: string, week: number, rules: P
   if (!res.ok) throw new Error(`Couldn't read the playoff bracket (${res.status})`);
   const bracket = (await res.json()) as BracketGame[] | null;
   if (!Array.isArray(bracket)) return rows;
-  return pairByBracket(rows as unknown as (PairRow & Record<string, unknown>)[], bracket, week - rules.start + 1);
+  const round = week - rules.start + 1;
+  const full = await settledBracket(leagueId, bracket, rules.start, round);
+  return pairByBracket(rows as unknown as (PairRow & Record<string, unknown>)[], full, round);
 }

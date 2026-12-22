@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { isLiveLeague } from "../lib/leagueStatus";
 import { pairByBracket, playoffRules } from "../lib/playoffPairing";
-import { regularSeasonVerdict, applyWeek, bracketVerdict, weekResults, type TeamRecord } from "../lib/playoffStatus";
+import { regularSeasonVerdict, applyWeek, bracketVerdict, weekResults, fillBracket, unsettledRounds, roundName, type TeamRecord, type BracketGame } from "../lib/playoffStatus";
 let n = 0, f = 0;
 const ok = (c: boolean, m: string) => { n++; if (!c) { f++; console.log("FAIL", m); } };
 const t = (id: number, w: number, l: number, pts = 1000): TeamRecord => ({ rosterId: id, wins: w, losses: l, ties: 0, pts });
@@ -60,4 +60,19 @@ ok(!isLiveLeague("complete") && !isLiveLeague("pre_draft") && !isLiveLeague(null
 const walk = (d: string): string[] => readdirSync(d).flatMap((x) => { const q = d + "/" + x; return statSync(q).isDirectory() ? walk(q) : /\.tsx?$/.test(q) ? [q] : []; });
 const bad = ["app", "components", "lib"].flatMap(walk).filter((x) => /(===|!==|status:)\s*"in_season"/.test(readFileSync(x, "utf8")));
 ok(bad.length === 0, "nothing compares to in_season alone: " + bad.join(", "));
+// Sleeper hadn't written round 1 into any bracket on Tue Dec 22 (real #164 shape): settle it from week 15's points.
+const S: BracketGame[] = [{"m":1,"r":1,"l":null,"w":null,"t1":6,"t2":5},{"m":2,"r":1,"l":null,"w":null,"t1":1,"t2":2},{"m":3,"r":2,"l":null,"w":null,"t1":11,"t2":null,"t2_from":{"w":1}},{"m":4,"r":2,"l":null,"w":null,"t1":8,"t2":null,"t2_from":{"w":2}},{"m":5,"p":5,"r":2,"l":null,"w":null,"t1":null,"t2":null,"t2_from":{"l":2},"t1_from":{"l":1}},{"m":6,"p":1,"r":3,"l":null,"w":null,"t1":null,"t2":null,"t2_from":{"w":4},"t1_from":{"w":3}},{"m":7,"p":3,"r":3,"l":null,"w":null,"t1":null,"t2":null,"t2_from":{"l":4},"t1_from":{"l":3}}];
+ok(unsettledRounds(S, 2).join() === "1" && unsettledRounds(S, 1).length === 0, "round 1 unsettled before week 16");
+ok(bracketVerdict(S, 5, 2).bye === true, "before the fix a round-1 team looked like it had a bye");
+const SF = fillBracket(S, new Map([[1, new Map([[1, 146.94], [2, 123.88], [5, 116.2], [6, 150.34]])]]));
+ok(bracketVerdict(SF, 6, 2).state === "in" && bracketVerdict(SF, 6, 2).bye === false, "round-1 winner in the semis, no bye");
+ok(bracketVerdict(SF, 5, 2).state === "out" && bracketVerdict(SF, 2, 2).state === "out", "round-1 losers out");
+ok(bracketVerdict(SF, 11, 2).state === "in" && bracketVerdict(SF, 11, 2).bye === false, "bye team now plays in the semis");
+const PSF = new Map(pairByBracket([11, 6, 8, 1, 5, 2].map((id) => ({ roster_id: id, matchup_id: 9 })), SF, 2).map((r) => [r.roster_id, r.matchup_id]));
+ok(PSF.get(11) === PSF.get(6) && PSF.get(8) === PSF.get(1) && PSF.get(5) === PSF.get(2) && PSF.get(11) !== PSF.get(8), "semifinal + 5th-place opponents");
+const TIE = fillBracket(S, new Map([[1, new Map([[1, 100], [2, 100], [5, 90], [6, 80]])]]));
+ok(bracketVerdict(TIE, 1, 2).state === "in" && bracketVerdict(TIE, 2, 2).state === "in", "a tie stays unsettled, never filtered out");
+const DONE = fillBracket([{ ...S[0], w: 5, l: 6 }, ...S.slice(1)], new Map([[1, new Map([[5, 1], [6, 200]])]]));
+ok(DONE[0].w === 5, "a round Sleeper settled is never changed");
+ok(roundName(S, 1) === "Round 1" && roundName(S, 2) === "Semifinal" && roundName(S, 3) === "Final", "round names");
 console.log(`${n - f}/${n} passed`); if (f) process.exit(1);

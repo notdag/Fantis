@@ -94,6 +94,48 @@ export interface BracketGame {
   w: number | null;
   l: number | null;
   p?: number | null; // placement game (3rd, 5th) — not the title path
+  t1_from?: { w?: number; l?: number } | null; // filled from another game's winner/loser
+  t2_from?: { w?: number; l?: number } | null;
+}
+
+// Sleeper is slow to write finished rounds into the bracket: checked Tue Dec 22, 2026 (week 16), all 237 of the owner's
+// brackets still had round 1 blank — no winners, semifinal opponents unknown. So a finished round is settled here from
+// that week's final matchup points, and later games' teams are filled from it. A tie (or missing points) stays unsettled.
+// pointsByRound: round → (roster → points). Games Sleeper has already settled are never changed.
+export function fillBracket(bracket: BracketGame[], pointsByRound: Map<number, Map<number, number>>): BracketGame[] {
+  const games = bracket.map((g) => ({ ...g })).sort((a, b) => a.r - b.r || a.m - b.m);
+  const byM = new Map(games.map((g) => [g.m, g]));
+  const from = (f: { w?: number; l?: number } | null | undefined): number | null => {
+    if (!f) return null;
+    const g = f.w != null ? byM.get(f.w) : f.l != null ? byM.get(f.l) : undefined;
+    return g ? (f.w != null ? g.w : g.l) ?? null : null;
+  };
+  for (const g of games) {
+    if (g.t1 == null) g.t1 = from(g.t1_from);
+    if (g.t2 == null) g.t2 = from(g.t2_from);
+    if (g.w != null || g.t1 == null || g.t2 == null) continue;
+    const pts = pointsByRound.get(g.r);
+    const a = pts?.get(g.t1);
+    const b = pts?.get(g.t2);
+    if (a == null || b == null || a === b) continue;
+    g.w = a > b ? g.t1 : g.t2;
+    g.l = a > b ? g.t2 : g.t1;
+  }
+  return games;
+}
+
+// Rounds before `round` that Sleeper hasn't settled yet (a game with both teams known, or still to be filled, and no winner).
+export function unsettledRounds(bracket: BracketGame[], round: number): number[] {
+  return [...new Set(bracket.filter((g) => g.r < round && g.w == null).map((g) => g.r))].sort((a, b) => a - b);
+}
+
+// What this playoff round is called, from the bracket's title path (6-team: round 1, semifinal, final).
+export function roundName(bracket: BracketGame[], round: number): string {
+  const last = Math.max(0, ...bracket.filter((g) => !g.p || g.p === 1).map((g) => g.r));
+  if (!last || round > last) return "Playoffs";
+  if (round === last) return "Final";
+  if (round === last - 1) return "Semifinal";
+  return `Round ${round}`;
 }
 
 // During the playoffs: in the title bracket and not knocked out.

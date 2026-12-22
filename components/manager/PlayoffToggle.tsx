@@ -15,7 +15,7 @@ const Trophy = () => (
 
 export default function PlayoffToggle({ drawer = false }: { drawer?: boolean }) {
   const { on, data, error, progress, view, counts } = usePlayoffScope();
-  const label = !on ? "Playoffs only" : data ? `${view === "bye" ? "Playoff byes" : view === "play" ? "Playoff games" : "Playoffs only"} · ${counts[view]}${drawer ? ` of ${data.total}` : ""}` : error ? "Playoffs only · error" : `Playoffs only · checking ${progress.done}/${progress.total || "…"}`;
+  const label = !on ? "Playoffs only" : data ? `${view === "bye" ? "Playoff byes" : view === "play" ? "Playoff games" : data.round && data.round !== "Playoffs" ? `Playoffs · ${data.round}` : "Playoffs only"} · ${counts[view]}${drawer ? ` of ${data.total}` : ""}` : error ? "Playoffs only · error" : `Playoffs only · checking ${progress.done}/${progress.total || "…"}`;
   return (
     <button
       type="button"
@@ -56,7 +56,7 @@ export function PlayoffStrip() {
   return (
     <div className={`po-note ${counts.bye ? "has-views" : ""}`} role="status">
       <Trophy />
-      {counts.bye ? <PlayoffViews /> : <span>Playoffs only · {data.kept} of {data.total} leagues</span>}
+      {counts.bye ? <PlayoffViews /> : <span>Playoffs only{data.round && data.round !== "Playoffs" ? ` · ${data.round}` : ""} · {data.kept} of {data.total} leagues</span>}
       <button type="button" className="link" onClick={() => setPlayoffOnly(false)}>Show every league</button>
     </div>
   );

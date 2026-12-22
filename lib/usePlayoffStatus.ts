@@ -8,9 +8,11 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { getMatchups, getRosters, getState } from "./sleeper";
 import { getWeekGameStates } from "./espnGames";
+import { settledBracket } from "./playoffPairing";
 import {
   applyWeek,
   bracketVerdict,
+  roundName,
   regularSeasonVerdict,
   weekResults,
   type BracketGame,
@@ -27,13 +29,14 @@ interface Loaded {
   kept: number; // managed (non-best-ball) leagues in or still alive
   total: number; // managed leagues checked
   byes: number; // managed leagues where you have a playoff bye this week
+  round: string | null; // this week's playoff round in most of your kept leagues ("Semifinal", "Final", …); null before the playoffs
 }
 
 // One shared result for the whole app (every page and the shell read the same store), so a page never sees "not loaded"
 // while the shell already has it. Also kept in sessionStorage so a reload doesn't start over. Older than TTL → refreshed
 // in the background while the last answer stays in use.
 const TTL = 10 * 60_000;
-const SS_KEY = "fantis_playoff_status_v4";
+const SS_KEY = "fantis_playoff_status_v5";
 const SS_MAX = 2 * 3600_000;
 interface Store {
   data: Loaded | null;
@@ -106,6 +109,7 @@ async function load(): Promise<Loaded> {
   const weekFinal = !!states && Object.keys(states).length > 0 && Object.values(states).every((s) => s.state === "post");
   const prev = store.data?.map;
   const map: PlayoffMap = new Map(inactive.map((id) => [id, { state: "out", seed: null, remaining: 0, note: "Not in season." } as PlayoffVerdict]));
+  const rounds = new Map<string, string>();
   let done = 0;
   let failed = 0;
   let i = 0;
@@ -118,8 +122,12 @@ async function load(): Promise<Loaded> {
         if (week >= pws) {
           const br = await fetch(`https://api.sleeper.app/v1/league/${l.id}/winners_bracket?_=${Date.now()}`, { cache: "no-store" });
           if (!br.ok) throw new Error(`bracket ${br.status}`);
-          const bracket = (await br.json()) as BracketGame[];
-          map.set(l.id, Array.isArray(bracket) && bracket.length ? bracketVerdict(bracket, l.rosterId, week - pws + 1) : { state: "alive", seed: null, remaining: 0, note: "No bracket yet — not filtered out." });
+          const raw = (await br.json()) as BracketGame[];
+          const round = week - pws + 1;
+          // Rounds Sleeper hasn't written yet are settled from that week's final scores (fillBracket).
+          const bracket = Array.isArray(raw) && raw.length ? await settledBracket(l.id, raw, pws, round) : null;
+          if (bracket) rounds.set(l.id, roundName(bracket, round));
+          map.set(l.id, bracket ? bracketVerdict(bracket, l.rosterId, round) : { state: "alive", seed: null, remaining: 0, note: "No bracket yet — not filtered out." });
         } else {
           const rosters = await getRosters(l.id);
           let teams: TeamRecord[] = rosters.map((x) => ({
@@ -147,7 +155,13 @@ async function load(): Promise<Loaded> {
   };
   await Promise.all(Array.from({ length: 8 }, worker));
   const managed = leagues.filter((l) => !l.bestBall);
-  return { at: Date.now(), map, failed, kept: managed.filter((l) => map.get(l.id)?.state !== "out").length, total: managed.length, byes: managed.filter((l) => map.get(l.id)?.bye).length };
+  const tally = new Map<string, number>();
+  for (const l of managed) {
+    const n = rounds.get(l.id);
+    if (n && map.get(l.id)?.state !== "out") tally.set(n, (tally.get(n) ?? 0) + 1);
+  }
+  const round = [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  return { at: Date.now(), map, failed, round, kept: managed.filter((l) => map.get(l.id)?.state !== "out").length, total: managed.length, byes: managed.filter((l) => map.get(l.id)?.bye).length };
 }
 
 export function usePlayoffStatus(enabled = true) {
