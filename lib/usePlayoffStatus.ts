@@ -29,6 +29,8 @@ interface Loaded {
   kept: number; // managed (non-best-ball) leagues in or still alive
   total: number; // managed leagues checked
   byes: number; // managed leagues where you have a playoff bye this week
+  placeKinds: number[]; // which placement games (3, 5, …) those are, ascending
+  places: number; // managed leagues where you're out of the title race but still playing a placement game
   round: string | null; // this week's playoff round in most of your kept leagues ("Semifinal", "Final", …); null before the playoffs
 }
 
@@ -36,7 +38,7 @@ interface Loaded {
 // while the shell already has it. Also kept in sessionStorage so a reload doesn't start over. Older than TTL → refreshed
 // in the background while the last answer stays in use.
 const TTL = 10 * 60_000;
-const SS_KEY = "fantis_playoff_status_v5";
+const SS_KEY = "fantis_playoff_status_v6";
 const SS_MAX = 2 * 3600_000;
 interface Store {
   data: Loaded | null;
@@ -158,10 +160,10 @@ async function load(): Promise<Loaded> {
   const tally = new Map<string, number>();
   for (const l of managed) {
     const n = rounds.get(l.id);
-    if (n && map.get(l.id)?.state !== "out") tally.set(n, (tally.get(n) ?? 0) + 1);
+    if (n && map.get(l.id)?.state !== "out" && !map.get(l.id)?.place) tally.set(n, (tally.get(n) ?? 0) + 1);
   }
   const round = [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-  return { at: Date.now(), map, failed, round, kept: managed.filter((l) => map.get(l.id)?.state !== "out").length, total: managed.length, byes: managed.filter((l) => map.get(l.id)?.bye).length };
+  return { at: Date.now(), map, failed, round, kept: managed.filter((l) => map.get(l.id)?.state !== "out").length, total: managed.length, byes: managed.filter((l) => map.get(l.id)?.bye).length, places: managed.filter((l) => map.get(l.id)?.place).length, placeKinds: [...new Set(managed.map((l) => map.get(l.id)?.place).filter((p): p is number => !!p))].sort((a, b) => a - b) };
 }
 
 export function usePlayoffStatus(enabled = true) {
@@ -207,12 +209,12 @@ export function usePlayoffOnly(): boolean {
 
 // Within "Playoffs only": every playoff league, only the ones with a game this week, or only the ones on a first-round bye.
 // Ignored (= all) in any week without byes, so a leftover "bye" choice can't empty the site in week 16.
-export type PlayoffView = "all" | "play" | "bye";
+export type PlayoffView = "all" | "play" | "bye" | "title" | "place";
 const VIEW_KEY = "fantis_playoff_view_v1";
 const readView = (): PlayoffView => {
   try {
     const v = window.localStorage.getItem(VIEW_KEY);
-    return v === "play" || v === "bye" ? v : "all";
+    return v === "play" || v === "bye" || v === "title" || v === "place" ? v : "all";
   } catch {
     return "all";
   }
@@ -234,7 +236,9 @@ function mapFor(map: PlayoffMap, view: PlayoffView): PlayoffMap {
   if (view === "all") return map;
   const cached = viewMaps.get(map) ?? {};
   viewMaps.set(map, cached);
-  return (cached[view] ??= new Map([...map].map(([id, v]) => [id, v.state !== "out" && !!v.bye !== (view === "bye") ? { ...v, state: "out" } : v])));
+  const keep = (v: PlayoffVerdict) =>
+    view === "bye" ? !!v.bye : view === "play" ? !v.bye : view === "title" ? !v.place : !!v.place;
+  return (cached[view] ??= new Map([...map].map(([id, v]) => [id, v.state !== "out" && !keep(v) ? { ...v, state: "out" } : v])));
 }
 
 // Keep a league when its status is in/alive or unknown — never hide a league on uncertainty.
@@ -246,10 +250,13 @@ export function usePlayoffScope() {
   const st = usePlayoffStatus(on);
   const picked = useSyncExternalStore(subscribePrefs, readView, () => "all" as PlayoffView);
   const byes = st.data?.byes ?? 0;
+  const places = st.data?.places ?? 0;
   const kept = st.data?.kept ?? 0;
-  const view: PlayoffView = byes > 0 ? picked : "all";
+  // A view only counts in a week it applies to (byes → play/bye; placement games → title/place), so a leftover choice
+  // can't empty the site later on.
+  const view: PlayoffView = (picked === "play" || picked === "bye") && byes > 0 ? picked : (picked === "title" || picked === "place") && places > 0 ? picked : "all";
   const map = on && st.data ? mapFor(st.data.map, view) : null;
-  const counts: Record<PlayoffView, number> = { all: kept, play: kept - byes, bye: byes };
+  const counts: Record<PlayoffView, number> = { all: kept, play: kept - byes, bye: byes, title: kept - places, place: places };
   return { on, ready: !on || !!st.data, map, view, counts, ...st };
 }
 

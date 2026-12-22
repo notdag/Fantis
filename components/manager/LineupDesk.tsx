@@ -1613,7 +1613,7 @@ export default function LineupDesk({
                     {failFilter?.get(l.id) ? <em className="ld-failwhy" title={failFilter.get(l.id)}>{failFilter.get(l.id)}</em> : null}
                     {po.on && poMap?.get(l.id) ? (
                       <em className={`ld-po ${poMap.get(l.id)!.state}`} title={poMap.get(l.id)!.note}>
-                        {poMap.get(l.id)!.bye ? "Bye this week" : poMap.get(l.id)!.state === "in" ? "Playoffs ✓" : poMap.get(l.id)!.state === "alive" ? "In contention" : "Out"}
+                        {poMap.get(l.id)!.bye ? "Bye this week" : poMap.get(l.id)!.place ? `For ${poMap.get(l.id)!.place === 3 ? "3rd" : `${poMap.get(l.id)!.place}th`} place` : poMap.get(l.id)!.state === "in" ? "Playoffs ✓" : poMap.get(l.id)!.state === "alive" ? "In contention" : "Out"}
                         {poMap.get(l.id)!.seed ? ` · #${poMap.get(l.id)!.seed}` : ""}
                       </em>
                     ) : null}

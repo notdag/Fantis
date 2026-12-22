@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment } from "react";
-import { setPlayoffOnly, setPlayoffView, usePlayoffScope } from "@/lib/usePlayoffStatus";
+import { setPlayoffOnly, setPlayoffView, usePlayoffScope, type PlayoffView } from "@/lib/usePlayoffStatus";
 
 // Site-wide "Playoffs only" switch (owner, 2026-12-14: "a button to only filter for playoffs for all features on site, don't
 // remove the original, I need to use it next year"). Off = every league, exactly as before. On = every manager page, the
@@ -15,7 +15,7 @@ const Trophy = () => (
 
 export default function PlayoffToggle({ drawer = false }: { drawer?: boolean }) {
   const { on, data, error, progress, view, counts } = usePlayoffScope();
-  const label = !on ? "Playoffs only" : data ? `${view === "bye" ? "Playoff byes" : view === "play" ? "Playoff games" : data.round && data.round !== "Playoffs" ? `Playoffs · ${data.round}` : "Playoffs only"} · ${counts[view]}${drawer ? ` of ${data.total}` : ""}` : error ? "Playoffs only · error" : `Playoffs only · checking ${progress.done}/${progress.total || "…"}`;
+  const label = !on ? "Playoffs only" : data ? `${view === "bye" ? "Playoff byes" : view === "play" ? "Playoff games" : view === "place" ? placeLabel(data.placeKinds) : view === "title" && data.round && data.round !== "Playoffs" ? `Playoffs · ${data.round}` : "Playoffs only"} · ${counts[view]}${drawer ? ` of ${data.total}` : ""}` : error ? "Playoffs only · error" : `Playoffs only · checking ${progress.done}/${progress.total || "…"}`;
   return (
     <button
       type="button"
@@ -32,16 +32,24 @@ export default function PlayoffToggle({ drawer = false }: { drawer?: boolean }) 
 
 // All / playing this week / on a bye. Shown only in a week where you have byes; applies to every page like the switch.
 export function PlayoffViews() {
-  const { on, view, counts } = usePlayoffScope();
-  if (!on || !counts.bye) return null;
-  return (
-    <div className="po-views" role="group" aria-label="Which playoff leagues">
-      {([
+  const { on, view, counts, data } = usePlayoffScope();
+  if (!on || (!counts.bye && !counts.place)) return null;
+  const title = data?.round && data.round !== "Playoffs" ? data.round : "Title race";
+  const opts: [PlayoffView, string, string][] = counts.bye
+    ? [
         ["all", "All playoff leagues", "Every league you're in the playoffs in"],
         ["play", "Playing this week", "Only leagues where you have a playoff game this week"],
         ["bye", "First-round bye", "Only leagues where you have a bye this week (your lineup doesn't count)"],
-      ] as const).map(([k, label, title]) => (
-        <button key={k} type="button" className={`chip-filter ${view === k ? "on" : ""}`} aria-pressed={view === k} title={title} onClick={() => setPlayoffView(k)}>
+      ]
+    : [
+        ["all", "All playoff games", "Every league where you still have a playoff game: the title race and placement games"],
+        ["title", title, "Only leagues where you're still alive for the title"],
+        ["place", placeLabel(data?.placeKinds), "Only leagues where you're out of the title race but still play for a place (5th after round 1, 3rd after the semis)"],
+      ];
+  return (
+    <div className="po-views" role="group" aria-label="Which playoff leagues">
+      {opts.map(([k, label, tip]) => (
+        <button key={k} type="button" className={`chip-filter ${view === k ? "on" : ""}`} aria-pressed={view === k} title={tip} onClick={() => setPlayoffView(k)}>
           {label} ({counts[k]})
         </button>
       ))}
@@ -49,14 +57,20 @@ export function PlayoffViews() {
   );
 }
 
+const ord = (n: number) => `${n}${n === 3 ? "rd" : "th"}`;
+function placeLabel(kinds: number[] | undefined) {
+  if (!kinds || kinds.length === 0) return "Placement game";
+  return kinds.length === 1 ? `${ord(kinds[0])}-place game` : `${kinds.map(ord).join(" / ")}-place games`;
+}
+
 // Slim reminder under the header where the button itself is out of sight (phones, compact header).
 export function PlayoffStrip() {
   const { on, data, counts } = usePlayoffScope();
   if (!on || !data) return null;
   return (
-    <div className={`po-note ${counts.bye ? "has-views" : ""}`} role="status">
+    <div className={`po-note ${counts.bye || counts.place ? "has-views" : ""}`} role="status">
       <Trophy />
-      {counts.bye ? <PlayoffViews /> : <span>Playoffs only{data.round && data.round !== "Playoffs" ? ` · ${data.round}` : ""} · {data.kept} of {data.total} leagues</span>}
+      {counts.bye || counts.place ? <PlayoffViews /> : <span>Playoffs only{data.round && data.round !== "Playoffs" ? ` · ${data.round}` : ""} · {data.kept} of {data.total} leagues</span>}
       <button type="button" className="link" onClick={() => setPlayoffOnly(false)}>Show every league</button>
     </div>
   );
