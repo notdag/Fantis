@@ -28,6 +28,7 @@ export default function IrSweep({
   onDone,
   allLeagues,
   onPickPlayer,
+  startOpen = false,
 }: {
   leagues: SweepLeague[];
   pmap: PlayerMap | null;
@@ -37,6 +38,7 @@ export default function IrSweep({
   // Every league (not just the ones the list shows) — to name players who can't go anywhere because IR is full there.
   allLeagues?: SweepLeague[];
   onPickPlayer?: (id: string) => void;
+  startOpen?: boolean; // opened from the top "Mass move to IR" button: show the panel straight away
 }) {
   const [keep, setKeep] = useState<Set<string>>(new Set());
   const [kq, setKq] = useState("");
@@ -47,7 +49,7 @@ export default function IrSweep({
   const [needToken, setNeedToken] = useState(false);
   // Collapsed to one line by default so the league list under it stays visible (owner: "it only tells me to move them
   // but doesn't show the league"). Opens by itself while a run is going or when it has results.
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(startOpen);
   const abort = useRef(false);
 
   const injOf = (id: string) => pmap?.[id]?.inj ?? null;

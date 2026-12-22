@@ -847,6 +847,8 @@ export default function LineupDesk({
   const [fixAllArmed, setFixAllArmed] = useState(false);
   // "Fix all 200+ to highest projected" (owner, 2026-11-17): one button at the top, every league (filters ignored).
   const [everyArmed, setEveryArmed] = useState(false);
+  // Top "Mass move to IR" button (owner, 2026-12-22): the same "Move everyone to IR" panel, over every league on the page.
+  const [massIr, setMassIr] = useState(false);
 
   // Start a walkthrough requested by the link once the data it needs is in (alerts need injuries + kickoffs).
   const autoWalked = useRef(false);
@@ -1498,6 +1500,36 @@ export default function LineupDesk({
           </>
         )}
       </div>
+
+      <div className={`ldk-every ldk-massir-bar${massIr ? " armed" : ""}`}>
+        <span>
+          <b>Mass move to IR</b> · every Out / IR player in an open IR spot, in {roomLeagues.size} league{roomLeagues.size === 1 ? "" : "s"}
+          {" "}(a healthy player sitting in IR comes back to your bench) · nobody dropped · one confirm first
+        </span>
+        <button
+          className={`btn ${massIr ? "ghost " : ""}sm`}
+          onClick={() => setMassIr((v) => !v)}
+          disabled={!pmap || liveState.loading}
+          title="Ignores the filters on the left — every league on this page"
+        >
+          {massIr ? "Close" : `Move to IR in ${roomLeagues.size} league${roomLeagues.size === 1 ? "" : "s"}`}
+        </button>
+      </div>
+      {massIr && pmap && !liveState.loading && (
+        <IrSweep
+          leagues={liveLeagues}
+          pmap={pmap}
+          week={week}
+          locked={sweepLocked}
+          onDone={liveState.reload}
+          allLeagues={liveLeagues}
+          startOpen
+          onPickPlayer={(id) => {
+            setMassIr(false);
+            choosePlayer(id);
+          }}
+        />
+      )}
 
       <div className="ldk">
         <aside className="ldk-side">
