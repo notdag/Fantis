@@ -450,7 +450,7 @@ export default function WaiverPlan({
           <div className="mute"><b>{noUpgrade}</b><span>nothing better</span></div>
         </div>
         {!running ? (
-          <button className="btn wp-go" disabled={!token || selected.length === 0 || confirming} onClick={() => setConfirming(true)}>
+          <button className="btn wp-go mob-go" disabled={!token || selected.length === 0 || confirming} onClick={() => setConfirming(true)}>
             Place {selected.length} claim{selected.length === 1 ? "" : "s"}
           </button>
         ) : (

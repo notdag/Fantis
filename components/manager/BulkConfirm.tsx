@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { TaskStatus } from "@/lib/bulkRun";
 
 // Live per-row result cell shared by the IR and Add/Claim tables.
@@ -60,8 +60,14 @@ export function BulkConfirm({
   disabled?: boolean;
 }) {
   const [expanded, setExpanded] = useState(lines.length <= COLLAPSE_ABOVE);
+  // Bring the review step into view when it opens: on a phone the send button can be a bar pinned to the bottom of the
+  // screen, far below where this box appears.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, []);
   return (
-    <div className="card sync" style={{ marginBottom: 12, borderColor: "var(--amber)" }}>
+    <div ref={box} className="card sync" style={{ marginBottom: 12, borderColor: "var(--amber)" }}>
       <p className="hint" style={{ margin: 0, color: "var(--bone)", fontWeight: 600 }}>{title}</p>
       {summary && <p className="hint" style={{ margin: "6px 0 0" }}>{summary}</p>}
       {lines.length > COLLAPSE_ABOVE && (

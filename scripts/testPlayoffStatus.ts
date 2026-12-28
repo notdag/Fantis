@@ -63,7 +63,7 @@ ok(bad.length === 0, "nothing compares to in_season alone: " + bad.join(", "));
 // Sleeper hadn't written round 1 into any bracket on Tue Dec 22 (real #164 shape): settle it from week 15's points.
 const S: BracketGame[] = [{"m":1,"r":1,"l":null,"w":null,"t1":6,"t2":5},{"m":2,"r":1,"l":null,"w":null,"t1":1,"t2":2},{"m":3,"r":2,"l":null,"w":null,"t1":11,"t2":null,"t2_from":{"w":1}},{"m":4,"r":2,"l":null,"w":null,"t1":8,"t2":null,"t2_from":{"w":2}},{"m":5,"p":5,"r":2,"l":null,"w":null,"t1":null,"t2":null,"t2_from":{"l":2},"t1_from":{"l":1}},{"m":6,"p":1,"r":3,"l":null,"w":null,"t1":null,"t2":null,"t2_from":{"w":4},"t1_from":{"w":3}},{"m":7,"p":3,"r":3,"l":null,"w":null,"t1":null,"t2":null,"t2_from":{"l":4},"t1_from":{"l":3}}];
 ok(unsettledRounds(S, 2).join() === "1" && unsettledRounds(S, 1).length === 0, "round 1 unsettled before week 16");
-ok(bracketVerdict(S, 5, 2).bye === true, "before the fix a round-1 team looked like it had a bye");
+ok(bracketVerdict(S, 5, 2).bye === false && bracketVerdict(S, 11, 2).bye === false, "round not filled in yet: nobody is on a bye");
 const SF = fillBracket(S, new Map([[1, new Map([[1, 146.94], [2, 123.88], [5, 116.2], [6, 150.34]])]]));
 ok(bracketVerdict(SF, 6, 2).state === "in" && bracketVerdict(SF, 6, 2).bye === false, "round-1 winner in the semis, no bye");
 ok(bracketVerdict(SF, 5, 2).state === "out" && bracketVerdict(SF, 2, 2).state === "out", "round-1 losers (5th-place game) are out");
@@ -82,5 +82,7 @@ const TIE = fillBracket(S, new Map([[1, new Map([[1, 100], [2, 100], [5, 90], [6
 ok(bracketVerdict(TIE, 1, 2).state === "in" && bracketVerdict(TIE, 2, 2).state === "in", "a tie stays unsettled, never filtered out");
 const DONE = fillBracket([{ ...S[0], w: 5, l: 6 }, ...S.slice(1)], new Map([[1, new Map([[5, 1], [6, 200]])]]));
 ok(DONE[0].w === 5, "a round Sleeper settled is never changed");
+ok(!bracketVerdict(SEMI, 11, 3).bye && !bracketVerdict(SEMI, 6, 3).bye, "semis settled but final slots blank: no bye");
+ok(!bracketVerdict(SEMIF, 11, 3).bye && !bracketVerdict(SEMIF, 6, 3).bye, "week 17: final and 3rd-place teams both play");
 ok(roundName(S, 1) === "Round 1" && roundName(S, 2) === "Semifinal" && roundName(S, 3) === "Final", "round names");
 console.log(`${n - f}/${n} passed`); if (f) process.exit(1);

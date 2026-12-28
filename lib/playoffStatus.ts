@@ -155,7 +155,10 @@ export function bracketVerdict(bracket: BracketGame[], myRosterId: number, round
   }
   const won = bracket.some((g) => g.w === myRosterId && g.p === 1);
   if (won) return { state: "out", seed: null, remaining: 0, note: "Champion — season over." };
-  const bye = round != null && bracket.some((g) => g.r === round) && !bracket.some((g) => g.r === round && (g.t1 === myRosterId || g.t2 === myRosterId));
+  // A bye only counts once every game of this round has both teams set. While an earlier round is still unsettled
+  // (Monday night not final yet) the next round's slots are blank, and that is NOT a bye.
+  const roundGames = round == null ? [] : bracket.filter((g) => g.r === round);
+  const bye = roundGames.length > 0 && roundGames.every((g) => g.t1 != null && g.t2 != null) && !roundGames.some((g) => g.t1 === myRosterId || g.t2 === myRosterId);
   return { state: "in", seed: null, remaining: 0, bye, note: bye ? "In the playoffs — bye this week, so this week's lineup doesn't count." : "Still alive in the playoffs." };
 }
 

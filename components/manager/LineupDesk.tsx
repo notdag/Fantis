@@ -205,6 +205,8 @@ export default function LineupDesk({
   // Filters panel can fold away so the league list gets the sidebar (owner, 2026-10-23: "the leagues on the left is
   // small … after i filter can u collapse"). Folds by itself when you open a league from a filtered list.
   const [toolsOpen, setToolsOpen] = useState(true);
+  // Phones: the filters and player tools fold away so the lineup is right under the league picker.
+  const [mobTools, setMobTools] = useState(false);
   const [onlyIssues, setOnlyIssues] = useState(false);
   // Injured filter: leagues with at least injMin players listed Out / IR / PUP / Sus / NA / DNR / COV
   // (players already in an IR spot count too, unless injActiveOnly is on — owner, 2026-11-03: "3+" read 0 once they'd moved everyone to IR).
@@ -1347,7 +1349,7 @@ export default function LineupDesk({
               ? `${alertPlayers.length} starter${alertPlayers.length === 1 ? "" : "s"} can't play · ${alert.leagueIds.size} league${alert.leagueIds.size === 1 ? "" : "s"} to fix`
               : `Lineups clear — no Out, IR, Doubtful or bye starters across ${leagues.length} leagues`}
           </b>
-          <span className="gd-age">
+          <span className="gd-age mob-hide">
             Injury data {injAge == null ? "loading…" : injAge < 1 ? "just updated" : `${injAge} min old`}
             {newsAt ? ` · Sleeper's latest update ${new Date(newsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}
             {isGameDay(now) ? " · auto-refreshes every 10 min today" : ""}
@@ -1486,8 +1488,8 @@ export default function LineupDesk({
         ) : (
           <>
             <span>
-              <b>Every league to its highest projection</b> · this week, Sleeper projections with each league&rsquo;s scoring, early games in true
-              slots and late games in FLEX
+              <b>Every league to its highest projection</b><em className="mob-hide"> · this week, Sleeper projections with each league&rsquo;s scoring, early games in true
+              slots and late games in FLEX</em>
             </span>
             <button
               className="btn sm"
@@ -1503,8 +1505,8 @@ export default function LineupDesk({
 
       <div className={`ldk-every ldk-massir-bar${massIr ? " armed" : ""}`}>
         <span>
-          <b>Mass move to IR</b> · every Out / IR player in an open IR spot, in {roomLeagues.size} league{roomLeagues.size === 1 ? "" : "s"}
-          {" "}(a healthy player sitting in IR comes back to your bench) · nobody dropped · one confirm first
+          <b>Mass move to IR</b><em className="mob-hide"> · every Out / IR player in an open IR spot, in {roomLeagues.size} league{roomLeagues.size === 1 ? "" : "s"}
+          {" "}(a healthy player sitting in IR comes back to your bench) · nobody dropped · one confirm first</em>
         </span>
         <button
           className={`btn ${massIr ? "ghost " : ""}sm`}
@@ -1751,11 +1753,19 @@ export default function LineupDesk({
               <button type="button" className="link" onClick={() => setAddMode(null)}>Exit</button>
             </div>
           )}
-          <div className="ldk-mobtools">
-            {playerTools}
-            {addTools}
-            {filterTools}
-          </div>
+          <button type="button" className={`ldk-mobfold ${mobTools ? "open" : ""}`} onClick={() => setMobTools((o) => !o)} aria-expanded={mobTools}>
+            <span>{mobTools ? "Hide filters" : "Filters, players & add"}</span>
+            <em>{filtersOn || players.length ? `Showing ${shown.length} of ${leagues.length}` : `${leagues.length} leagues`}</em>
+            <b aria-hidden>{mobTools ? "▴" : "▾"}</b>
+          </button>
+          {mobTools && (
+            <div className="ldk-mobtools">
+              {playerTools}
+              {addTools}
+              {filterTools}
+              <button type="button" className="btn ghost sm" onClick={() => setMobTools(false)}>Done — show the lineup ▴</button>
+            </div>
+          )}
           <select className="input ldk-mobile" value={activeId ?? ""} onChange={(e) => select(e.target.value)}>
             {nav.map((l) => (
               <option key={l.id} value={l.id}>{issues.has(l.id) ? "● " : ""}{l.name}</option>

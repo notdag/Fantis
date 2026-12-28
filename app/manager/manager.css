@@ -2794,3 +2794,67 @@ html:has(.cbs-theme){scrollbar-width:thin;scrollbar-color:#2c3544 #0d1118}
 .irs-flaglist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12px;max-height:240px;overflow:auto}
 .irs-flaglist li{line-height:1.4}
 .irs-flaglist .link{font-weight:600}
+
+/* Phones (2026-12-28, owner travelling): Set lineups puts the lineup first. Filters fold behind one bar, long helper
+   text is hidden, the two "every league" bars shrink to title + button, and nothing is wider than the screen. */
+.ldk-mobfold{display:none}
+@media (max-width:900px){
+  .ldk{grid-template-columns:minmax(0,1fr)}
+  .ldk-main{min-width:0}
+  .ldk-mobfold{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin:0 0 8px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--bone);font:inherit;font-size:13.5px;font-weight:600;text-align:left;cursor:pointer}
+  .ldk-mobfold em{flex:1;font-style:normal;font-weight:500;font-size:12px;color:var(--muted);text-align:right}
+  .ldk-mobfold.open{border-color:color-mix(in srgb,var(--amber) 45%,var(--line))}
+  .ldk-mobile{min-height:44px;font-size:16px}
+}
+@media (max-width:640px){
+  .mob-hide{display:none!important}
+  .ldk-every{flex-wrap:nowrap;padding:8px 10px;gap:10px;margin-bottom:8px}
+  .ldk-every>span{flex:1 1 0;min-width:0;font-size:12.5px}
+  .ldk-every>.btn{flex:none;white-space:nowrap}
+  .ldk-every.armed{flex-wrap:wrap}
+  .ldk-every.armed>span{flex-basis:100%}
+  .gd{padding:10px 12px;margin-bottom:8px}
+  .gd-head b{font-size:13px}
+  .lockwarn{padding:8px 10px;gap:8px;font-size:12.5px}
+  .lockwarn span:nth-child(2){min-width:0;flex-basis:calc(100% - 30px)}
+}
+@media (max-width:640px){
+  /* lineup screen: the three "Start by" buttons scroll sideways on one row; Open in Sleeper is the league name's link */
+  .sl-actions{gap:6px;padding:8px 10px}
+  .sl-fill{flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -10px;padding:0 10px}
+  .sl-fill::-webkit-scrollbar{display:none}
+  .sl-fill-l{display:none}
+  .sl-actions .btn{white-space:nowrap;flex:none}
+  .sl-actions>a.btn{display:none}
+  .sl-actions>span[style]{display:none}
+  .sl-save{margin-left:auto}
+  /* Command Center AI launcher: icon only on phones, so it doesn't sit on top of lineup rows */
+  .cclauncher{font-size:0;width:46px;height:46px;padding:0;justify-content:center;border-radius:999px}
+  .cclauncher svg{width:20px;height:20px}
+}
+/* Waivers on phones: search boxes shrink instead of pushing the page wider than the screen. */
+.wpc-search input{min-width:0;width:100%}
+@media (max-width:640px){
+  .wpc-search{flex:1 1 100%;height:42px}
+  /* 16px text in form fields stops iPhone Safari zooming the page when you tap into one */
+  .cbs-theme input:not([type=checkbox]):not([type=radio]),.cbs-theme select,.cbs-theme textarea{font-size:16px}
+}
+
+/* Phones: the main send button of Waiver plan / Mass add / Mass IR is pinned above the bottom bar while it can be
+   pressed, so you don't have to scroll back up past 90 cards. Disabled (not connected, nothing ticked, review open) it
+   stays where it is. The review box scrolls itself into view when it opens (BulkConfirm). */
+@media (max-width:640px){
+  .mob-go:not(:disabled){position:fixed;left:12px;right:70px;bottom:calc(60px + env(safe-area-inset-bottom,0px));z-index:55;min-height:48px;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.55)}
+  body:has(.mob-go:not(:disabled)) .cbs-main{padding-bottom:84px}
+}
+/* Phones: player pickers (add / drop / who makes room in IR) open as a sheet above the bottom bar instead of a dropdown
+   that can run off the bottom of the screen. */
+@media (max-width:640px){
+  .wpc-menu{position:fixed;top:auto;left:8px;right:8px;bottom:calc(58px + env(safe-area-inset-bottom,0px));max-height:62vh;z-index:80;padding:8px;border-color:color-mix(in srgb,var(--amber) 40%,var(--line));box-shadow:0 -12px 40px rgba(0,0,0,.65)}
+  .wpc-menu button{min-height:44px}
+}
+/* Tablet / small laptop widths (e.g. an iPad in landscape): tighten the top menu so it fits on one line. */
+@media (min-width:901px) and (max-width:1279px){
+  .cbs-nav{padding:8px 12px;gap:2px}
+  .cbs-nav a,.cbs-nav>button,.cbs-nav .cbs-navitem>button{padding-left:8px!important;padding-right:8px!important;font-size:13px!important}
+}

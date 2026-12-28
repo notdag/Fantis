@@ -732,7 +732,7 @@ export default function BulkAdd({
                 {running ? (
                   <button className="btn ghost" onClick={() => (abortRef.current.aborted = true)}>Abort</button>
                 ) : (
-                  <button className="btn" disabled={!token || selectedRows.length === 0 || confirming} onClick={() => setConfirming(true)}>
+                  <button className="btn mob-go" disabled={!token || selectedRows.length === 0 || confirming} onClick={() => setConfirming(true)}>
                     Add {selectedRows.length} across {new Set(selectedRows.map((r) => r.leagueId)).size} leagues
                   </button>
                 )}

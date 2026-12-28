@@ -426,7 +426,7 @@ export default function BulkIR({
               <button className="btn ghost" onClick={() => (abortRef.current.aborted = true)}>Abort</button>
             ) : (
               <button
-                className="btn"
+                className="btn mob-go"
                 disabled={!token || selectedRows.length === 0 || confirming}
                 onClick={() => setConfirming(true)}
               >
