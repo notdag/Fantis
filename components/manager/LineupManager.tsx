@@ -441,7 +441,7 @@ export default function LineupManager({
         )}
         {visited.has("ir") && (
           <div hidden={tab !== "ir"}>
-            <BulkIR leagues={leagues} pmap={pmap} token={token} currentWeek={currentWeek} prefs={prefs} />
+            <BulkIR leagues={leagues} pmap={pmap} token={token} currentWeek={currentWeek} prefs={prefs} season={season} />
           </div>
         )}
         {visited.has("add") && (

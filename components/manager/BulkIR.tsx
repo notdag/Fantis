@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getWeekGameStates } from "@/lib/espnGames";
 import { buildIrPlan, irAllowed, irSlots, type IrRow, type PlanLeague } from "@/lib/bulkPlan";
 import { errorMessage, bulkResultTone, type BulkTask, type TaskStatus } from "@/lib/bulkRun";
 import { preflightRosters, fetchLiveLeague } from "@/lib/liveRosters";
@@ -29,12 +30,14 @@ export default function BulkIR({
   token,
   currentWeek,
   prefs,
+  season,
 }: {
   leagues: LineupLeague[];
   pmap: PlayerMap | null;
   token: string | null;
   currentWeek: number;
   prefs: PlayerPrefs;
+  season?: string;
 }) {
   const rank = useDropRank(pmap);
   const isPriority = useCallback((id: string) => prefs.priority.includes(id), [prefs.priority]);
@@ -56,7 +59,30 @@ export default function BulkIR({
     [leagues]
   );
 
-  const baseInjuryOf = useCallback((id: string) => pmap?.[id]?.inj ?? null, [pmap]);
+  // Teams whose game this week has kicked off (ESPN). Sleeper locks those players for the week, so an IR move for them
+  // would just be refused — they're left out of the plan (before it's built, so their IR spot goes to the next player)
+  // and counted below. Re-read every 2 minutes; if ESPN can't be reached nothing is left out.
+  const [started, setStarted] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!season || !currentWeek) return;
+    let live = true;
+    const load = () =>
+      getWeekGameStates(season, currentWeek)
+        .then((st) => live && setStarted(new Set(Object.entries(st).filter(([, s]) => s.state !== "pre").map(([t]) => t))))
+        .catch(() => {});
+    void load();
+    const t = setInterval(load, 120_000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [season, currentWeek]);
+  const hasStarted = useCallback((id: string) => { const t = pmap?.[id]?.t; return !!t && started.has(t); }, [pmap, started]);
+  const baseInjuryOf = useCallback((id: string) => (hasStarted(id) ? null : pmap?.[id]?.inj ?? null), [pmap, hasStarted]);
+  const lockedOut = useMemo(() => {
+    const all = buildIrPlan(planLeagues, (id) => pmap?.[id]?.inj ?? null, rank, isPriority, prefs.irRelease);
+    return all.filter((r) => hasStarted(r.playerId));
+  }, [planLeagues, pmap, rank, isPriority, prefs.irRelease, hasStarted]);
 
   // Real, real-week judgment calls ("I think he'll play this week") to keep
   // OUT of this run entirely — a one-off, THIS-run-only exclude (re-pick him
@@ -390,7 +416,11 @@ export default function BulkIR({
       )}
 
       {rows.length === 0 ? (
-        <p className="hint">No injured players eligible for IR in any league right now.</p>
+        <p className="hint">
+          {lockedOut.length
+            ? `Nothing to move right now: all ${lockedOut.length} IR-eligible player${lockedOut.length === 1 ? "" : "s"} already played this week (Sleeper locks them until the week ends) — ${[...new Set(lockedOut.map((r) => nameOf(pmap, r.playerId)))].slice(0, 6).join(", ")}${new Set(lockedOut.map((r) => r.playerId)).size > 6 ? " and more" : ""}. They come back here when the next week starts.`
+            : "No injured players eligible for IR in any league right now."}
+        </p>
       ) : (
         <>
           <div className="field" style={{ marginBottom: 12, alignItems: "center" }}>
@@ -451,6 +481,13 @@ export default function BulkIR({
               onConfirm={start}
               onCancel={() => setConfirming(false)}
             />
+          )}
+          {lockedOut.length > 0 && (
+            <p className="hint" style={{ margin: "0 0 8px" }}>
+              Left out: {lockedOut.length} IR-eligible player{lockedOut.length === 1 ? "" : "s"} whose game this week has already started (Sleeper
+              locks them until the week ends) — {[...new Set(lockedOut.map((r) => nameOf(pmap, r.playerId)))].slice(0, 6).join(", ")}
+              {new Set(lockedOut.map((r) => r.playerId)).size > 6 ? " and more" : ""}.
+            </p>
           )}
           {irBlocked.length > 0 && (
             <div className="card sync" style={{ marginBottom: 12, borderColor: "var(--amber)" }}>
