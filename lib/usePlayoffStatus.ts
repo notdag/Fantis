@@ -38,7 +38,7 @@ interface Loaded {
 // while the shell already has it. Also kept in sessionStorage so a reload doesn't start over. Older than TTL → refreshed
 // in the background while the last answer stays in use.
 const TTL = 10 * 60_000;
-const SS_KEY = "fantis_playoff_status_v6";
+const SS_KEY = "fantis_playoff_status_v7";
 const SS_MAX = 2 * 3600_000;
 interface Store {
   data: Loaded | null;
@@ -125,7 +125,10 @@ async function load(): Promise<Loaded> {
           const br = await fetch(`https://api.sleeper.app/v1/league/${l.id}/winners_bracket?_=${Date.now()}`, { cache: "no-store" });
           if (!br.ok) throw new Error(`bracket ${br.status}`);
           const raw = (await br.json()) as BracketGame[];
-          const round = week - pws + 1;
+          // Once every game of this week is final, look at the NEXT round straight away (semis over → Final / 3rd place),
+          // without waiting for Sleeper to roll its week over (that happens hours later, around Tuesday morning).
+          const lastRound = Array.isArray(raw) && raw.length ? Math.max(...raw.map((g) => g.r)) : 0;
+          const round = week - pws + 1 + (weekFinal && week - pws + 1 < lastRound ? 1 : 0);
           // Rounds Sleeper hasn't written yet are settled from that week's final scores (fillBracket).
           const bracket = Array.isArray(raw) && raw.length ? await settledBracket(l.id, raw, pws, round) : null;
           if (bracket) rounds.set(l.id, roundName(bracket, round));
